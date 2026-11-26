@@ -39,10 +39,27 @@ export default function ProcedureDetailPage() {
   const [reviewMode, setReviewMode] = useState<'hr_check' | 'accountant_verify'>('accountant_verify');
   const [reviewDecision, setReviewDecision] = useState<'approve' | 'reject'>('approve');
   const [completeOpen, setCompleteOpen] = useState<boolean>(false);
+  const [starting, setStarting] = useState<boolean>(false);
   const [cancelOpen, setCancelOpen] = useState<boolean>(false);
   const [cancelReason, setCancelReason] = useState<string>('');
   const [cancelSubmitting, setCancelSubmitting] = useState<boolean>(false);
   const [cancelError, setCancelError] = useState<string>('');
+
+  const handleStartProcedure = async () => {
+    if (!detail) return;
+    setError('');
+    setNotice('');
+    setStarting(true);
+    try {
+      const updated = await procedureSlipApi.startSlip(detail.slipId);
+      setDetail(updated);
+      setNotice(`Đã bắt đầu thực hiện ca thủ thuật ${detail.slipNumber}. Nút đã chuyển sang Hoàn thành.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể bắt đầu thực hiện ca thủ thuật.');
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const handleCancelSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -239,13 +256,24 @@ export default function ProcedureDetailPage() {
             </button>
           )}
 
+          {detail.canStart && (
+            <button
+              type="button"
+              disabled={starting}
+              onClick={handleStartProcedure}
+              className="proc-action-btn lg approve"
+            >
+              {starting ? 'Đang xử lý...' : 'Thực hiện'}
+            </button>
+          )}
+
           {detail.canComplete && (
             <button
               type="button"
               onClick={() => setCompleteOpen(true)}
               className="proc-action-btn lg approve"
             >
-              Xác nhận hoàn thành
+              Hoàn thành
             </button>
           )}
 
@@ -392,7 +420,7 @@ export default function ProcedureDetailPage() {
           {/* Bước 2: Accountant Verify (Kế toán xác minh viện phí) */}
           <div
             className={`p-4 rounded-xl border ${
-              detail.status === 'verified' || detail.status === 'completed'
+              detail.status === 'verified' || detail.status === 'in_progress' || detail.status === 'completed'
                 ? 'border-emerald-200 bg-emerald-50/40'
                 : detail.status === 'rejected'
                 ? 'border-rose-200 bg-rose-50/50'
@@ -405,14 +433,14 @@ export default function ProcedureDetailPage() {
               </span>
               <span
                 className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
-                  detail.status === 'verified' || detail.status === 'completed'
+                  detail.status === 'verified' || detail.status === 'in_progress' || detail.status === 'completed'
                     ? 'bg-emerald-100 text-emerald-800'
                     : detail.status === 'rejected'
                     ? 'bg-rose-100 text-rose-800'
                     : 'bg-amber-100 text-amber-800'
                 }`}
               >
-                {detail.status === 'verified' || detail.status === 'completed'
+                {detail.status === 'verified' || detail.status === 'in_progress' || detail.status === 'completed'
                   ? 'Đã duyệt viện phí'
                   : detail.status === 'rejected'
                   ? 'Từ chối'
@@ -420,7 +448,7 @@ export default function ProcedureDetailPage() {
               </span>
             </div>
 
-            {detail.status === 'verified' || detail.status === 'completed' ? (
+            {detail.status === 'verified' || detail.status === 'in_progress' || detail.status === 'completed' ? (
               <>
                 <div className="text-sm font-semibold text-emerald-800 mt-2">
                   Người duyệt: {detail.verifiedByName || 'Kế toán'}
@@ -473,6 +501,8 @@ export default function ProcedureDetailPage() {
             className={`p-4 rounded-xl border ${
               detail.status === 'completed'
                 ? 'border-emerald-200 bg-emerald-50/40'
+                : detail.status === 'in_progress'
+                ? 'border-indigo-300 bg-indigo-50/50'
                 : detail.status === 'verified'
                 ? 'border-sky-300 bg-sky-50/50'
                 : 'border-slate-200 bg-slate-50'
@@ -486,6 +516,8 @@ export default function ProcedureDetailPage() {
                 className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
                   detail.status === 'completed'
                     ? 'bg-emerald-100 text-emerald-800'
+                    : detail.status === 'in_progress'
+                    ? 'bg-indigo-100 text-indigo-800'
                     : detail.status === 'verified'
                     ? 'bg-sky-100 text-sky-800'
                     : detail.status === 'cancelled'
@@ -495,8 +527,10 @@ export default function ProcedureDetailPage() {
               >
                 {detail.status === 'completed'
                   ? 'Đã hoàn thành'
+                  : detail.status === 'in_progress'
+                  ? 'Đang thực hiện'
                   : detail.status === 'verified'
-                  ? 'Sẵn sàng thực hiện'
+                  ? 'Đã giao'
                   : detail.status === 'cancelled'
                   ? 'Đã hủy ca'
                   : 'Chưa đến bước'}
@@ -523,13 +557,27 @@ export default function ProcedureDetailPage() {
                   </div>
                 )}
               </>
+            ) : detail.status === 'in_progress' ? (
+              <>
+                <div className="text-sm font-semibold text-indigo-900 mt-2">
+                  Bác sĩ đang thực hiện: {detail.startedByName || performingLabel}
+                </div>
+                {detail.startedAt && (
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Bắt đầu lúc: {formatVietnamDateTime(detail.startedAt)}
+                  </div>
+                )}
+                <div className="text-xs text-indigo-700 mt-1">
+                  Ca thủ thuật đang được tiến hành. Nhấn <strong>Hoàn thành</strong> khi kết thúc để ghi nhận thời lượng thực tế.
+                </div>
+              </>
             ) : detail.status === 'verified' ? (
               <>
                 <div className="text-sm font-semibold text-sky-900 mt-2">
                   Bác sĩ chính: {performingLabel}
                 </div>
                 <div className="text-xs text-sky-700 mt-1">
-                  Kế toán đã duyệt viện phí. Ca thủ thuật đang được giao cho Bác sĩ tiến hành và xác nhận hoàn thành.
+                  Kế toán đã duyệt viện phí và giao ca cho Bác sĩ. Nút <strong>Thực hiện</strong> sẽ mở từ trước giờ lịch hẹn tối đa 30 phút.
                 </div>
               </>
             ) : (
@@ -745,7 +793,7 @@ export default function ProcedureDetailPage() {
           onClose={() => setCancelOpen(false)}
           busy={cancelSubmitting}
         >
-          <form onSubmit={handleCancelSubmit} className="space-y-4 text-sm">
+          <form onSubmit={handleCancelSubmit} className="px-6 py-5 space-y-4 text-sm">
             {cancelError && <Alert variant="error">{cancelError}</Alert>}
 
             <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-900 leading-relaxed">

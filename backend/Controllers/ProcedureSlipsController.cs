@@ -110,6 +110,14 @@ public sealed class ProcedureSlipsController(IProcedureSlipService procedureSlip
         return procedureSlipService.VerifySlipAsync(userId, role, id, request, ct);
     }
 
+    [HttpPost("{id:guid}/start")]
+    public Task<ProcedureSlipDetailDto> StartSlip(
+        Guid id, [FromBody] StartProcedureSlipRequest? request, CancellationToken ct)
+    {
+        var (userId, role) = GetCurrentIdentity();
+        return procedureSlipService.StartSlipAsync(userId, role, id, request ?? new StartProcedureSlipRequest(), ct);
+    }
+
     [HttpPost("{id:guid}/complete")]
     public Task<ProcedureSlipDetailDto> CompleteSlip(
         Guid id, [FromBody] CompleteProcedureSlipRequest request, CancellationToken ct)

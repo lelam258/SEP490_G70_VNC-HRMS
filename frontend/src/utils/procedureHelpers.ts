@@ -2,7 +2,8 @@ import type { ProcedureCommissionRole, ProcedureSlipStatus } from '../types/proc
 
 export const PROCEDURE_STATUS_LABELS: Record<ProcedureSlipStatus | string, string> = {
   pending: 'Chờ Kế toán duyệt',
-  verified: 'Chờ thực hiện',
+  verified: 'Đã giao',
+  in_progress: 'Đang thực hiện',
   completed: 'Đã hoàn thành',
   rejected: 'Bị từ chối',
   hr_checked: 'Chờ Kế toán duyệt',
@@ -13,6 +14,8 @@ export function getProcedureStatusBadgeClass(status: string): string {
   switch (status) {
     case 'completed':
       return 'bg-emerald-100 text-emerald-800 border border-emerald-300 font-semibold';
+    case 'in_progress':
+      return 'bg-indigo-50 text-indigo-800 border border-indigo-300 font-semibold';
     case 'verified':
       return 'bg-sky-50 text-sky-800 border border-sky-300 font-semibold';
     case 'pending':
@@ -31,8 +34,8 @@ export function getProcedureStatusBadgeClass(status: string): string {
 export function getProcedureStatusLabel(status?: string | null, userRole?: string): string {
   const s = (status || '').toLowerCase();
   if (s === 'verified') {
-    if (userRole === 'accountant') return 'Đã duyệt viện phí (Chờ thực hiện)';
-    return 'Chờ thực hiện';
+    if (userRole === 'accountant') return 'Đã duyệt viện phí (Đã giao)';
+    return 'Đã giao';
   }
   return PROCEDURE_STATUS_LABELS[s] || status || 'Chưa rõ';
 }
@@ -70,6 +73,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   accountant_verify_approve: 'Kế toán: Xác minh hợp lệ',
   accountant_verify_reject: 'Kế toán: Từ chối xác minh',
   accountant_adjust_slip: 'Kế toán: Điều chỉnh & Duyệt ca',
+  start_procedure: 'Bác sĩ: Bắt đầu thực hiện ca',
   complete_procedure: 'Bác sĩ: Xác nhận hoàn thành ca',
   cancel_procedure: 'Hủy ca thủ thuật',
 };

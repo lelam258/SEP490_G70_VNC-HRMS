@@ -14,7 +14,7 @@ import type {
   ProcedureSlipListItem,
   ProcedureSlipListResponse,
 } from '../../types/procedureSlip';
-import { formatDateOnly, formatVnd, todayVn } from '../../utils/format';
+import { formatDateOnly, formatVnd } from '../../utils/format';
 import {
   formatTimeRangeVn,
   getProcedureStatusBadgeClass,
@@ -77,6 +77,11 @@ export default function ProcedureListPage() {
   const [reviewMode, setReviewMode] = useState<'hr_check' | 'accountant_verify'>('accountant_verify');
   const [reviewDefaultDecision, setReviewDefaultDecision] = useState<'approve' | 'reject'>('approve');
   const [completeModalSlip, setCompleteModalSlip] = useState<ProcedureSlipListItem | null>(null);
+  const [startingSlipId, setStartingSlipId] = useState<string | null>(null);
+  const [cancelModalSlip, setCancelModalSlip] = useState<ProcedureSlipListItem | null>(null);
+  const [cancelReason, setCancelReason] = useState<string>('');
+  const [cancelling, setCancelling] = useState<boolean>(false);
+  const [cancelError, setCancelError] = useState<string>('');
 
   // Monthly commission calculation modal state (Accountant)
   const [calcModalOpen, setCalcModalOpen] = useState<boolean>(false);
@@ -176,6 +181,7 @@ export default function ProcedureListPage() {
       ? allReviewerItems.filter(
           (item) =>
             item.status === 'verified' ||
+            item.status === 'in_progress' ||
             item.status === 'completed' ||
             item.status === 'rejected' ||
             item.status === 'cancelled'
@@ -500,8 +506,10 @@ export default function ProcedureListPage() {
             <strong className="text-sky-800">
               {r.status === 'completed'
                 ? `Đã hoàn thành (${r.completedByName || r.performingStaffName || 'Bác sĩ'})`
+                : r.status === 'in_progress'
+                ? `Đang thực hiện (${r.startedByName || r.performingStaffName || 'Bác sĩ'})`
                 : r.status === 'verified'
-                ? `Chờ thực hiện (${r.performingStaffName || 'Kíp thủ thuật'})`
+                ? `Đã giao (${r.performingStaffName || 'Kíp thủ thuật'})`
                 : 'Chưa thực hiện'}
             </strong>
           </div>
@@ -648,17 +656,51 @@ export default function ProcedureListPage() {
       headerClassName: 'col-nowrap text-right',
       render: (r) => (
         <div className="proc-actions-group">
-          {/* Nút Hoàn thành ca chỉ xuất hiện khi xem Thủ thuật được giao làm cho mình và kỳ chưa khóa */}
-          {viewScope === 'assigned' &&
-            r.status === 'verified' &&
-            !r.isPeriodLocked &&
-            r.procedureDate.slice(0, 10) <= todayVn() && (
+          {viewScope === 'assigned' && r.canStart && (
+            <button
+              type="button"
+              disabled={startingSlipId === r.slipId}
+              onClick={async () => {
+                setError('');
+                setNotice('');
+                setStartingSlipId(r.slipId);
+                try {
+                  await procedureSlipApi.startSlip(r.slipId);
+                  setNotice(`Đã bắt đầu thực hiện ca ${r.slipNumber}.`);
+                  await loadData();
+                } catch (err: unknown) {
+                  setError(
+                    err instanceof Error ? err.message : 'Không thể bắt đầu thực hiện ca thủ thuật.'
+                  );
+                } finally {
+                  setStartingSlipId(null);
+                }
+              }}
+              className="proc-action-btn approve"
+            >
+              {startingSlipId === r.slipId ? 'Đang xử lý...' : 'Thực hiện'}
+            </button>
+          )}
+          {viewScope === 'assigned' && r.canComplete && (
             <button
               type="button"
               onClick={() => setCompleteModalSlip(r)}
               className="proc-action-btn approve"
             >
               Hoàn thành
+            </button>
+          )}
+          {r.canCancel && r.status !== 'cancelled' && (
+            <button
+              type="button"
+              onClick={() => {
+                setCancelReason('');
+                setCancelError('');
+                setCancelModalSlip(r);
+              }}
+              className="proc-action-btn reject"
+            >
+              Hủy
             </button>
           )}
           <button
@@ -883,7 +925,8 @@ export default function ProcedureListPage() {
                     {!isAccountant && (
                       <option value="pending">Chờ kế toán duyệt (Pending)</option>
                     )}
-                    <option value="verified">Đã xác minh / Chờ làm (Verified)</option>
+                    <option value="verified">Đã giao (Verified)</option>
+                    <option value="in_progress">Đang thực hiện (In Progress)</option>
                     <option value="completed">Đã hoàn thành thủ thuật (Completed)</option>
                     <option value="rejected">Bị từ chối (Rejected)</option>
                     <option value="cancelled">Đã hủy ca (Cancelled)</option>
@@ -1305,7 +1348,7 @@ export default function ProcedureListPage() {
               {viewScope === 'assigned' ? (
                 <>
                   <div>
-                    Đã hoàn thành / Chờ thực hiện:{' '}
+                    Đã giao / Đang làm / Hoàn thành:{' '}
                     <strong className="text-emerald-700">{data?.verifiedCount ?? 0}</strong>
                   </div>
                 </>
@@ -1382,6 +1425,77 @@ export default function ProcedureListPage() {
           void loadData();
         }}
       />
+
+      {/* Modal Hủy ca thủ thuật */}
+      {cancelModalSlip && (
+        <Modal
+          title={`Hủy ca thủ thuật: ${cancelModalSlip.slipNumber}`}
+          onClose={() => setCancelModalSlip(null)}
+          busy={cancelling}
+          maxWidth="540px"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setCancelError('');
+              setCancelling(true);
+              try {
+                await procedureSlipApi.cancelSlip(cancelModalSlip.slipId, {
+                  reason: cancelReason.trim(),
+                });
+                const slipNo = cancelModalSlip.slipNumber;
+                setCancelModalSlip(null);
+                setNotice(`Đã hủy ca thủ thuật ${slipNo} thành công.`);
+                await loadData();
+              } catch (err: unknown) {
+                setCancelError(err instanceof Error ? err.message : 'Không thể hủy ca thủ thuật.');
+              } finally {
+                setCancelling(false);
+              }
+            }}
+            className="px-6 py-5 space-y-4 text-sm"
+          >
+            {cancelError && <Alert variant="error">{cancelError}</Alert>}
+
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-900 leading-relaxed">
+              <strong>Lưu ý:</strong> Khi hủy ca thủ thuật, phiếu sẽ chuyển sang trạng thái{' '}
+              <strong>Đã hủy ca</strong>, không tính hoa hồng và hệ thống sẽ gửi thông báo đến các bên liên quan.
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Lý do hủy ca thủ thuật *
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="VD: Bệnh nhân xin hoãn, không đủ điều kiện sức khỏe làm thủ thuật..."
+                className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                className="button"
+                disabled={cancelling}
+                onClick={() => setCancelModalSlip(null)}
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={cancelling || cancelReason.trim().length < 3}
+                className="button bg-rose-600 hover:bg-rose-700 text-white font-semibold border-rose-600"
+              >
+                {cancelling ? 'Đang hủy...' : 'Xác nhận hủy ca'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -14,6 +14,7 @@ public interface IProcedureSlipService
     Task<ProcedureSlipDetailDto> UpdateSlipAsync(Guid currentUserId, string currentUserRole, Guid slipId, SaveProcedureSlipRequest request, CancellationToken ct);
     Task<ProcedureSlipDetailDto> HrCheckSlipAsync(Guid currentUserId, string currentUserRole, Guid slipId, ReviewProcedureSlipRequest request, CancellationToken ct);
     Task<ProcedureSlipDetailDto> VerifySlipAsync(Guid currentUserId, string currentUserRole, Guid slipId, ReviewProcedureSlipRequest request, CancellationToken ct);
+    Task<ProcedureSlipDetailDto> StartSlipAsync(Guid currentUserId, string currentUserRole, Guid slipId, StartProcedureSlipRequest request, CancellationToken ct);
     Task<ProcedureSlipDetailDto> CompleteSlipAsync(Guid currentUserId, string currentUserRole, Guid slipId, CompleteProcedureSlipRequest request, CancellationToken ct);
     Task<ProcedureSlipDetailDto> CancelSlipAsync(Guid currentUserId, string currentUserRole, Guid slipId, CancelProcedureSlipRequest request, CancellationToken ct);
     Task<CalculateMonthlyCommissionResultDto> CalculateMonthlyCommissionAsync(Guid currentUserId, CalculateMonthlyCommissionRequest request, CancellationToken ct);

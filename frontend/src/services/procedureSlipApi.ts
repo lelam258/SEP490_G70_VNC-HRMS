@@ -217,6 +217,17 @@ export const procedureSlipApi = {
     return res.data;
   },
 
+  startSlip: async (
+    slipId: string,
+    input: { note?: string } = {}
+  ): Promise<ProcedureSlipDetail> => {
+    const res = await axiosClient.post<ProcedureSlipDetail>(
+      `/procedure-slips/${slipId}/start`,
+      input
+    );
+    return res.data;
+  },
+
   completeSlip: async (
     slipId: string,
     input: {

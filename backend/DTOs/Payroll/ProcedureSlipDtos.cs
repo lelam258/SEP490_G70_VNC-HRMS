@@ -78,7 +78,13 @@ public sealed record ProcedureSlipListItemDto(
     Guid? CompletedBy = null,
     string? CompletedByName = null,
     DateTime? CompletedAt = null,
-    string? CompleteNote = null);
+    string? CompleteNote = null,
+    bool CanStart = false,
+    bool CanComplete = false,
+    bool CanCancel = false,
+    Guid? StartedBy = null,
+    string? StartedByName = null,
+    DateTime? StartedAt = null);
 
 public sealed record ProcedureSlipAuditItemDto(
     Guid LogId,
@@ -142,7 +148,11 @@ public sealed record ProcedureSlipDetailDto(
     Guid? CompletedBy = null,
     string? CompletedByName = null,
     DateTime? CompletedAt = null,
-    string? CompleteNote = null);
+    string? CompleteNote = null,
+    bool CanStart = false,
+    Guid? StartedBy = null,
+    string? StartedByName = null,
+    DateTime? StartedAt = null);
 
 public sealed record ProcedureDepartmentSummaryDto(
     Guid? DepartmentId,
@@ -241,6 +251,9 @@ public sealed record ProcedureStaffAvailabilityDto(
 public sealed record ReviewProcedureSlipRequest(
     string Decision,
     string? Reason = null,
+    string? Note = null);
+
+public sealed record StartProcedureSlipRequest(
     string? Note = null);
 
 public sealed record CompleteProcedureSlipRequest(

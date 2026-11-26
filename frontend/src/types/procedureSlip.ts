@@ -1,6 +1,6 @@
 import type { ProcedureServiceOption } from './payroll';
 
-export type ProcedureSlipStatus = 'pending' | 'hr_checked' | 'verified' | 'completed' | 'rejected' | 'cancelled';
+export type ProcedureSlipStatus = 'pending' | 'hr_checked' | 'verified' | 'in_progress' | 'completed' | 'rejected' | 'cancelled';
 
 export type ProcedureCommissionRole = 'indicating' | 'performing' | 'assisting' | 'lab' | 'typist';
 
@@ -85,6 +85,12 @@ export interface ProcedureSlipListItem {
   completedByName?: string | null;
   completedAt?: string | null;
   completeNote?: string | null;
+  canStart?: boolean;
+  canComplete?: boolean;
+  canCancel?: boolean;
+  startedBy?: string | null;
+  startedByName?: string | null;
+  startedAt?: string | null;
 }
 
 export interface ProcedureSlipAuditItem {
@@ -103,6 +109,7 @@ export interface ProcedureSlipDetail extends ProcedureSlipListItem {
   canEdit: boolean;
   canHrCheck: boolean;
   canAccountantVerify: boolean;
+  canStart?: boolean;
   canComplete: boolean;
   canCancel?: boolean;
   assignments: ProcedureAssignmentItem[];

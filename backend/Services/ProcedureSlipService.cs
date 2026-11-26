@@ -35,6 +35,41 @@ public sealed partial class ProcedureSlipService(
         };
     }
 
+    private static DateTime NowVn() => DateTime.UtcNow.AddHours(7);
+
+    private static bool CanStartByTime(DateOnly procedureDate, string? plannedStartTime, out string? reason)
+    {
+        var nowVn = NowVn();
+        var todayVn = DateOnly.FromDateTime(nowVn);
+        if (procedureDate > todayVn)
+        {
+            reason = $"Chưa đến ngày thực hiện ca thủ thuật ({procedureDate:dd/MM/yyyy}).";
+            return false;
+        }
+
+        if (procedureDate < todayVn)
+        {
+            reason = null;
+            return true;
+        }
+
+        if (TryParseTimePoint(plannedStartTime, out var startPoint))
+        {
+            var nowTotalMin = nowVn.Hour * 60 + nowVn.Minute;
+            var startTotalMin = startPoint.Hour * 60 + startPoint.Minute;
+            var earliestAllowedMin = startTotalMin - 30;
+            if (nowTotalMin < earliestAllowedMin)
+            {
+                var earliestTime = TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(Math.Max(0, earliestAllowedMin)));
+                reason = $"Chưa đến giờ thực hiện ca thủ thuật (lịch hẹn {startPoint:HH:mm}, chỉ được bắt đầu sớm tối đa 30 phút từ {earliestTime:HH:mm}).";
+                return false;
+            }
+        }
+
+        reason = null;
+        return true;
+    }
+
     public async Task<ProcedureLookupsDto> GetLookupsAsync(Guid currentUserId, CancellationToken ct)
     {
         var services = await db.ProcedureServices.AsNoTracking()
@@ -812,11 +847,11 @@ public sealed partial class ProcedureSlipService(
 
             if (string.Equals(filter.Scope, "assigned", StringComparison.OrdinalIgnoreCase))
             {
-                // Chỉ xem các ca thủ thuật mà nhân viên được phân công tham gia ở trạng thái Chờ thực hiện (verified) hoặc Đã hoàn thành (completed)
+                // Chỉ xem các ca thủ thuật mà nhân viên được phân công tham gia ở trạng thái Đã giao (verified), Đang thực hiện (in_progress) hoặc Đã hoàn thành (completed)
                 query = query.Where(x =>
                     currentStaffId.HasValue &&
                     mySlipIds.Contains(x.Slip.SlipId) &&
-                    (x.Slip.Status == "verified" || x.Slip.Status == "approved" || x.Slip.Status == "completed"));
+                    (x.Slip.Status == "verified" || x.Slip.Status == "approved" || x.Slip.Status == "in_progress" || x.Slip.Status == "completed"));
             }
             else if (string.Equals(filter.Scope, "mine", StringComparison.OrdinalIgnoreCase))
             {
@@ -975,6 +1010,39 @@ public sealed partial class ProcedureSlipService(
                 .GroupBy(x => x.SlipId)
                 .ToDictionary(g => g.Key, g => ExtractSaveMetaFromJson(g.First().NewValue));
 
+        var assignedSlipIdsForUser = (slipIds.Count == 0 || !currentStaffId.HasValue)
+            ? new HashSet<Guid>()
+            : (await db.ProcedureAssignments.AsNoTracking()
+                .Where(a => slipIds.Contains(a.SlipId) && a.StaffId == currentStaffId.Value)
+                .Select(a => a.SlipId)
+                .Distinct()
+                .ToListAsync(ct))
+                .ToHashSet();
+
+        var startLogs = slipIds.Count == 0
+            ? new Dictionary<Guid, (Guid? UserId, string? ActorName, DateTime? CreatedAt)>()
+            : (await (
+                from l in db.AuditLogs.AsNoTracking()
+                where l.EntityType == "ProcedureSlip" && l.EntityId.HasValue && slipIds.Contains(l.EntityId.Value) &&
+                      l.Action == "start_procedure"
+                join u in db.Users.AsNoTracking() on l.UserId equals u.UserId into userJoin
+                from u in userJoin.DefaultIfEmpty()
+                orderby l.CreatedAt descending
+                select new
+                {
+                    SlipId = l.EntityId!.Value,
+                    l.UserId,
+                    ActorName = u != null ? (u.FullName ?? u.Username) : l.Username,
+                    l.CreatedAt
+                })
+                .ToListAsync(ct))
+                .GroupBy(x => x.SlipId)
+                .ToDictionary(g => g.Key, g =>
+                {
+                    var latest = g.First();
+                    return (UserId: latest.UserId, ActorName: (string?)latest.ActorName, CreatedAt: latest.CreatedAt);
+                });
+
         var completeLogs = slipIds.Count == 0
             ? new Dictionary<Guid, (Guid? UserId, string? ActorName, DateTime? CreatedAt, string? Note, string? RawJson)>()
             : (await (
@@ -1000,17 +1068,20 @@ public sealed partial class ProcedureSlipService(
                     return (UserId: latest.UserId, ActorName: (string?)latest.ActorName, CreatedAt: latest.CreatedAt, Note: ExtractNoteFromJson(latest.NewValue), RawJson: (string?)latest.NewValue);
                 });
 
+        var todayVn = PayrollParameterRules.TodayVn();
         var allMapped = rawRows.Select(r =>
         {
             assignmentStats.TryGetValue(r.Slip.SlipId, out var stat);
             performingStaffBySlip.TryGetValue(r.Slip.SlipId, out var perfStaff);
             hrLogs.TryGetValue(r.Slip.SlipId, out var hrLog);
             saveTimeLogs.TryGetValue(r.Slip.SlipId, out var saveMeta);
+            startLogs.TryGetValue(r.Slip.SlipId, out var startLog);
             completeLogs.TryGetValue(r.Slip.SlipId, out var completeLog);
             var charged = r.Slip.ChargedAmount ?? 0m;
             var directCost = r.Slip.DirectCost ?? 0m;
             var normStatus = NormalizeSlipStatus(r.Slip.Status);
             var payMonth = r.Slip.ProcedureDate.ToString("yyyy-MM");
+            var isLocked = lockedMonthSet.Contains(payMonth);
             var displayStart = saveMeta.StartTime;
             var displayEnd = saveMeta.EndTime;
             if (normStatus == "completed")
@@ -1021,6 +1092,25 @@ public sealed partial class ProcedureSlipService(
                     completeLog.RawJson,
                     r.Slip.DurationHours);
             }
+
+            bool isUserAssigned = assignedSlipIdsForUser.Contains(r.Slip.SlipId);
+            bool isDeptHeadOfSlip = currentUserRole == AccountRoles.DepartmentManager &&
+                                    currentDeptId.HasValue &&
+                                    r.Slip.DepartmentId == currentDeptId.Value;
+            bool canStart = !isLocked &&
+                            normStatus == "verified" &&
+                            isUserAssigned &&
+                            CanStartByTime(r.Slip.ProcedureDate, saveMeta.StartTime, out _);
+            bool canComplete = !isLocked &&
+                               normStatus == "in_progress" &&
+                               r.Slip.ProcedureDate <= todayVn &&
+                               isUserAssigned;
+            bool canCancel = !isLocked &&
+                             (normStatus == "pending" || normStatus == "verified" || normStatus == "in_progress") &&
+                             (r.Slip.RecordedBy == currentUserId ||
+                              isUserAssigned ||
+                              currentUserRole == AccountRoles.Accountant ||
+                              isDeptHeadOfSlip);
 
             return new ProcedureSlipListItemDto(
                 r.Slip.SlipId,
@@ -1058,7 +1148,7 @@ public sealed partial class ProcedureSlipService(
                 r.Slip.VerifiedAt,
                 r.Slip.RejectedReason,
                 r.Slip.CreatedAt,
-                lockedMonthSet.Contains(payMonth),
+                isLocked,
                 displayStart,
                 displayEnd,
                 saveMeta.FacilityId,
@@ -1066,14 +1156,20 @@ public sealed partial class ProcedureSlipService(
                 completeLog.UserId,
                 completeLog.ActorName,
                 completeLog.CreatedAt,
-                completeLog.Note);
+                completeLog.Note,
+                canStart,
+                canComplete,
+                canCancel,
+                startLog.UserId,
+                startLog.ActorName,
+                startLog.CreatedAt);
         }).ToList();
 
         // Counts across all statuses (matching other filters)
         var allCount = allMapped.Count;
         var pendingCount = allMapped.Count(x => x.Status == "pending");
         var hrCheckedCount = allMapped.Count(x => x.Status == "hr_checked");
-        var verifiedCount = allMapped.Count(x => x.Status == "verified" || x.Status == "completed");
+        var verifiedCount = allMapped.Count(x => x.Status == "verified" || x.Status == "in_progress" || x.Status == "completed");
         var rejectedCount = allMapped.Count(x => x.Status == "rejected");
 
         // Department aggregation (exclude cancelled/rejected from financial totals)
@@ -1089,13 +1185,13 @@ public sealed partial class ProcedureSlipService(
                     g.Count(),
                     g.Count(x => x.Status == "pending"),
                     g.Count(x => x.Status == "hr_checked"),
-                    g.Count(x => x.Status == "verified" || x.Status == "completed"),
+                    g.Count(x => x.Status == "verified" || x.Status == "in_progress" || x.Status == "completed"),
                     g.Count(x => x.Status == "rejected"),
                     activeForTotals.Sum(x => x.ChargedAmount),
                     activeForTotals.Sum(x => x.DirectCost),
                     activeForTotals.Sum(x => x.NetRevenue),
                     activeForTotals.Sum(x => x.TotalCommissionAmount),
-                    g.Where(x => x.Status == "verified" || x.Status == "completed").Sum(x => x.TotalCommissionAmount));
+                    g.Where(x => x.Status == "verified" || x.Status == "in_progress" || x.Status == "completed").Sum(x => x.TotalCommissionAmount));
             })
             .OrderByDescending(x => x.TotalChargedAmount)
             .ThenBy(x => x.DepartmentName)
@@ -1123,12 +1219,12 @@ public sealed partial class ProcedureSlipService(
                     g.Count(),
                     g.Count(x => x.Status == "pending"),
                     g.Count(x => x.Status == "hr_checked"),
-                    g.Count(x => x.Status == "verified" || x.Status == "completed"),
+                    g.Count(x => x.Status == "verified" || x.Status == "in_progress" || x.Status == "completed"),
                     g.Count(x => x.Status == "rejected"),
                     activeForTotals.Sum(x => x.ChargedAmount),
                     activeForTotals.Sum(x => x.DirectCost),
                     activeForTotals.Sum(x => x.TotalCommissionAmount),
-                    g.Where(x => x.Status == "verified" || x.Status == "completed").Sum(x => x.TotalCommissionAmount));
+                    g.Where(x => x.Status == "verified" || x.Status == "in_progress" || x.Status == "completed").Sum(x => x.TotalCommissionAmount));
             })
             .OrderByDescending(x => x.PeriodKey)
             .ToList();
@@ -1148,7 +1244,7 @@ public sealed partial class ProcedureSlipService(
         var totalNetRevenue = financialItems.Sum(x => x.NetRevenue);
         var totalCommission = financialItems.Sum(x => x.TotalCommissionAmount);
         var verifiedCommission = filteredItems
-            .Where(x => x.Status == "verified" || x.Status == "completed")
+            .Where(x => x.Status == "verified" || x.Status == "in_progress" || x.Status == "completed")
             .Sum(x => x.TotalCommissionAmount);
 
         var page = Math.Clamp(filter.Page, 1, 10000);
@@ -1408,8 +1504,13 @@ public sealed partial class ProcedureSlipService(
         bool isUserInAssignments = currentStaffIdForDetail.HasValue &&
             assignments.Any(a => a.StaffId == currentStaffIdForDetail.Value);
 
+        bool canStart = !isLocked &&
+                        normStatus == "verified" &&
+                        isUserInAssignments &&
+                        CanStartByTime(row.Slip.ProcedureDate, startTime, out _);
+
         bool canComplete = !isLocked &&
-                           normStatus == "verified" &&
+                           normStatus == "in_progress" &&
                            row.Slip.ProcedureDate <= PayrollParameterRules.TodayVn() &&
                            isUserInAssignments;
 
@@ -1418,11 +1519,16 @@ public sealed partial class ProcedureSlipService(
                                 row.Slip.DepartmentId == currentStaffForDetail.DepartmentId;
 
         bool canCancel = !isLocked &&
-                         (normStatus == "pending" || normStatus == "verified") &&
+                         (normStatus == "pending" || normStatus == "verified" || normStatus == "in_progress") &&
                          (row.Slip.RecordedBy == currentUserId ||
                           isUserInAssignments ||
                           currentUserRole == AccountRoles.Accountant ||
                           isDeptHeadOfSlip);
+
+        var latestStartLog = rawLogs.FirstOrDefault(l => l.Log.Action == "start_procedure");
+        Guid? startedBy = latestStartLog?.Log.UserId;
+        string? startedByName = latestStartLog?.ActorFullName;
+        DateTime? startedAt = latestStartLog?.Log.CreatedAt;
 
         var latestCompleteLog = rawLogs.FirstOrDefault(l => l.Log.Action == "complete_procedure");
         Guid? completedBy = latestCompleteLog?.Log.UserId;
@@ -1495,7 +1601,11 @@ public sealed partial class ProcedureSlipService(
             completedBy,
             completedByName,
             completedAt,
-            completeNote);
+            completeNote,
+            canStart,
+            startedBy,
+            startedByName,
+            startedAt);
     }
 
     private static string? ExtractNoteFromJson(string? json)
@@ -1972,9 +2082,9 @@ public sealed partial class ProcedureSlipService(
             ?? throw new AppException(404, "Không tìm thấy phiếu thủ thuật y tế.");
 
         var currentStatus = NormalizeSlipStatus(slip.Status);
-        if (currentStatus == "verified" || currentStatus == "completed" || currentStatus == "cancelled")
+        if (currentStatus == "verified" || currentStatus == "in_progress" || currentStatus == "completed" || currentStatus == "cancelled")
         {
-            throw new AppException(409, "Phiếu thủ thuật đã hoàn thành, đã hủy hoặc đã qua kiểm duyệt nên không thể chỉnh sửa.");
+            throw new AppException(409, "Phiếu thủ thuật đã hoàn thành, đã hủy, đang thực hiện hoặc đã qua kiểm duyệt nên không thể chỉnh sửa.");
         }
 
         if (isAccountant)
@@ -2402,9 +2512,9 @@ public sealed partial class ProcedureSlipService(
         await ValidateAndEnsureUnlockedMonthAsync(slip.ProcedureDate, ct);
 
         var currentStatus = NormalizeSlipStatus(slip.Status);
-        if (currentStatus == "verified")
+        if (currentStatus == "verified" || currentStatus == "in_progress")
         {
-            throw new AppException(409, "Phiếu thủ thuật này đã được xác minh (Verified) trước đó.");
+            throw new AppException(409, "Phiếu thủ thuật này đã được xác minh (Đã giao) trước đó.");
         }
 
         if (currentStatus == "rejected")
@@ -2537,6 +2647,83 @@ public sealed partial class ProcedureSlipService(
         return await GetSlipDetailAsync(currentUserId, currentUserRole, slip.SlipId, ct);
     }
 
+    public async Task<ProcedureSlipDetailDto> StartSlipAsync(
+        Guid currentUserId, string currentUserRole, Guid slipId, StartProcedureSlipRequest request, CancellationToken ct)
+    {
+        await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
+
+        var slip = await db.ProcedureSlips.FirstOrDefaultAsync(s => s.SlipId == slipId, ct)
+            ?? throw new AppException(404, "Không tìm thấy phiếu thủ thuật y tế.");
+
+        await ValidateAndEnsureUnlockedMonthAsync(slip.ProcedureDate, ct);
+
+        var currentStatus = NormalizeSlipStatus(slip.Status);
+        if (currentStatus == "in_progress")
+        {
+            throw new AppException(409, "Ca thủ thuật này đã được bắt đầu thực hiện trước đó.");
+        }
+        if (currentStatus == "completed")
+        {
+            throw new AppException(409, "Ca thủ thuật này đã hoàn thành.");
+        }
+        if (currentStatus == "cancelled")
+        {
+            throw new AppException(409, "Ca thủ thuật này đã bị hủy.");
+        }
+        if (currentStatus != "verified")
+        {
+            throw new AppException(400, "Chỉ có thể bắt đầu thực hiện cho các ca thủ thuật đã được Kế toán duyệt viện phí (Đã giao).");
+        }
+
+        var assignments = await db.ProcedureAssignments.Where(a => a.SlipId == slipId).ToListAsync(ct);
+        var currentStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == currentUserId, ct);
+        var currentStaffId = currentStaff?.StaffId;
+
+        bool isAllowed = currentStaffId.HasValue && assignments.Any(a => a.StaffId == currentStaffId.Value);
+        if (!isAllowed)
+        {
+            throw new AppException(403, "Chỉ nhân sự / bác sĩ được phân công trong kíp thực hiện mới có quyền bắt đầu thực hiện ca thủ thuật này.");
+        }
+
+        var prevSaveJson = await db.AuditLogs.AsNoTracking()
+            .Where(l => l.EntityType == "ProcedureSlip" &&
+                        l.EntityId == slipId &&
+                        (l.Action == "create" || l.Action == "update" || l.Action == "resubmit" || l.Action == "accountant_adjust_slip"))
+            .OrderByDescending(l => l.CreatedAt)
+            .Select(l => l.NewValue)
+            .FirstOrDefaultAsync(ct);
+        var (plannedStart, _, _, _) = ExtractSaveMetaFromJson(prevSaveJson);
+
+        if (!CanStartByTime(slip.ProcedureDate, plannedStart, out var timeError))
+        {
+            throw new AppException(400, timeError!);
+        }
+
+        var oldStatus = slip.Status;
+        slip.Status = "in_progress";
+        foreach (var a in assignments)
+        {
+            a.Status = "in_progress";
+        }
+
+        var note = string.IsNullOrWhiteSpace(request.Note)
+            ? "Bác sĩ / Kíp thực hiện đã bắt đầu thực hiện ca thủ thuật."
+            : request.Note.Trim();
+
+        auditHelper.Log("start_procedure", "ProcedureSlip", slip.SlipId, new { status = oldStatus }, new
+        {
+            status = slip.Status,
+            startedBy = currentUserId,
+            startedAt = DateTime.UtcNow,
+            note
+        });
+
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return await GetSlipDetailAsync(currentUserId, currentUserRole, slip.SlipId, ct);
+    }
+
     public async Task<ProcedureSlipDetailDto> CompleteSlipAsync(
         Guid currentUserId, string currentUserRole, Guid slipId, CompleteProcedureSlipRequest request, CancellationToken ct)
     {
@@ -2553,12 +2740,14 @@ public sealed partial class ProcedureSlipService(
             throw new AppException(409, "Phiếu thủ thuật này đã được xác nhận hoàn thành trước đó.");
         }
 
-        if (currentStatus != "verified")
+        if (currentStatus != "in_progress")
         {
-            throw new AppException(400, "Chỉ có thể xác nhận hoàn thành cho các ca thủ thuật đã được Kế toán xác minh viện phí.");
+            throw new AppException(400, "Chỉ có thể xác nhận hoàn thành cho các ca thủ thuật đang ở trạng thái Đang thực hiện.");
         }
 
-        if (slip.ProcedureDate > PayrollParameterRules.TodayVn())
+        var nowVn = NowVn();
+        var todayVn = DateOnly.FromDateTime(nowVn);
+        if (slip.ProcedureDate > todayVn)
         {
             throw new AppException(400, $"Chưa thể xác nhận hoàn thành cho ca thủ thuật có ngày thực hiện trong tương lai ({slip.ProcedureDate:dd/MM/yyyy}).");
         }
@@ -2641,6 +2830,30 @@ public sealed partial class ProcedureSlipService(
                     resolvedActualStart = baseStart.ToString("HH:mm");
                     resolvedActualEnd = computedEnd.ToString("HH:mm");
                 }
+            }
+        }
+
+        // Validate against real-world Vietnam clock time when completing on the procedure date
+        if (slip.ProcedureDate == todayVn &&
+            TryParseTimePoint(resolvedActualStart, out var validStart) &&
+            TryParseTimePoint(resolvedActualEnd, out var validEnd))
+        {
+            var nowTotalMin = nowVn.Hour * 60 + nowVn.Minute;
+            var nowTime = TimeOnly.FromDateTime(nowVn);
+            var validStartMin = validStart.Hour * 60 + validStart.Minute;
+            var validEndMin = validEnd.Hour * 60 + validEnd.Minute;
+
+            if (nowTotalMin < validStartMin)
+            {
+                throw new AppException(400,
+                    $"Hiện tại mới là {nowTime:HH:mm}, chưa đến giờ lịch hẹn ({validStart:HH:mm}) nên chưa thể xác nhận hoàn thành ca.");
+            }
+
+            if (validEndMin > nowTotalMin)
+            {
+                var maxValidMins = Math.Max(1, nowTotalMin - validStartMin);
+                throw new AppException(400,
+                    $"Thời gian kết thúc thực tế ({validEnd:HH:mm}) không được vượt quá giờ hiện tại ({nowTime:HH:mm}). Tính từ giờ lịch hẹn {validStart:HH:mm}, thời lượng tối đa hợp lệ lúc này là {maxValidMins} phút.");
             }
         }
 
