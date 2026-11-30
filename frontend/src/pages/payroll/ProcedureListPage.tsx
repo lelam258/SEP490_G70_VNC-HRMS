@@ -1085,6 +1085,27 @@ export default function ProcedureListPage() {
                       </strong>
                     </div>
                   </div>
+                  {(calcResult.excludedUncompletedCount ?? 0) > 0 && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-900">
+                      <strong>⚠ Lưu ý:</strong> Có{' '}
+                      <strong>{calcResult.excludedUncompletedCount}</strong> ca thủ thuật trong tháng chưa hoàn thành / chưa duyệt nên bị loại trừ
+                      {calcResult.excludedSlipNumbers && calcResult.excludedSlipNumbers.length > 0
+                        ? `: ${calcResult.excludedSlipNumbers.join(', ')}`
+                        : '.'}
+                    </div>
+                  )}
+                  {(calcResult.noRuleAssignmentCount ?? 0) > 0 && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-900">
+                      <strong>⚠ Thiếu quy tắc:</strong> Có{' '}
+                      <strong>{calcResult.noRuleAssignmentCount}</strong> phân công chưa có quy tắc hoa hồng (0đ)
+                      {calcResult.noRuleWarnings && calcResult.noRuleWarnings.length > 0
+                        ? `: ${calcResult.noRuleWarnings
+                            .slice(0, 5)
+                            .map((w) => `${w.slipNumber} (${w.staffCode})`)
+                            .join(', ')}`
+                        : '.'}
+                    </div>
+                  )}
                 </div>
               )}
 

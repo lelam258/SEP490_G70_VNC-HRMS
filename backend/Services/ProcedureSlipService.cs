@@ -3282,6 +3282,7 @@ public sealed partial class ProcedureSlipService(
             }
 
             staffInfoMap.TryGetValue(staffId, out var sInfo);
+            var staffNoRuleCount = group.Count(a => !a.RuleId.HasValue && (a.CommissionAmount ?? 0m) == 0m);
             staffSummaries.Add(new StaffMonthlyCommissionItemDto(
                 staffId,
                 sInfo?.StaffCode ?? "N/A",
@@ -3292,7 +3293,8 @@ public sealed partial class ProcedureSlipService(
                 assignCount,
                 totalComm,
                 linkedPayslipId,
-                linked));
+                linked,
+                staffNoRuleCount));
         }
 
         // Reset or sync unlocked payslips whose staff no longer have any completed slips in this scope
@@ -3317,6 +3319,38 @@ public sealed partial class ProcedureSlipService(
             }
         }
 
+        var excludedSlipNumbers = await db.ProcedureSlips.AsNoTracking()
+            .Where(s => s.ProcedureDate >= monthStart && s.ProcedureDate <= monthEnd &&
+                        (!request.DepartmentId.HasValue || s.DepartmentId == request.DepartmentId.Value) &&
+                        (s.Status == "pending" || s.Status == "hr_checked" || s.Status == "verified" || s.Status == "approved" || s.Status == "in_progress"))
+            .OrderBy(s => s.ProcedureDate)
+            .ThenBy(s => s.SlipNumber)
+            .Select(s => s.SlipNumber)
+            .ToListAsync(ct);
+
+        var noRuleRaw = assignments.Where(a => !a.RuleId.HasValue && (a.CommissionAmount ?? 0m) == 0m).ToList();
+        var noRuleWarnings = new List<NoRuleWarningItemDto>();
+        if (noRuleRaw.Count > 0)
+        {
+            var slipMap = verifiedSlips.ToDictionary(s => s.SlipId);
+            var noRuleServiceIds = verifiedSlips.Select(s => s.ServiceId).Distinct().ToList();
+            var noRuleServiceMap = await db.ProcedureServices.AsNoTracking()
+                .Where(s => noRuleServiceIds.Contains(s.ServiceId))
+                .ToDictionaryAsync(s => s.ServiceId, s => s.ServiceName, ct);
+            foreach (var a in noRuleRaw.Take(20))
+            {
+                slipMap.TryGetValue(a.SlipId, out var slipRow);
+                staffInfoMap.TryGetValue(a.StaffId, out var stInfo);
+                var svcName = slipRow != null && noRuleServiceMap.TryGetValue(slipRow.ServiceId, out var sn) ? sn : "Dịch vụ";
+                noRuleWarnings.Add(new NoRuleWarningItemDto(
+                    slipRow?.SlipNumber ?? "—",
+                    stInfo?.StaffCode ?? "N/A",
+                    stInfo?.FullName ?? "Nhân sự",
+                    svcName,
+                    a.Role));
+            }
+        }
+
         auditHelper.Log("calculate_monthly_commission", "PayrollLock", null, null, new
         {
             payMonth,
@@ -3338,7 +3372,11 @@ public sealed partial class ProcedureSlipService(
             verifiedSlips.Sum(s => s.ChargedAmount ?? 0m),
             staffSummaries.Sum(x => x.TotalCommissionAmount),
             updatedPayslipCount,
-            staffSummaries.OrderByDescending(x => x.TotalCommissionAmount).ToList());
+            staffSummaries.OrderByDescending(x => x.TotalCommissionAmount).ToList(),
+            excludedSlipNumbers.Count,
+            excludedSlipNumbers.Take(20).ToList(),
+            noRuleRaw.Count,
+            noRuleWarnings);
     }
 
     public async Task<CommissionResultsResponseDto> GetCommissionResultsAsync(
@@ -3441,6 +3479,7 @@ public sealed partial class ProcedureSlipService(
 
             payslipsInMonth.TryGetValue(staffId, out var payslip);
             var isLinked = payslip != null && group.All(a => a.PayslipId == payslip.PayslipId);
+            var staffNoRuleCount = group.Count(a => !a.RuleId.HasValue && (a.CommissionAmount ?? 0m) == 0m);
 
             staffSummaries.Add(new StaffMonthlyCommissionItemDto(
                 staffId,
@@ -3452,7 +3491,8 @@ public sealed partial class ProcedureSlipService(
                 assignCount,
                 totalComm,
                 isLinked ? payslip!.PayslipId : null,
-                isLinked));
+                isLinked,
+                staffNoRuleCount));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
@@ -3532,13 +3572,96 @@ public sealed partial class ProcedureSlipService(
             .ThenByDescending(d => d.CompletedSlipCount)
             .ToList();
 
+        var excludedSlipNumbers = await db.ProcedureSlips.AsNoTracking()
+            .Where(s => s.ProcedureDate >= monthStart && s.ProcedureDate <= monthEnd &&
+                        (!targetDeptId.HasValue || s.DepartmentId == targetDeptId.Value) &&
+                        (s.Status == "pending" || s.Status == "hr_checked" || s.Status == "verified" || s.Status == "approved" || s.Status == "in_progress"))
+            .OrderBy(s => s.ProcedureDate)
+            .ThenBy(s => s.SlipNumber)
+            .Select(s => s.SlipNumber)
+            .ToListAsync(ct);
+
+        var noRuleRaw = scopedAssignments.Where(a => !a.RuleId.HasValue && (a.CommissionAmount ?? 0m) == 0m).ToList();
+        var noRuleWarnings = new List<NoRuleWarningItemDto>();
+        if (noRuleRaw.Count > 0)
+        {
+            var slipMap = verifiedSlips.ToDictionary(s => s.SlipId);
+            var noRuleServiceIds = verifiedSlips.Select(s => s.ServiceId).Distinct().ToList();
+            var noRuleServiceMap = await db.ProcedureServices.AsNoTracking()
+                .Where(s => noRuleServiceIds.Contains(s.ServiceId))
+                .ToDictionaryAsync(s => s.ServiceId, s => s.ServiceName, ct);
+            foreach (var a in noRuleRaw.Take(20))
+            {
+                slipMap.TryGetValue(a.SlipId, out var slipRow);
+                staffInfoMap.TryGetValue(a.StaffId, out var stInfo);
+                var svcName = slipRow != null && noRuleServiceMap.TryGetValue(slipRow.ServiceId, out var sn) ? sn : "Dịch vụ";
+                noRuleWarnings.Add(new NoRuleWarningItemDto(
+                    slipRow?.SlipNumber ?? "—",
+                    stInfo?.StaffCode ?? "N/A",
+                    stInfo?.FullName ?? "Nhân sự",
+                    svcName,
+                    a.Role));
+            }
+        }
+
+        bool isStale = false;
+        string? staleReason = null;
+        if (!isLocked)
+        {
+            var allPayslipsInMonth = await db.Payslips.AsNoTracking()
+                .Where(p => p.PayMonth == payMonth && p.IsLocked != true &&
+                            (!targetDeptId.HasValue || staffIds.Contains(p.StaffId) || (p.CommissionTotal ?? 0m) > 0m))
+                .ToListAsync(ct);
+
+            var unlockedPayslipIds = allPayslipsInMonth.Select(p => p.PayslipId).ToList();
+            bool hasUnlinkedCompleted = staffSummaries.Any(s =>
+                !s.LinkedToPayslip && allPayslipsInMonth.Any(p => p.StaffId == s.StaffId));
+
+            bool hasDanglingLinked = unlockedPayslipIds.Count > 0 && await (
+                from a in db.ProcedureAssignments.AsNoTracking()
+                where a.PayslipId != null && unlockedPayslipIds.Contains(a.PayslipId.Value)
+                join s in db.ProcedureSlips.AsNoTracking() on a.SlipId equals s.SlipId
+                where s.ProcedureDate >= monthStart && s.ProcedureDate <= monthEnd &&
+                      s.Status != "completed" &&
+                      (!targetDeptId.HasValue || s.DepartmentId == targetDeptId.Value)
+                select a.AssignmentId
+            ).AnyAsync(ct);
+
+            bool hasAmountMismatch = false;
+            if (!targetDeptId.HasValue)
+            {
+                var commByStaff = staffSummaries.ToDictionary(s => s.StaffId, s => s.TotalCommissionAmount);
+                hasAmountMismatch = allPayslipsInMonth.Any(p =>
+                {
+                    var expected = commByStaff.TryGetValue(p.StaffId, out var amt) ? amt : 0m;
+                    return (p.CommissionTotal ?? 0m) != expected;
+                });
+            }
+
+            if (hasUnlinkedCompleted || hasDanglingLinked || hasAmountMismatch)
+            {
+                isStale = true;
+                staleReason = hasDanglingLinked
+                    ? "Có phiếu đã tổng hợp trước đó nhưng hiện không còn ở trạng thái Hoàn thành. Vui lòng bấm Tổng hợp lại để cập nhật bảng lương."
+                    : hasUnlinkedCompleted
+                    ? "Có ca thủ thuật mới hoàn thành chưa được đồng bộ vào phiếu lương. Vui lòng bấm Tổng hợp lại."
+                    : "Tổng hoa hồng hiện tại đang lệch với số tiền đã lưu trên phiếu lương. Vui lòng bấm Tổng hợp lại.";
+            }
+        }
+
         var summary = new CommissionResultsSummaryDto(
             TotalSlips: verifiedSlips.Count,
             TotalStaff: totalStaff,
             TotalChargedAmount: totalCharged,
             TotalCommissionAmount: totalCommission,
             LinkedPayslipCount: linkedPayslipCount,
-            IsPayrollLocked: isLocked);
+            IsPayrollLocked: isLocked,
+            ExcludedUncompletedCount: excludedSlipNumbers.Count,
+            ExcludedSlipNumbers: excludedSlipNumbers.Take(20).ToList(),
+            NoRuleAssignmentCount: noRuleRaw.Count,
+            NoRuleWarnings: noRuleWarnings,
+            IsStale: isStale,
+            StaleReason: staleReason);
 
         var page = Math.Max(1, filter.Page);
         var pageSize = Math.Clamp(filter.PageSize, 1, 5000);

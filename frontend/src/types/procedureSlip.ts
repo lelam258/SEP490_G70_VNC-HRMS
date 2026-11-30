@@ -290,6 +290,14 @@ export interface CalculateMonthlyCommissionInput {
   departmentId?: string | null;
 }
 
+export interface NoRuleWarningItem {
+  slipNumber: string;
+  staffCode: string;
+  staffName: string;
+  serviceName: string;
+  role: string;
+}
+
 export interface StaffMonthlyCommissionItem {
   staffId: string;
   staffCode: string;
@@ -301,6 +309,7 @@ export interface StaffMonthlyCommissionItem {
   totalCommissionAmount: number;
   payslipId?: string | null;
   linkedToPayslip: boolean;
+  noRuleCount?: number;
 }
 
 export interface CalculateMonthlyCommissionResult {
@@ -312,6 +321,10 @@ export interface CalculateMonthlyCommissionResult {
   totalCommissionCalculated: number;
   updatedPayslipCount: number;
   staffSummaries: StaffMonthlyCommissionItem[];
+  excludedUncompletedCount?: number;
+  excludedSlipNumbers?: string[];
+  noRuleAssignmentCount?: number;
+  noRuleWarnings?: NoRuleWarningItem[];
 }
 
 export interface CommissionResultsFilter {
@@ -329,6 +342,12 @@ export interface CommissionResultsSummary {
   totalCommissionAmount: number;
   linkedPayslipCount: number;
   isPayrollLocked: boolean;
+  excludedUncompletedCount?: number;
+  excludedSlipNumbers?: string[];
+  noRuleAssignmentCount?: number;
+  noRuleWarnings?: NoRuleWarningItem[];
+  isStale?: boolean;
+  staleReason?: string | null;
 }
 
 export interface DepartmentCommissionBreakdown {

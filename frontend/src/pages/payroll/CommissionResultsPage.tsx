@@ -204,6 +204,11 @@ export default function CommissionResultsPage() {
       render: (r: StaffMonthlyCommissionItem) => (
         <div>
           <span className="font-medium text-slate-900 block">{r.staffName}</span>
+          {(r.noRuleCount ?? 0) > 0 && (
+            <span className="inline-block mt-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-semibold">
+              ⚠ {r.noRuleCount} phân công thiếu quy tắc (0đ)
+            </span>
+          )}
         </div>
       ),
     },
@@ -446,7 +451,7 @@ export default function CommissionResultsPage() {
               {data.summary.totalSlips} ca
             </strong>
             <span className="text-[11px] text-sky-600 mt-1 block">
-              Trạng thái Đã xác minh
+              Trạng thái Đã hoàn thành
             </span>
           </div>
 
@@ -484,6 +489,10 @@ export default function CommissionResultsPage() {
                   <Icon name="lock" size={13} />
                   Đã khóa (Locked)
                 </span>
+              ) : data.summary.isStale ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300">
+                  ⚠ Cần tính lại (Stale)
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   ✓ Đang mở (Open)
@@ -493,9 +502,51 @@ export default function CommissionResultsPage() {
             <span className="text-[11px] text-slate-400 mt-1 block">
               {data.summary.isPayrollLocked
                 ? 'Không thể chạy lại tính toán'
+                : data.summary.isStale
+                ? 'Dữ liệu nguồn đã thay đổi'
                 : 'Có thể tổng hợp lại'}
             </span>
           </div>
+        </div>
+      )}
+
+      {/* Cảnh báo Stale / Phiếu chưa hoàn thành / Phân công thiếu quy tắc */}
+      {data?.summary && (
+        <div className="space-y-2">
+          {data.summary.isStale && !data.summary.isPayrollLocked && (
+            <Alert variant="warning">
+              <strong>Cần tổng hợp lại (Stale):</strong>{' '}
+              {data.summary.staleReason ||
+                'Dữ liệu ca thủ thuật trong kỳ đã thay đổi so với lần tổng hợp trước. Vui lòng bấm "Tổng hợp lại hoa hồng" để đồng bộ phiếu lương.'}
+            </Alert>
+          )}
+          {(data.summary.excludedUncompletedCount ?? 0) > 0 && (
+            <Alert variant="warning">
+              <strong>
+                Có {data.summary.excludedUncompletedCount} ca thủ thuật chưa hoàn thành / chưa duyệt bị loại khỏi kỳ tính hoa hồng:
+              </strong>{' '}
+              {data.summary.excludedSlipNumbers && data.summary.excludedSlipNumbers.length > 0
+                ? data.summary.excludedSlipNumbers.join(', ')
+                : ''}
+              {(data.summary.excludedUncompletedCount ?? 0) >
+              (data.summary.excludedSlipNumbers?.length ?? 0)
+                ? '...'
+                : ''}
+            </Alert>
+          )}
+          {(data.summary.noRuleAssignmentCount ?? 0) > 0 && (
+            <Alert variant="warning">
+              <strong>
+                Phát hiện {data.summary.noRuleAssignmentCount} phân công chưa có quy tắc hoa hồng (đang tính 0đ):
+              </strong>{' '}
+              {data.summary.noRuleWarnings && data.summary.noRuleWarnings.length > 0
+                ? data.summary.noRuleWarnings
+                    .slice(0, 5)
+                    .map((w) => `${w.slipNumber} (${w.staffCode} - ${w.staffName})`)
+                    .join('; ')
+                : ''}
+            </Alert>
+          )}
         </div>
       )}
 

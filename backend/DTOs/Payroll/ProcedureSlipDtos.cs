@@ -322,6 +322,13 @@ public sealed record CalculateMonthlyCommissionRequest(
     string PayMonth,
     Guid? DepartmentId = null);
 
+public sealed record NoRuleWarningItemDto(
+    string SlipNumber,
+    string StaffCode,
+    string StaffName,
+    string ServiceName,
+    string Role);
+
 public sealed record StaffMonthlyCommissionItemDto(
     Guid StaffId,
     string StaffCode,
@@ -332,7 +339,8 @@ public sealed record StaffMonthlyCommissionItemDto(
     int AssignmentCount,
     decimal TotalCommissionAmount,
     Guid? PayslipId,
-    bool LinkedToPayslip);
+    bool LinkedToPayslip,
+    int NoRuleCount = 0);
 
 public sealed record CalculateMonthlyCommissionResultDto(
     string PayMonth,
@@ -342,7 +350,11 @@ public sealed record CalculateMonthlyCommissionResultDto(
     decimal TotalChargedAmount,
     decimal TotalCommissionCalculated,
     int UpdatedPayslipCount,
-    IReadOnlyList<StaffMonthlyCommissionItemDto> StaffSummaries);
+    IReadOnlyList<StaffMonthlyCommissionItemDto> StaffSummaries,
+    int ExcludedUncompletedCount = 0,
+    IReadOnlyList<string>? ExcludedSlipNumbers = null,
+    int NoRuleAssignmentCount = 0,
+    IReadOnlyList<NoRuleWarningItemDto>? NoRuleWarnings = null);
 
 public sealed record GetCommissionResultsFilter(
     string PayMonth,
@@ -357,7 +369,13 @@ public sealed record CommissionResultsSummaryDto(
     decimal TotalChargedAmount,
     decimal TotalCommissionAmount,
     int LinkedPayslipCount,
-    bool IsPayrollLocked);
+    bool IsPayrollLocked,
+    int ExcludedUncompletedCount = 0,
+    IReadOnlyList<string>? ExcludedSlipNumbers = null,
+    int NoRuleAssignmentCount = 0,
+    IReadOnlyList<NoRuleWarningItemDto>? NoRuleWarnings = null,
+    bool IsStale = false,
+    string? StaleReason = null);
 
 public sealed record DepartmentCommissionBreakdownDto(
     Guid? DepartmentId,
