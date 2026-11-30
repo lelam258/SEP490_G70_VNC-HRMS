@@ -134,10 +134,10 @@ function enrichDepartmentWithFacilities(
   const fromServer = dept.facilityIds?.filter((id) => validFacilitySet.has(id));
 
   const resolvedIds =
-    fromShared && fromShared.length > 0
-      ? fromShared
-      : fromServer && fromServer.length > 0
+    fromServer !== undefined
       ? fromServer
+      : fromShared && fromShared.length > 0
+      ? fromShared
       : allFacilityIds;
 
   return {
@@ -185,30 +185,15 @@ export const departmentApi = {
   },
 
   async assignFacilities(id: string, facilityIds: string[]) {
-    await writeSharedDeptFacilityIds(id, facilityIds);
-    try {
-      const res = await axiosClient.put<Department>(`/departments/${id}/facilities`, {
-        facilityIds,
-      });
-      const [facilities, sharedMap] = await Promise.all([
-        fetchActiveFacilities(),
-        readSharedDeptFacilitiesMap(),
-      ]);
-      return enrichDepartmentWithFacilities(res.data, facilities, sharedMap);
-    } catch {
-      const [depts, facilities, sharedMap] = await Promise.all([
-        axiosClient.get<Department[]>('/departments').then((r) => r.data),
-        fetchActiveFacilities(),
-        readSharedDeptFacilitiesMap(),
-      ]);
-      const found = depts.find((d) => d.id === id) ?? {
-        id,
-        code: '',
-        name: '',
-        status: 'active',
-      };
-      return enrichDepartmentWithFacilities(found, facilities, sharedMap);
-    }
+    const res = await axiosClient.put<Department>(`/departments/${id}/facilities`, {
+      facilityIds,
+    });
+    await writeSharedDeptFacilityIds(id, res.data.facilityIds ?? facilityIds);
+    const [facilities, sharedMap] = await Promise.all([
+      fetchActiveFacilities(),
+      readSharedDeptFacilitiesMap(),
+    ]);
+    return enrichDepartmentWithFacilities(res.data, facilities, sharedMap);
   },
 
   async create(input: { code: string; name: string; facilityIds?: string[] }) {
@@ -227,10 +212,10 @@ export const departmentApi = {
     id: string,
     input: { code: string; name: string; status: string; facilityIds?: string[] }
   ) {
-    if (input.facilityIds && input.facilityIds.length > 0) {
-      await writeSharedDeptFacilityIds(id, input.facilityIds);
-    }
     const res = await axiosClient.put<Department>(`/departments/${id}`, input);
+    if (input.facilityIds && input.facilityIds.length > 0) {
+      await writeSharedDeptFacilityIds(id, res.data.facilityIds ?? input.facilityIds);
+    }
     const [facilities, sharedMap] = await Promise.all([
       fetchActiveFacilities(),
       readSharedDeptFacilitiesMap(),
