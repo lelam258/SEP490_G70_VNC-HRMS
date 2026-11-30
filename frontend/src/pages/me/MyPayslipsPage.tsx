@@ -44,7 +44,7 @@ export default function MyPayslipsPage() {
     [selectedYear, selectedMonthNum]
   );
 
-  // Tải danh sách các kỳ lương đã chốt trong năm đang chọn
+  // Tải danh sách các kỳ lương đã phát hành (đã xác nhận hoặc đã chốt) trong năm đang chọn
   const loadHistory = useCallback(async (year: number, autoPickLatest: boolean) => {
     setLoadingHistory(true);
     setError('');
@@ -179,18 +179,29 @@ export default function MyPayslipsPage() {
             </select>
           </div>
 
-          <Link
-            to={
-              payslip
-                ? `/me/payroll-inquiries/new?payslipId=${payslip.payslipId}&month=${payslip.payMonth}`
-                : `/me/payroll-inquiries/new?month=${selectedPayMonth}`
-            }
-            className="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors no-underline"
-            title="Gửi thắc mắc về bảng công hoặc phiếu lương kỳ này"
-          >
-            <Icon name="mail" size={14} />
-            <span>Gửi thắc mắc</span>
-          </Link>
+          {selectedSummary && !selectedSummary.inquiryOpen ? (
+            /* Kỳ đã chốt: không nhận thắc mắc nữa */
+            <span
+              className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-slate-400 text-xs font-semibold inline-flex items-center gap-1.5 cursor-not-allowed"
+              title="Kỳ lương đã chốt, không thể gửi thắc mắc"
+            >
+              <Icon name="mail" size={14} />
+              <span>Gửi thắc mắc</span>
+            </span>
+          ) : (
+            <Link
+              to={
+                payslip
+                  ? `/me/payroll-inquiries/new?payslipId=${payslip.payslipId}&month=${payslip.payMonth}`
+                  : `/me/payroll-inquiries/new?month=${selectedPayMonth}`
+              }
+              className="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors no-underline"
+              title="Gửi thắc mắc về bảng công hoặc phiếu lương kỳ này"
+            >
+              <Icon name="mail" size={14} />
+              <span>Gửi thắc mắc</span>
+            </Link>
+          )}
 
           <button
             type="button"
@@ -213,7 +224,7 @@ export default function MyPayslipsPage() {
         <aside className="my-payslips-sidebar panel bg-white border border-slate-200 rounded-lg shadow-2xs overflow-hidden no-print">
           <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600 m-0">
-              Kỳ đã chốt ({selectedYear})
+              Kỳ đã phát hành ({selectedYear})
             </h2>
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700">
               {history.length}
@@ -229,7 +240,7 @@ export default function MyPayslipsPage() {
               </div>
             ) : history.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-500 leading-relaxed">
-                Chưa có kỳ lương nào được chốt trong năm {selectedYear}.
+                Chưa có kỳ lương nào được phát hành trong năm {selectedYear}.
               </div>
             ) : (
               <ul className="divide-y divide-slate-100 m-0 p-0 list-none">
@@ -331,15 +342,24 @@ export default function MyPayslipsPage() {
                       PHIẾU LƯƠNG {formatMonthLabel(payslip.payMonth).toUpperCase()}
                     </h2>
                     <div className="text-xs text-slate-500 mt-0.5">
-                      {selectedSummary?.finalizedAt
-                        ? `Ngày chốt sổ: ${formatDate(selectedSummary.finalizedAt)}`
-                        : 'Trạng thái: Đã chốt sổ (Chỉ đọc)'}
+                      {selectedSummary?.inquiryOpen
+                        ? 'Trạng thái: Đã phát hành, chưa chốt sổ — có thể gửi thắc mắc nếu thấy sai sót'
+                        : selectedSummary?.finalizedAt
+                          ? `Ngày chốt sổ: ${formatDate(selectedSummary.finalizedAt)}`
+                          : 'Trạng thái: Đã chốt sổ (Chỉ đọc)'}
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                    Đã chốt chính thức
-                  </span>
+                  {selectedSummary?.inquiryOpen ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      Đang nhận thắc mắc
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                      Đã chốt chính thức
+                    </span>
+                  )}
                 </div>
 
                 {/* Thông tin nhân sự & Căn cứ lương + Ngày công */}

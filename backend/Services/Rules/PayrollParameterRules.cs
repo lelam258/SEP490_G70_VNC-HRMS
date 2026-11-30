@@ -216,10 +216,10 @@ public static class PayrollParameterRules
         var latest = covered[^1];
         if (valuesChanged || updated.From != original.From) throw LockedError(latest);
         if (original.Status == Inactive && updated.Status == Active)
-            throw new AppException(409, $"Không thể kích hoạt lại bản ghi đã phủ kỳ lương đã khóa ({latest}). Hãy tạo bản ghi mới với ngày hiệu lực mới.");
+            throw new AppException(409, $"Tháng {MonthLabel(latest)} đã chốt lương, không thể kích hoạt lại. Hãy tạo bản ghi mới từ {FirstDayAfter(latest):dd/MM/yyyy}.");
         var lastDay = MonthStart(latest)!.Value.AddMonths(1).AddDays(-1);
         if (updated.To is not null && updated.To < lastDay)
-            throw new AppException(409, $"Ngày kết thúc hiệu lực không được trước {lastDay:dd/MM/yyyy} vì kỳ lương {latest} đã khóa.");
+            throw new AppException(409, $"Tháng {MonthLabel(latest)} đã chốt lương, ngày kết thúc phải từ {lastDay:dd/MM/yyyy}.");
     }
 
     public static (DateOnly EffectiveFrom, DateOnly? EffectiveTo, string Status) ComputeDeactivation(
@@ -243,14 +243,22 @@ public static class PayrollParameterRules
         var covered = LockedMonthsCovered(lockedMonths, effTo, effTo);
         if (covered.Count > 0)
         {
-            throw new AppException(409, $"Ngày kết thúc hiệu lực rơi vào kỳ lương đã khóa ({covered[0]}).");
+            throw new AppException(409, $"Tháng {MonthLabel(covered[0])} đã chốt lương, hãy chọn ngày kết thúc từ {FirstDayAfter(covered[0]):dd/MM/yyyy}.");
         }
 
         return (currentFrom, effTo, Inactive);
     }
 
     private static AppException LockedError(string month)
-        => new(409, $"Khoảng hiệu lực giao với kỳ lương đã khóa ({month}). Hãy tạo bản ghi mới với ngày hiệu lực mới.");
+        => new(409, $"Tháng {MonthLabel(month)} đã chốt lương, không thể thay đổi. Hãy tạo bản ghi mới từ {FirstDayAfter(month):dd/MM/yyyy}.");
+
+    /// <summary>Tháng lương dạng "MM/yyyy" để hiển thị cho người dùng (từ "yyyy-MM").</summary>
+    private static string MonthLabel(string payMonth)
+        => MonthStart(payMonth) is { } start ? $"{start:MM/yyyy}" : payMonth;
+
+    /// <summary>Ngày đầu tiên sau tháng lương đã chốt.</summary>
+    private static DateOnly? FirstDayAfter(string payMonth)
+        => MonthStart(payMonth)?.AddMonths(1);
 }
 
 /// <summary>Effective period and status of a record, as used by the locked-period rule.</summary>

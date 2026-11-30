@@ -728,7 +728,7 @@ export default function PayrollPeriodsPage() {
       {deleteTarget && (
         <Modal
           title={`Xóa kỳ lương nháp ${formatMonthDisplay(deleteTarget.payMonth)}`}
-          subtitle="Thao tác dọn dẹp kỳ tính lương chưa xác nhận / chưa chốt sổ"
+          subtitle="Chỉ xóa được kỳ chưa xác nhận"
           onClose={() => {
             if (!deleting) {
               setDeleteTarget(null);
@@ -741,20 +741,13 @@ export default function PayrollPeriodsPage() {
           <div className="p-5 space-y-4">
             {deleteError && <Alert variant="error">{deleteError}</Alert>}
 
-            <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
-              <div className="font-semibold text-rose-800">
-                Bạn có chắc chắn muốn xóa kỳ tính lương {formatMonthDisplay(deleteTarget.payMonth)} (mã {deleteTarget.payMonth})?
+            <div className="p-3.5 rounded-lg bg-red-50/60 border border-red-100 text-xs text-slate-700 space-y-1.5">
+              <div className="font-semibold text-red-600">
+                Xóa kỳ lương {formatMonthDisplay(deleteTarget.payMonth)}?
               </div>
-              <ul className="list-disc list-inside space-y-1 text-rose-800/90">
-                <li>
-                  Toàn bộ <strong>{deleteTarget.employeeCount} phiếu lương nháp</strong> cùng chi tiết phụ cấp và khấu trừ của kỳ này sẽ bị xóa.
-                </li>
-                <li>
-                  Các kỳ lương đã xác nhận hoặc chốt sổ không thể xóa để đảm bảo kiểm toán.
-                </li>
-                <li>
-                  <strong>Dữ liệu gốc</strong> (chấm công, lịch trực, hợp đồng, phiếu thủ thuật) hoàn toàn được giữ nguyên và không bị ảnh hưởng.
-                </li>
+              <ul className="list-disc list-inside space-y-1">
+                <li>Xóa <strong>{deleteTarget.employeeCount} phiếu lương nháp</strong> của kỳ này.</li>
+                <li>Chấm công, lịch trực, hợp đồng và phiếu thủ thuật vẫn giữ nguyên.</li>
               </ul>
             </div>
 
@@ -772,12 +765,12 @@ export default function PayrollPeriodsPage() {
               </button>
               <button
                 type="button"
-                className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+                className="h-9 px-4 rounded-lg bg-red-500 hover:bg-red-600 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
                 onClick={() => void handleDeletePeriod()}
                 disabled={deleting}
               >
                 <Icon name="trash" size={13} />
-                <span>{deleting ? 'Đang xóa…' : 'Xác nhận xóa kỳ nháp'}</span>
+                <span>{deleting ? 'Đang xóa…' : 'Xóa kỳ nháp'}</span>
               </button>
             </div>
           </div>

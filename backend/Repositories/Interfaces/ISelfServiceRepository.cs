@@ -18,5 +18,8 @@ public interface ISelfServiceRepository
     Task<LeaveRequest?> FindLeaveRequestByIdAsync(Guid requestId, CancellationToken ct);
     Task<LeaveRequestDetailDto?> GetLeaveRequestDetailAsync(Guid requestId, CancellationToken ct);
     Task<bool> HasOverlappingLeaveAsync(Guid staffId, DateOnly startDate, DateOnly endDate, Guid? excludeRequestId, CancellationToken ct);
+    /// <summary>Các tuần (thứ Hai) khoa/phòng của nhân viên đã công bố lịch và các ngày nhân viên có ca chính (sáng/chiều) trong khoảng.</summary>
+    Task<(HashSet<DateOnly> PublishedWeekMondays, HashSet<DateOnly> ScheduledWorkDates)> GetPublishedWorkScheduleAsync(
+        Guid staffId, Guid departmentId, DateOnly startDate, DateOnly endDate, CancellationToken ct);
     void AddLeaveRequest(LeaveRequest leaveRequest);
 }

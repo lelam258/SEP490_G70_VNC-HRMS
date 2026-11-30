@@ -171,6 +171,26 @@ public sealed class SelfServiceRepository(AppDbContext db) : ISelfServiceReposit
         );
     }
 
+    public async Task<(HashSet<DateOnly> PublishedWeekMondays, HashSet<DateOnly> ScheduledWorkDates)> GetPublishedWorkScheduleAsync(
+        Guid staffId, Guid departmentId, DateOnly startDate, DateOnly endDate, CancellationToken ct)
+    {
+        var firstMonday = LeaveRules.MondayOf(startDate);
+        var lastMonday = LeaveRules.MondayOf(endDate);
+        // Tuần đang mở lại để chỉnh sửa vẫn dùng bản lịch đã công bố trước đó.
+        var mondays = await db.ScheduleWeeks.AsNoTracking()
+            .Where(w => w.DepartmentId == departmentId && w.Monday >= firstMonday && w.Monday <= lastMonday
+                && (w.Published || w.PublishedSnapshot != null))
+            .Select(w => w.Monday)
+            .ToListAsync(ct);
+
+        var plans = await Vnc.HRMS.Services.PublishedAttendancePlans.Load(db, startDate, endDate, ct);
+        var workDates = plans
+            .Where(p => p.StaffId == staffId && p.Shift is "morning" or "afternoon")
+            .Select(p => p.Date)
+            .ToHashSet();
+        return (mondays.ToHashSet(), workDates);
+    }
+
     public Task<bool> HasOverlappingLeaveAsync(
         Guid staffId, DateOnly startDate, DateOnly endDate, Guid? excludeRequestId, CancellationToken ct)
     {

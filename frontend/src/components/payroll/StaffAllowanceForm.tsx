@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, type FormEvent } from 'react';
 import Alert from '../ui/Alert';
 import MoneyInput from '../ui/MoneyInput';
+import { todayVn } from '../../utils/format';
 import { useModal } from '../ui/Modal';
 import type { StaffAllowance, SaveStaffAllowanceInput, AllowanceType } from '../../types/payroll';
 
@@ -12,6 +13,8 @@ interface StaffAllowanceFormProps {
   busy: boolean;
   error?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Ngày sớm nhất được gán phụ cấp mới (sau kỳ lương đã chốt gần nhất và trong thời hạn hợp đồng). */
+  minDate?: string;
 }
 
 export default function StaffAllowanceForm({
@@ -22,6 +25,7 @@ export default function StaffAllowanceForm({
   busy,
   error,
   onDirtyChange,
+  minDate,
 }: StaffAllowanceFormProps) {
   const isEdit = Boolean(initial);
 
@@ -39,7 +43,7 @@ export default function StaffAllowanceForm({
     !isMoney && initial?.amountValue !== undefined ? String(initial.amountValue) : '10'
   );
 
-  const [effectiveFrom, setEffectiveFrom] = useState(initial?.effectiveFrom || '2026-01-01');
+  const [effectiveFrom, setEffectiveFrom] = useState(initial?.effectiveFrom || minDate || todayVn());
   const [effectiveTo, setEffectiveTo] = useState(initial?.effectiveTo || '');
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -241,6 +245,7 @@ export default function StaffAllowanceForm({
                 id="sa-from"
                 type="date"
                 required
+                min={!initial ? minDate : undefined}
                 value={effectiveFrom}
                 onChange={e => setEffectiveFrom(e.target.value)}
                 className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 box-border"

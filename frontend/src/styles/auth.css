@@ -1194,3 +1194,17 @@
     max-height: none;
   }
 }
+
+/* Đặt lại mật khẩu: tách gợi ý trường khỏi nhãn kế tiếp và tách 2 liên kết phụ dưới nút lưu */
+.vnc .login-form .field-hint {
+  margin-bottom: 14px;
+}
+
+.vnc .auth-secondary-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}

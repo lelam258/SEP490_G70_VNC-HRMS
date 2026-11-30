@@ -47,7 +47,7 @@ public static class ContractRules
     {
         PayrollParameterRules.EnsureEffectiveRange(from, to);
         if (IsIndefinite(contractType) && to is not null)
-            throw new AppException(400, "Hợp đồng không xác định thời hạn không có ngày kết thúc.", "effectiveTo");
+            throw new AppException(400, "Hợp đồng vô thời hạn không có ngày kết thúc.", "effectiveTo");
         if (!IsIndefinite(contractType) && to is null)
             throw new AppException(400, "Hợp đồng có thời hạn phải có ngày kết thúc.", "effectiveTo");
     }

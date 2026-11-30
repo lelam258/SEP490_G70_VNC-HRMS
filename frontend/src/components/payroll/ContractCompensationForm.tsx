@@ -16,6 +16,13 @@ interface ContractCompensationFormProps {
   defaultWorkingDays: number;
 }
 
+/** Ngày kế tiếp của một ngày dạng YYYY-MM-DD. */
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 export default function ContractCompensationForm({
   contract,
   sites,
@@ -50,12 +57,15 @@ export default function ContractCompensationForm({
   const [insuranceSalaryBasis, setInsuranceSalaryBasis] = useState<number | null>(base.insuranceSalaryBasis);
 
   const today = todayVn();
+  // Kỳ lương đã chốt không được đổi: mức lương mới chỉ áp dụng từ ngày sau kỳ đã chốt gần nhất.
+  const firstOpenDate = contract.lockedThrough ? nextDay(contract.lockedThrough) : null;
   // The new salary must start inside the contract period and not before a scheduled change.
-  const minEffectiveDate = pending ? pending.effectiveFrom : contract.effectiveFrom;
+  const baseMinDate = pending ? pending.effectiveFrom : contract.effectiveFrom;
+  const minEffectiveDate = firstOpenDate && firstOpenDate > baseMinDate ? firstOpenDate : baseMinDate;
   const maxEffectiveDate = contract.effectiveTo ?? undefined;
   const [effectiveFrom, setEffectiveFrom] = useState<string>(() => {
-    if (pending) return pending.effectiveFrom;
-    if (today < contract.effectiveFrom) return contract.effectiveFrom;
+    if (pending && pending.effectiveFrom >= minEffectiveDate) return pending.effectiveFrom;
+    if (today < minEffectiveDate) return minEffectiveDate;
     if (contract.effectiveTo && today > contract.effectiveTo) return contract.effectiveTo;
     return today;
   });
@@ -242,7 +252,7 @@ export default function ContractCompensationForm({
                 className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 box-border"
               >
                 {sites.map(s => (
-                  <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
+                  <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
             </div>
@@ -344,6 +354,11 @@ export default function ContractCompensationForm({
                 onChange={e => setEffectiveFrom(e.target.value)}
                 className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 box-border"
               />
+              {firstOpenDate && firstOpenDate > baseMinDate && (
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Kỳ lương đến hết {formatDateOnly(contract.lockedThrough)} đã chốt nên mức lương mới chỉ áp dụng từ {formatDateOnly(firstOpenDate)}.
+                </p>
+              )}
             </div>
 
             <div>

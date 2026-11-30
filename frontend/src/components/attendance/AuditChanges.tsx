@@ -11,7 +11,39 @@ const labels: Record<string, string> = {
   source: 'Nguồn', checkIn: 'Giờ vào', checkOut: 'Giờ ra', in: 'Vào', out: 'Ra',
   action: 'Phương án xử lý', reconcileNote: 'Ghi chú đối chiếu', fullName: 'Họ tên',
   staffCode: 'Mã nhân viên', username: 'Tên đăng nhập', role: 'Vai trò', detail: 'Nội dung',
+  date: 'Ngày', actualEndAt: 'Giờ kết thúc thực tế', patientConfirmed: 'Có bệnh nhân xác nhận', transferConsent: 'Đồng ý điều chuyển',
+  confirmedAt: 'Thời điểm xác nhận', reconciledAt: 'Thời điểm đối chiếu', lockedAt: 'Thời điểm khóa', importDate: 'Thời điểm nhập',
+  importedBy: 'Người nhập', fileName: 'Tên tệp', deviceSource: 'Nguồn máy chấm công', dateOrder: 'Định dạng ngày',
+  totalRows: 'Tổng số dòng', successRows: 'Số dòng hợp lệ', errorRows: 'Số dòng lỗi',
+  deviationReason: 'Lý do chênh lệch', reviewNote: 'Ghi chú duyệt', supervisorEvidence: 'Xác nhận của người phụ trách',
+  sourceReference: 'Tham chiếu nguồn', shiftCategory: 'Loại ca trực', shiftDate: 'Ngày trực', shiftStart: 'Giờ bắt đầu ca', shiftEnd: 'Giờ kết thúc ca',
+  // Tổng hợp khi khóa bảng công tháng
+  totals: 'Tổng hợp tháng', departmentTotals: 'Tổng theo khoa/phòng', facilityTotals: 'Tổng theo cơ sở', staffSummaries: 'Tổng theo nhân viên',
+  totalStaff: 'Tổng số nhân viên', staffCount: 'Số nhân viên', name: 'Tên', staffName: 'Họ tên', departmentName: 'Khoa/phòng', facilityName: 'Cơ sở',
+  plannedMainDays: 'Ngày công theo lịch', confirmedMainDays: 'Ngày công chính đã xác nhận',
+  confirmedNoonDuties: 'Ca trực trưa đã xác nhận', confirmedEveningDuties: 'Ca trực tối đã xác nhận',
+  confirmedHours: 'Giờ công đã xác nhận', overtimeHours: 'Giờ tăng ca', paidLeaveDays: 'Ngày nghỉ có lương', unpaidLeaveDays: 'Ngày nghỉ không lương',
+  machineRecords: 'Bản ghi từ máy chấm công', manualRecords: 'Bản ghi nhập tay', confirmedRecords: 'Bản ghi đã xác nhận',
+  flaggedRecords: 'Bản ghi cần đối chiếu', unconfirmedRecords: 'Bản ghi chưa xác nhận', missingPunchRecords: 'Bản ghi thiếu giờ vào/ra',
+  pendingOnCalls: 'Ca trực chờ xác nhận', unaccountedScheduledShifts: 'Ca theo lịch chưa có chấm công',
+  machineRecordCount: 'Bản ghi từ máy chấm công', manualRecordCount: 'Bản ghi nhập tay', flaggedCount: 'Bản ghi cần đối chiếu',
+  unconfirmedCount: 'Bản ghi chưa xác nhận', missingPunchCount: 'Bản ghi thiếu giờ vào/ra', unaccountedScheduleCount: 'Ca theo lịch chưa có chấm công',
+  completed: 'Hoàn tất', readyForPayroll: 'Sẵn sàng tính lương',
 };
+
+/** Thời điểm dạng ISO hiển thị theo giờ Việt Nam: dd/MM/yyyy HH:mm. */
+function formatDateTime(value: string): string | null {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!match) return null;
+  if (/(Z|[+-]\d{2}:?\d{2})$/.test(value)) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) {
+      return new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+        .format(date).replace(',', '');
+    }
+  }
+  return `${match[3]}/${match[2]}/${match[1]} ${match[4]}:${match[5]}`;
+}
 const aliases: Record<string, string> = { validationstatus: 'status', timepairsjson: 'pairs' };
 
 function normalize(value: unknown): unknown {
@@ -29,7 +61,8 @@ function normalize(value: unknown): unknown {
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const technicalFields = new Set(['id', 'rowId', 'entityId', 'importId', 'weekId', 'coverageId', 'attendanceId', 'onCallShiftId', 'version', 'expectedVersion']);
+const technicalFields = new Set(['id', 'rowId', 'entityId', 'importId', 'weekId', 'coverageId', 'attendanceId', 'onCallShiftId', 'version', 'expectedVersion',
+  'timesheetId', 'scheduleAssignmentId', 'attendanceEvidenceId']);
 
 function display(value: unknown, field = '', references: Record<string, string> = {}): ReactNode {
   if (value === null || value === undefined || value === '') return 'Chưa có';
@@ -45,6 +78,9 @@ function display(value: unknown, field = '', references: Record<string, string> 
       if (match) return match[1];
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split('-').reverse().join('/');
+    const dateTime = formatDateTime(value);
+    if (dateTime) return dateTime;
+    if (field === 'payMonth' && /^\d{4}-\d{2}$/.test(value)) return value.split('-').reverse().join('/');
     if (['status', 'shiftType', 'shift', 'source', 'action'].includes(field)) return attendanceLabel(value);
   }
   return String(value);

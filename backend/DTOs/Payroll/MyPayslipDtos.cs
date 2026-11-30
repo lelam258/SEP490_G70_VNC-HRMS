@@ -13,7 +13,8 @@ public sealed record MyPayslipSummaryDto(
     decimal CommissionTotal,
     decimal GrossPay,
     decimal TotalDeductions,
-    decimal NetPay
+    decimal NetPay,
+    bool InquiryOpen = false
 );
 
 /// <summary>

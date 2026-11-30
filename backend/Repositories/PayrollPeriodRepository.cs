@@ -165,6 +165,10 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
     public Task<Payslip?> FindPayslipAsync(string payMonth, Guid payslipId, CancellationToken ct)
         => db.Payslips.SingleOrDefaultAsync(x => x.PayMonth == payMonth && x.PayslipId == payslipId, ct);
 
+    public Task<int> CountOpenInquiriesAsync(string payMonth, CancellationToken ct)
+        => db.Complaints.AsNoTracking().CountAsync(c => c.PayMonth == payMonth
+            && (c.Status == null || (c.Status.ToLower() != "resolved" && c.Status.ToLower() != "rejected")), ct);
+
     public async Task<(bool AttendanceLocked, bool ProceduresVerified)> GetPeriodReadinessAsync(string payMonth, CancellationToken ct)
     {
         var (y, m) = PayrollPeriodRules.ParsePayMonth(payMonth);
@@ -417,13 +421,28 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         var (attendanceLocked, proceduresVerified) = await GetPeriodReadinessAsync(payMonth, ct);
 
         var cs1Site = await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.SiteCode == "CS1", ct);
+        // Tài khoản quản trị hệ thống không phải nhân sự hưởng lương nên không đưa vào bảng lương.
+        var adminUserIds = db.Users.Where(u => u.Role == "admin").Select(u => u.UserId);
         var activeCs1Staff = await db.Staff.AsNoTracking()
             .Where(s => s.Status == "active"
                 && s.DateJoined <= monthEnd
                 && (s.DateLeft == null || s.DateLeft >= monthStart)
-                && (cs1Site == null || s.SiteId == cs1Site.SiteId || s.SiteId == null))
+                && (cs1Site == null || s.SiteId == cs1Site.SiteId || s.SiteId == null)
+                && !adminUserIds.Contains(s.UserId))
             .OrderBy(s => s.StaffCode)
             .ToListAsync(ct);
+
+        // Phiếu nháp cũ của tài khoản quản trị (nếu có) bị loại khi tính lại.
+        var adminPayslips = await db.Payslips
+            .Where(p => p.PayMonth == payMonth && db.Staff.Any(s => s.StaffId == p.StaffId && adminUserIds.Contains(s.UserId)))
+            .ToListAsync(ct);
+        if (adminPayslips.Count > 0)
+        {
+            var adminPayslipIds = adminPayslips.Select(p => p.PayslipId).ToArray();
+            db.PayslipAllowances.RemoveRange(db.PayslipAllowances.Where(a => adminPayslipIds.Contains(a.PayslipId)));
+            db.PayslipDeductions.RemoveRange(db.PayslipDeductions.Where(d => adminPayslipIds.Contains(d.PayslipId)));
+            db.Payslips.RemoveRange(adminPayslips);
+        }
 
         var staffIds = activeCs1Staff.Select(s => s.StaffId).ToHashSet();
 
@@ -871,7 +890,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         );
     }
 
-    private static readonly string[] FinalizedPeriodStatuses = ["finalized", "locked", "paid"];
+    // Phiếu lương hiển thị cho nhân viên từ khi kế toán xác nhận (phát hành) đến sau khi chốt.
+    private static readonly string[] ReleasedPeriodStatuses = PayrollPeriodRules.ReleasedStatuses;
 
     public async Task<Guid?> FindStaffIdByUserIdAsync(Guid userId, CancellationToken ct)
     {
@@ -891,8 +911,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             join period in db.PayrollLocks.AsNoTracking() on ps.PayMonth equals period.PayMonth
             where ps.StaffId == staffId
                 && period.Status != null
-                && FinalizedPeriodStatuses.Contains(period.Status.ToLower())
-                && (ps.IsLocked == true || (ps.Status != null && FinalizedPeriodStatuses.Contains(ps.Status.ToLower())))
+                && ReleasedPeriodStatuses.Contains(period.Status.ToLower())
+                && (ps.IsLocked == true || (ps.Status != null && ReleasedPeriodStatuses.Contains(ps.Status.ToLower())))
                 && (yearPrefix == null || ps.PayMonth.StartsWith(yearPrefix))
             orderby ps.PayMonth descending
             select new
@@ -908,7 +928,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
                 InsuranceDeduction = ps.InsuranceDeduction ?? 0m,
                 TaxDeduction = ps.TaxDeduction ?? 0m,
                 OtherDeduction = ps.OtherDeduction ?? 0m,
-                NetPay = ps.NetPay ?? 0m
+                NetPay = ps.NetPay ?? 0m,
+                PeriodStatus = period.Status
             }
         ).ToListAsync(ct);
 
@@ -922,7 +943,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             CommissionTotal: r.CommissionTotal,
             GrossPay: r.GrossPay,
             TotalDeductions: r.InsuranceDeduction + r.TaxDeduction + r.OtherDeduction,
-            NetPay: r.NetPay
+            NetPay: r.NetPay,
+            InquiryOpen: PayrollPeriodRules.IsOpenForInquiry(r.PeriodStatus)
         )).ToList();
     }
 

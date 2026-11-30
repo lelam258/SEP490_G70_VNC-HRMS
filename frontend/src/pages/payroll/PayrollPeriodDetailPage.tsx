@@ -11,6 +11,7 @@ import type {
   PayslipReviewStatus,
   PayslipSummaryItem,
 } from '../../types/payrollPeriod';
+import { contractTypeLabel } from '../../types/contract';
 import {
   formatDateOnly,
   formatNumberWithDots,
@@ -718,7 +719,7 @@ export default function PayrollPeriodDetailPage() {
       `"${p.staffCode || ''}"`,
       `"${p.staffName || ''}"`,
       `"${p.departmentName || ''}"`,
-      `"${p.contractType || ''}"`,
+      `"${contractTypeLabel(p.contractType)}"`,
       p.workDays || 0,
       p.onCallDays || 0,
       p.eveningDutyCount ?? 0,

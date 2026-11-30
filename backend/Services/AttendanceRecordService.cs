@@ -1006,20 +1006,26 @@ public sealed class AttendanceRecordService(
             var personPlans = plansByStaff[person.StaffId].ToArray();
 
             var leaveDates = new HashSet<DateOnly>();
+            var leaveCoveredDates = new HashSet<DateOnly>();
             decimal paidLeaveDays = 0m;
             decimal unpaidLeaveDays = 0m;
             foreach (var lv in personLeaves) {
-                var isPaid = !leaveTypes.TryGetValue(lv.LeaveType, out var paidFlag) || paidFlag;
-                var from = lv.StartDate < start ? start : lv.StartDate;
-                var to = lv.EndDate > end ? end : lv.EndDate;
-                for (var d = from; d <= to; d = d.AddDays(1)) {
-                    if (d.DayOfWeek == DayOfWeek.Sunday) continue;
+                // Phòng khám không trả lương ngày nghỉ: chỉ loại nghỉ cấu hình is_paid = 1 mới là nghỉ có lương.
+                var isPaid = leaveTypes.TryGetValue(lv.LeaveType, out var paidFlag) && paidFlag;
+                // Mọi ngày trong khoảng nghỉ đã duyệt đều không bị coi là vắng mặt so với lịch.
+                for (var d = lv.StartDate < start ? start : lv.StartDate; d <= (lv.EndDate > end ? end : lv.EndDate); d = d.AddDays(1))
+                    leaveCoveredDates.Add(d);
+                // Số ngày nghỉ theo total_days đã đếm theo lịch lúc gửi đơn.
+                foreach (var (d, share) in LeaveRules.DailyShares(lv.StartDate, lv.EndDate, lv.TotalDays)) {
+                    if (d < start || d > end) continue;
                     if (leaveDates.Add(d)) {
-                        if (isPaid) paidLeaveDays += 1m;
-                        else unpaidLeaveDays += 1m;
+                        if (isPaid) paidLeaveDays += share;
+                        else unpaidLeaveDays += share;
                     }
                 }
             }
+            paidLeaveDays = Math.Round(paidLeaveDays, 2, MidpointRounding.AwayFromZero);
+            unpaidLeaveDays = Math.Round(unpaidLeaveDays, 2, MidpointRounding.AwayFromZero);
 
             // GB-06, GB-09 (Step 4): Multiple IN/OUT pairs on the same day do NOT count as multiple workdays
             var confirmedMainDates = personRecords
@@ -1097,7 +1103,7 @@ public sealed class AttendanceRecordService(
             foreach (var planGroup in personPlans.Where(x => x.Date <= access.Today).GroupBy(x => (x.Date, ShiftGroup: x.Shift is "morning" or "afternoon" ? "main" : x.Shift))) {
                 var planDate = planGroup.Key.Date;
                 var shiftGroup = planGroup.Key.ShiftGroup;
-                if (leaveDates.Contains(planDate)) continue;
+                if (leaveCoveredDates.Contains(planDate)) continue;
                 var hasAnyRecordOrDuty = shiftGroup == "main"
                     ? personRecords.Any(x => x.WorkDate == planDate && (x.ShiftType == "main" || string.IsNullOrEmpty(x.ShiftType)))
                     : (personRecords.Any(x => x.WorkDate == planDate && x.ShiftType == shiftGroup)

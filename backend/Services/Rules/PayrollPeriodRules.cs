@@ -1,3 +1,4 @@
+using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.DTOs.Payroll;
 using Vnc.HRMS.Models;
 using Vnc.HRMS.Models.Organization;
@@ -23,10 +24,20 @@ public static class PayrollPeriodRules
     /// Kỳ lương đã khóa sổ (finalized/locked/exported) thì mọi dữ liệu tác động tới kỳ đều chỉ đọc.
     /// Kỳ "approved" (đã xác nhận, chưa chốt) vẫn được chỉnh sửa.
     /// </summary>
-    public static readonly string[] LockedStatuses = ["locked", "finalized", "exported"];
+    public static readonly string[] LockedStatuses = ["locked", "finalized", "exported", "paid"];
 
     public static bool IsLockedStatus(string? status)
         => status is not null && LockedStatuses.Contains(status.Trim().ToLowerInvariant());
+
+    /// <summary>Kỳ đã được kế toán xác nhận (approved) là phiếu lương đã phát hành cho nhân viên; kỳ đã chốt vẫn được xem.</summary>
+    public static readonly string[] ReleasedStatuses = ["approved", "confirmed", "finalized", "locked", "paid", "exported"];
+
+    public static bool IsReleasedStatus(string? status)
+        => status is not null && ReleasedStatuses.Contains(status.Trim().ToLowerInvariant());
+
+    /// <summary>Nhân viên chỉ gửi thắc mắc khi phiếu đã phát hành và kỳ chưa chốt (approved); chốt rồi thì không thắc mắc được nữa.</summary>
+    public static bool IsOpenForInquiry(string? status)
+        => status is not null && status.Trim().ToLowerInvariant() is "approved" or "confirmed";
 
     public static (int Year, int Month) ParsePayMonth(string payMonth)
     {
@@ -82,6 +93,20 @@ public static class PayrollPeriodRules
     {
         var deadline = GetCorrectionDeadline(year, month);
         return today > deadline;
+    }
+
+    /// <summary>
+    /// Chỉ tạo kỳ lương trong thời gian tổng hợp của tháng: từ 2 ngày trước cuối tháng
+    /// đến hạn điều chỉnh (ngày 12 tháng sau). Tháng cũ đã quá hạn hoặc tháng chưa tới đều bị chặn.
+    /// </summary>
+    public static void EnsureCanCreatePeriod(int year, int month, DateOnly today)
+    {
+        var openDate = GetConsolidationOpenDate(year, month);
+        if (today < openDate)
+            throw new AppException(400, $"Chưa đến thời gian tổng hợp lương tháng {month:00}/{year} (từ {openDate:dd/MM/yyyy}).");
+        var deadline = GetCorrectionDeadline(year, month);
+        if (today > deadline)
+            throw new AppException(400, $"Tháng {month:00}/{year} đã quá hạn tổng hợp lương ({deadline:dd/MM/yyyy}), không thể tạo kỳ lương.");
     }
 
     /// <summary>
@@ -142,8 +167,19 @@ public static class PayrollPeriodRules
         decimal OnCallDays,
         bool HasUnconfirmedAttendance,
         decimal MaternityCalendarDays = 0m,
-        decimal MaternityMonthRatio = 0m
+        decimal MaternityMonthRatio = 0m,
+        decimal LeaveDaysWithoutSalary = 0m
     );
+
+    /// <summary>Số ngày làm việc nghỉ không hưởng lương (kể cả nghỉ thai sản) từ mức này trở lên thì tháng đó không đóng bảo hiểm.</summary>
+    public const decimal InsuranceExemptLeaveDays = 14m;
+
+    /// <summary>
+    /// Người lao động không làm việc và không hưởng lương từ 14 ngày làm việc trở lên trong tháng
+    /// (nghỉ không lương, nghỉ ốm, nghỉ thai sản…) thì cả người lao động và phòng khám không đóng BHXH, BHYT, BHTN tháng đó.
+    /// </summary>
+    public static bool IsInsuranceExemptMonth(StaffAttendanceCalculationMetrics metrics)
+        => metrics.LeaveDaysWithoutSalary >= InsuranceExemptLeaveDays;
 
     /// <summary>
     /// Aggregates confirmed workdays, duties, overtime hours, and approved leave for a single staff member in a month.
@@ -179,28 +215,31 @@ public static class PayrollPeriodRules
         var maternityDates = new HashSet<DateOnly>();
         decimal paidLeaveDays = 0m;
         decimal unpaidLeaveDays = 0m;
+        decimal leaveDaysWithoutSalary = 0m;
         foreach (var lv in approvedLeaves)
         {
             var isMaternity = string.Equals(lv.LeaveType, "maternity", StringComparison.OrdinalIgnoreCase);
             // Phòng khám không trả lương ngày nghỉ: chỉ loại nghỉ được cấu hình is_paid = 1 mới tính công.
             // Mã loại nghỉ không có trong danh mục cũng coi là không lương.
             var isPaid = leaveTypesIsPaid.TryGetValue(lv.LeaveType, out var paidFlag) && paidFlag;
-            var from = lv.StartDate < monthStart ? monthStart : lv.StartDate;
-            var to = lv.EndDate > monthEnd ? monthEnd : lv.EndDate;
-            var singleHalfDay = lv.StartDate == lv.EndDate
-                && lv.TotalDays.HasValue && lv.TotalDays.Value > 0m && lv.TotalDays.Value < 1m
-                ? lv.TotalDays.Value
-                : 1.0m;
-
-            for (var d = from; d <= to; d = d.AddDays(1))
+            if (isMaternity)
             {
-                if (isMaternity)
-                {
-                    maternityDates.Add(d);
-                }
+                var mFrom = lv.StartDate < monthStart ? monthStart : lv.StartDate;
+                var mTo = lv.EndDate > monthEnd ? monthEnd : lv.EndDate;
+                for (var d = mFrom; d <= mTo; d = d.AddDays(1)) maternityDates.Add(d);
+            }
 
-                if (d.DayOfWeek == DayOfWeek.Sunday) continue;
+            // Số ngày nghỉ lấy theo total_days đã đếm theo lịch lúc gửi đơn, phân bổ vào từng ngày của tháng.
+            foreach (var (d, singleHalfDay) in LeaveRules.DailyShares(lv.StartDate, lv.EndDate, lv.TotalDays))
+            {
+                if (d < monthStart || d > monthEnd) continue;
                 if (!leaveDates.Add(d)) continue;
+
+                // Nghỉ thai sản do BHXH chi trả, phòng khám không trả lương nên luôn tính là ngày không hưởng lương.
+                if (!isPaid || isMaternity)
+                {
+                    leaveDaysWithoutSalary += singleHalfDay;
+                }
 
                 if (isPaid)
                 {
@@ -237,6 +276,7 @@ public static class PayrollPeriodRules
             .Count();
 
         decimal totalOvertimeHours = OvertimeRules.ConfirmedHours(recList, shiftList, scheduledNightDates);
+        paidLeaveDays = Math.Round(paidLeaveDays, 2, MidpointRounding.AwayFromZero);
         decimal totalWorkDays = mainWorkDays + paidLeaveDays;
         decimal onCallDays = noonDates + eveningDates;
         bool hasUnconfirmed = recList.Any(r => r.ValidationStatus != "confirmed")
@@ -244,8 +284,8 @@ public static class PayrollPeriodRules
 
         return new StaffAttendanceCalculationMetrics(
             MainWorkDays: mainWorkDays,
-            PaidLeaveDays: paidLeaveDays,
-            UnpaidLeaveDays: unpaidLeaveDays,
+            PaidLeaveDays: Math.Round(paidLeaveDays, 2, MidpointRounding.AwayFromZero),
+            UnpaidLeaveDays: Math.Round(unpaidLeaveDays, 2, MidpointRounding.AwayFromZero),
             TotalWorkDays: totalWorkDays,
             NoonDutyCount: noonDates,
             EveningDutyCount: eveningDates,
@@ -253,7 +293,8 @@ public static class PayrollPeriodRules
             OnCallDays: onCallDays,
             HasUnconfirmedAttendance: hasUnconfirmed,
             MaternityCalendarDays: maternityCalendarDays,
-            MaternityMonthRatio: maternityMonthRatio
+            MaternityMonthRatio: maternityMonthRatio,
+            LeaveDaysWithoutSalary: Math.Round(leaveDaysWithoutSalary, 2, MidpointRounding.AwayFromZero)
         );
     }
 

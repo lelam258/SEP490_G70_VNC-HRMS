@@ -74,6 +74,17 @@ export const CONTRACT_TYPES = [
   'Hợp đồng thử việc',
 ] as const;
 
+/**
+ * Tên hiển thị của loại hợp đồng. Giá trị lưu trong DB giữ nguyên
+ * ("Hợp đồng không xác định thời hạn" / "Hợp đồng xác định thời hạn ..."), chỉ đổi cách gọi trên giao diện.
+ */
+export function contractTypeLabel(contractType: string | null | undefined): string {
+  if (!contractType) return '';
+  if (/^Hợp đồng không xác định thời hạn/i.test(contractType)) return contractType.replace(/^Hợp đồng không xác định thời hạn/i, 'Hợp đồng vô thời hạn');
+  if (/^Hợp đồng xác định thời hạn/i.test(contractType)) return contractType.replace(/^Hợp đồng xác định thời hạn/i, 'Hợp đồng có thời hạn');
+  return contractType;
+}
+
 export function isIndefiniteContract(contractType: string) {
   return contractType.toLowerCase().includes('không xác định');
 }

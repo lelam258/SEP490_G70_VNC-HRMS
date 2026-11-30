@@ -23,7 +23,8 @@ public sealed record ContractSummaryDto(
     string Status,
     ContractSalaryHistoryDto? PendingSalaryChange = null,
     string StaffStatus = "active",
-    DateOnly? StaffDateLeft = null);
+    DateOnly? StaffDateLeft = null,
+    DateOnly? LockedThrough = null);
 
 public sealed record StaffAllowanceDto(
     Guid StaffAllowanceId,
@@ -66,7 +67,8 @@ public sealed record ContractCompensationDto(
     ContractSalaryHistoryDto? PendingSalaryChange = null,
     IReadOnlyList<string>? AffectedOpenPeriods = null,
     string StaffStatus = "active",
-    DateOnly? StaffDateLeft = null);
+    DateOnly? StaffDateLeft = null,
+    DateOnly? LockedThrough = null);
 
 public sealed record UpdateContractCompensationRequest(
     string? SalaryType,
