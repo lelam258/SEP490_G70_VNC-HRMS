@@ -481,7 +481,7 @@ export default function ProcedureFormPage() {
 
       if (!merged.isWorkingToday) {
         const offLabel = merged.offReason || 'Nghỉ hôm nay';
-        if (isAfterHours && !isBusy) {
+        if (isAfterHours && !isBusy && !merged.isOnLeave) {
           const freeIntervals = computeStaffFreeIntervals(
             merged.shiftsToday,
             merged.bookingsToday,
@@ -1565,7 +1565,17 @@ export default function ProcedureFormPage() {
                                   <div className="text-[11px] opacity-80 truncate">
                                     {st.positionName || 'Nhân viên y tế'}
                                     {st.isWorkingToday && st.shiftsToday.length > 0
-                                      ? ` • Ca ${st.shiftsToday.join(', ')}`
+                                      ? ` • ${st.shiftsToday
+                                          .map((sh) =>
+                                            sh === 'Ca trực'
+                                              ? 'Ca trực (Chấm công)'
+                                              : sh.includes('(Chấm công)') || sh === 'Đã chấm công' || sh === 'Có lịch làm'
+                                              ? sh === 'Có lịch làm'
+                                                ? 'Đã chấm công'
+                                                : sh
+                                              : `Lịch tuần: ${sh}`
+                                          )
+                                          .join(', ')}`
                                       : !st.isWorkingToday && st.offReason
                                       ? ` • ${st.offReason}`
                                       : ''}

@@ -341,7 +341,7 @@ export function getStaffShiftIntervals(
   const hasAfternoon = normalized.some((s) => s.includes('chiều'));
   const hasEvening = normalized.some((s) => s.includes('tối'));
   const hasOnCallOrFull = normalized.some(
-    (s) => s.includes('ca trực') || s.includes('có lịch làm')
+    (s) => s.includes('ca trực') || s.includes('có lịch làm') || s.includes('đã chấm công')
   );
 
   if (hasMorning) {

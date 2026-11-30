@@ -989,6 +989,15 @@ public sealed class CmeRecordService(AppDbContext db, IUnitOfWork unitOfWork) : 
             .SingleOrDefaultAsync(c => c.CertificateId == entity.CertificateId, ct)
             ?? throw new AppException(400, "Chứng chỉ không tồn tại trong hệ thống.");
 
+        var ownerUserId = await db.Staff.AsNoTracking()
+            .Where(s => s.StaffId == cert.StaffId)
+            .Select(s => s.UserId)
+            .SingleOrDefaultAsync(ct);
+        if (currentUserId.HasValue && ownerUserId != Guid.Empty && currentUserId.Value == ownerUserId)
+        {
+            throw new AppException(403, "Bạn không thể tự xác minh bản ghi CME của chính mình.");
+        }
+
         if (verified)
         {
             CmeCycle? cycle = entity.CmeCycleId.HasValue

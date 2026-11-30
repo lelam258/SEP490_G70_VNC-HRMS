@@ -847,6 +847,15 @@ public sealed class CertificateService(AppDbContext db, IUnitOfWork unitOfWork) 
         if (entity.Status is not ("pending" or "unverified"))
             throw new AppException(409, "Chỉ thẩm định hồ sơ đang chờ xác minh. Vui lòng tải lại danh sách.");
 
+        var ownerUserId = await db.Staff.AsNoTracking()
+            .Where(s => s.StaffId == entity.StaffId)
+            .Select(s => s.UserId)
+            .SingleOrDefaultAsync(ct);
+        if (reviewerId.HasValue && ownerUserId != Guid.Empty && reviewerId.Value == ownerUserId)
+        {
+            throw new AppException(403, "Bạn không thể tự thẩm định hồ sơ chứng chỉ / bằng cấp của chính mình.");
+        }
+
         var action = request.Action.Trim().ToLowerInvariant();
         if (action != "approve" && action != "reject")
         {

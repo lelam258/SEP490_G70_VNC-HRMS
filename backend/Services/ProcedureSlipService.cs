@@ -471,9 +471,17 @@ public sealed partial class ProcedureSlipService(
 
         foreach (var oc in onCallShifts)
         {
-            if (shiftsByStaff.TryGetValue(oc.StaffId, out var list) && !list.Contains("Ca trực"))
+            var label = oc.ShiftCategory?.Trim().ToLowerInvariant() switch
             {
-                list.Add("Ca trực");
+                "noon" => "Trực trưa (Chấm công)",
+                "evening" => "Trực tối (Chấm công)",
+                "morning" => "Sáng (Chấm công)",
+                "afternoon" => "Chiều (Chấm công)",
+                _ => "Ca trực"
+            };
+            if (shiftsByStaff.TryGetValue(oc.StaffId, out var list) && !list.Contains(label))
+            {
+                list.Add(label);
             }
         }
 
@@ -481,7 +489,7 @@ public sealed partial class ProcedureSlipService(
         {
             if (shiftsByStaff.TryGetValue(attStaffId, out var list) && list.Count == 0)
             {
-                list.Add("Có lịch làm");
+                list.Add("Đã chấm công");
             }
         }
 
@@ -1898,6 +1906,11 @@ public sealed partial class ProcedureSlipService(
                 if (!availabilityMap.TryGetValue(assign.StaffId, out var stAvail))
                 {
                     throw new AppException(400, "Nhân sự tham gia phải thuộc Khoa / Phòng thực hiện đã chọn.");
+                }
+
+                if (stAvail.IsOnLeave)
+                {
+                    throw new AppException(400, $"Nhân sự {stAvail.StaffCode} - {stAvail.FullName} đang trong thời gian nghỉ phép / thai sản đã duyệt, không thể phân công thực hiện.");
                 }
 
                 if (!stAvail.IsWorkingToday && !request.IsAfterHours)
