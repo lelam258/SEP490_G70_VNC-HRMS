@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, type FormEvent } from 'react';
 import Alert from '../ui/Alert';
 import MoneyInput from '../ui/MoneyInput';
 import { useModal } from '../ui/Modal';
+import { procedureServiceApi } from '../../services/procedureServiceApi';
 import type { CommissionRule, SaveCommissionRuleInput, ProcedureServiceOption, PositionOption } from '../../types/payroll';
 
 const ROLES = [
@@ -80,14 +81,40 @@ export default function CommissionRuleForm({
   const [effectiveTo, setEffectiveTo] = useState(initial?.effectiveTo || '');
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [apiCategories, setApiCategories] = useState<string[]>([]);
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [savingCategory, setSavingCategory] = useState(false);
+
+  useEffect(() => {
+    procedureServiceApi
+      .listCategories()
+      .then((cats) => setApiCategories(cats))
+      .catch(() => {});
+  }, []);
 
   const categories = useMemo(() => {
-    const set = new Set(services.map(s => s.category).filter((c): c is string => Boolean(c)));
-    set.add('Chẩn đoán hình ảnh');
-    set.add('Thủ thuật ngoại khoa');
-    set.add('Xét nghiệm');
-    return Array.from(set);
-  }, [services]);
+    const map = new Map<string, string>();
+    const add = (val?: string | null) => {
+      const clean = val?.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
+    apiCategories.forEach(add);
+    services.forEach((s) => add(s.category));
+    add(initial?.serviceCategory);
+    if (map.size === 0) {
+      add('Chẩn đoán hình ảnh');
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [apiCategories, services, initial?.serviceCategory]);
+
+  useEffect(() => {
+    if (categories.length > 0 && !categories.some((c) => c.toLowerCase() === serviceCategory.toLowerCase())) {
+      setServiceCategory(categories[0]);
+    }
+  }, [categories, serviceCategory]);
 
   const isDirty = useMemo(() => {
     if (!initial) return true;
@@ -253,9 +280,62 @@ export default function CommissionRuleForm({
               </div>
             ) : (
               <div>
-                <label htmlFor="comm-category" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Chọn nhóm dịch vụ <span className="text-rose-500">*</span>
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="comm-category" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Chọn nhóm dịch vụ <span className="text-rose-500">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingCategory((prev) => !prev);
+                      setNewCategoryInput('');
+                    }}
+                    className="text-[11px] font-semibold text-sky-600 hover:text-sky-700 cursor-pointer"
+                  >
+                    {addingCategory ? 'Đóng thêm nhóm' : '+ Thêm nhóm mới'}
+                  </button>
+                </div>
+                {addingCategory && (
+                  <div className="flex items-center gap-2 mb-2">
+                    <input
+                      type="text"
+                      maxLength={100}
+                      disabled={savingCategory}
+                      value={newCategoryInput}
+                      onChange={(e) => setNewCategoryInput(e.target.value)}
+                      placeholder="Nhập tên nhóm dịch vụ mới..."
+                      className="flex-1 h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingCategory || !newCategoryInput.trim()}
+                      onClick={async () => {
+                        const clean = newCategoryInput.trim();
+                        if (!clean) return;
+                        setSavingCategory(true);
+                        try {
+                          const updated = await procedureServiceApi.createCategory(clean);
+                          setApiCategories(updated);
+                          setServiceCategory(clean);
+                          setAddingCategory(false);
+                          setNewCategoryInput('');
+                          setFieldErrors((prev) => ({ ...prev, serviceCategory: '' }));
+                        } catch (err: unknown) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            serviceCategory:
+                              err instanceof Error ? err.message : 'Không thể thêm nhóm dịch vụ.',
+                          }));
+                        } finally {
+                          setSavingCategory(false);
+                        }
+                      }}
+                      className="h-9 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingCategory ? 'Đang lưu...' : 'Lưu nhóm'}
+                    </button>
+                  </div>
+                )}
                 <select
                   id="comm-category"
                   value={serviceCategory}

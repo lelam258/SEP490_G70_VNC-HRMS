@@ -94,3 +94,6 @@ public sealed record UpdateProcedureServiceRequest(
 
 public sealed record ProcedureServiceStatusRequest(
     string Status);
+
+public sealed record CreateProcedureServiceCategoryRequest(
+    [StringLength(100)] string Name);

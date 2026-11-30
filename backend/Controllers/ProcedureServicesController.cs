@@ -22,6 +22,11 @@ public sealed class ProcedureServicesController(IProcedureServiceCatalogService 
     public Task<string[]> ListCategories(CancellationToken ct)
         => service.ListCategoriesAsync(ct);
 
+    [HttpPost("categories")]
+    public Task<string[]> CreateCategory(
+        [FromBody] CreateProcedureServiceCategoryRequest request, CancellationToken ct)
+        => service.CreateCategoryAsync(request.Name, ct);
+
     [HttpGet("{id:guid}")]
     public Task<ProcedureServiceDetailDto> GetDetail(Guid id, CancellationToken ct)
         => service.GetDetailAsync(id, ct);

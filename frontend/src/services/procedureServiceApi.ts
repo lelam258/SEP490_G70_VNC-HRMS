@@ -22,6 +22,11 @@ export const procedureServiceApi = {
     return res.data;
   },
 
+  createCategory: async (name: string): Promise<string[]> => {
+    const res = await axiosClient.post<string[]>('/procedure-services/categories', { name });
+    return res.data;
+  },
+
   getDetail: async (id: string): Promise<ProcedureServiceDetail> => {
     const res = await axiosClient.get<ProcedureServiceDetail>(`/procedure-services/${id}`);
     return res.data;

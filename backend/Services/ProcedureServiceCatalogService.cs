@@ -99,16 +99,108 @@ public sealed class ProcedureServiceCatalogService(
             .ToArray();
     }
 
+    private const string CategoriesPolicyKey = "procedure_service_categories";
+
+    private static List<string> ParseCustomCategories(string? policyValue)
+    {
+        if (string.IsNullOrWhiteSpace(policyValue)) return new List<string>();
+        try
+        {
+            var items = JsonSerializer.Deserialize<List<string>>(policyValue);
+            return items?
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .ToList() ?? new List<string>();
+        }
+        catch
+        {
+            return new List<string>();
+        }
+    }
+
     public async Task<string[]> ListCategoriesAsync(CancellationToken ct)
     {
-        var categories = await db.ProcedureServices.AsNoTracking()
+        var serviceCategories = await db.ProcedureServices.AsNoTracking()
             .Where(s => s.Category != null && s.Category != "")
             .Select(s => s.Category!)
             .Distinct()
-            .OrderBy(c => c)
-            .ToArrayAsync(ct);
+            .ToListAsync(ct);
 
-        return categories;
+        var ruleCategories = await db.CommissionRules.AsNoTracking()
+            .Where(r => r.ServiceCategory != null && r.ServiceCategory != "")
+            .Select(r => r.ServiceCategory!)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var policy = await db.SystemPolicies.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.PolicyKey == CategoriesPolicyKey, ct);
+        var customCategories = ParseCustomCategories(policy?.PolicyValue);
+
+        var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in serviceCategories.Concat(ruleCategories).Concat(customCategories))
+        {
+            var clean = c.Trim();
+            if (!string.IsNullOrEmpty(clean) && !merged.ContainsKey(clean))
+            {
+                merged[clean] = clean;
+            }
+        }
+
+        return merged.Values.OrderBy(c => c, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    public async Task<string[]> CreateCategoryAsync(string name, CancellationToken ct)
+    {
+        var clean = name?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(clean))
+        {
+            throw new AppException(400, "Tên nhóm dịch vụ không được để trống.");
+        }
+        if (clean.Length > 100)
+        {
+            throw new AppException(400, "Tên nhóm dịch vụ tối đa 100 ký tự.");
+        }
+
+        var existingAll = await ListCategoriesAsync(ct);
+        if (existingAll.Any(c => string.Equals(c, clean, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new AppException(409, $"Nhóm dịch vụ '{clean}' đã tồn tại.");
+        }
+
+        await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
+
+        var policy = await db.SystemPolicies.FirstOrDefaultAsync(p => p.PolicyKey == CategoriesPolicyKey, ct);
+        var customList = ParseCustomCategories(policy?.PolicyValue);
+        if (!customList.Any(c => string.Equals(c, clean, StringComparison.OrdinalIgnoreCase)))
+        {
+            customList.Add(clean);
+        }
+
+        var serialized = JsonSerializer.Serialize(customList);
+        if (policy is null)
+        {
+            db.SystemPolicies.Add(new SystemPolicy
+            {
+                PolicyId = Guid.NewGuid(),
+                PolicyKey = CategoriesPolicyKey,
+                PolicyValue = serialized,
+                ValueType = "json",
+                Description = "Danh sách nhóm dịch vụ thủ thuật tùy chỉnh",
+                UpdatedAt = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            policy.PolicyValue = serialized;
+            policy.UpdatedAt = DateTime.UtcNow;
+        }
+
+        auditHelper.Log("create_category", "ProcedureServiceCategory", null, null, new { name = clean });
+
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return await ListCategoriesAsync(ct);
     }
 
     public async Task<ProcedureServiceDetailDto> GetDetailAsync(Guid id, CancellationToken ct)

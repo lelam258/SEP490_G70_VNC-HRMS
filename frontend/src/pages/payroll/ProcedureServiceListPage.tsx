@@ -34,6 +34,12 @@ export default function ProcedureServiceListPage() {
   const [changingStatus, setChangingStatus] = useState<boolean>(false);
   const [statusError, setStatusError] = useState<string>('');
 
+  // Category management modal
+  const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
+  const [newCategoryName, setNewCategoryName] = useState<string>('');
+  const [savingCategory, setSavingCategory] = useState<boolean>(false);
+  const [categoryError, setCategoryError] = useState<string>('');
+
   // Client filters
   const [search, setSearch] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
@@ -171,6 +177,19 @@ export default function ProcedureServiceListPage() {
             <Icon name="sliders" size={16} />
             Quy tắc hoa hồng
           </Link>
+          <button
+            type="button"
+            className="button"
+            disabled={loading || saving || changingStatus}
+            onClick={() => {
+              setNewCategoryName('');
+              setCategoryError('');
+              setCategoryModalOpen(true);
+            }}
+          >
+            <Icon name="plus" size={16} />
+            Thêm nhóm dịch vụ
+          </button>
           <button
             type="button"
             className="button primary"
@@ -556,6 +575,106 @@ export default function ProcedureServiceListPage() {
                 : 'Kích hoạt lại'}
             </button>
           </div>
+        </Modal>
+      )}
+
+      {/* Modal Thêm / Xem nhóm dịch vụ */}
+      {categoryModalOpen && (
+        <Modal
+          title="Nhóm dịch vụ thủ thuật"
+          onClose={() => setCategoryModalOpen(false)}
+          busy={savingCategory}
+          maxWidth="540px"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const clean = newCategoryName.trim();
+              if (!clean) {
+                setCategoryError('Vui lòng nhập tên nhóm dịch vụ.');
+                return;
+              }
+              setCategoryError('');
+              setSavingCategory(true);
+              try {
+                const updated = await procedureServiceApi.createCategory(clean);
+                setCategories(updated);
+                setNewCategoryName('');
+                setNotice(`Đã thêm nhóm dịch vụ "${clean}" thành công.`);
+                setCategoryModalOpen(false);
+              } catch (err: unknown) {
+                setCategoryError(
+                  err instanceof Error ? err.message : 'Không thể thêm nhóm dịch vụ.'
+                );
+              } finally {
+                setSavingCategory(false);
+              }
+            }}
+            className="px-6 py-5 space-y-4 text-sm"
+          >
+            {categoryError && <Alert>{categoryError}</Alert>}
+
+            <div>
+              <label
+                htmlFor="new-procedure-category-name"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                Tên nhóm dịch vụ mới *
+              </label>
+              <input
+                id="new-procedure-category-name"
+                type="text"
+                maxLength={100}
+                required
+                disabled={savingCategory}
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="VD: Thăm dò chức năng, Da liễu, Tai Mũi Họng..."
+                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-sky-500"
+              />
+              <p className="text-xs text-slate-500 mt-1">
+                Nhóm dịch vụ mới sẽ dùng được ngay khi lập thủ thuật và khi lập quy tắc hoa hồng.
+              </p>
+            </div>
+
+            <div>
+              <div className="text-xs font-semibold text-slate-700 mb-1.5">
+                Các nhóm dịch vụ hiện có ({availableCategories.length})
+              </div>
+              {availableCategories.length === 0 ? (
+                <div className="text-xs text-slate-400 italic">Chưa có nhóm dịch vụ nào.</div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  {availableCategories.map((cat) => {
+                    const count = services.filter((s) => s.category === cat).length;
+                    return (
+                      <span
+                        key={cat}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-white border border-slate-200 text-slate-700"
+                      >
+                        <span>{cat}</span>
+                        <span className="text-[10px] text-slate-400">({count})</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                className="button"
+                disabled={savingCategory}
+                onClick={() => setCategoryModalOpen(false)}
+              >
+                Đóng
+              </button>
+              <button type="submit" className="button primary" disabled={savingCategory}>
+                {savingCategory ? 'Đang lưu…' : 'Thêm nhóm dịch vụ'}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
     </section>

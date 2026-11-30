@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, type FormEvent } from 'react';
 import Alert from '../ui/Alert';
 import MoneyInput from '../ui/MoneyInput';
 import { useModal } from '../ui/Modal';
+import { procedureServiceApi } from '../../services/procedureServiceApi';
 import type {
   StaffCommissionOverride,
   SaveStaffCommissionOverrideInput,
@@ -76,17 +77,37 @@ export default function StaffCommissionOverrideForm({
   const [effectiveTo, setEffectiveTo] = useState(initial?.effectiveTo || '');
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [apiCategories, setApiCategories] = useState<string[]>([]);
+
+  useEffect(() => {
+    procedureServiceApi
+      .listCategories()
+      .then((cats) => setApiCategories(cats))
+      .catch(() => {});
+  }, []);
 
   const categories = useMemo(() => {
-    const list = Array.from(
-      new Set(services.map(s => s.category).filter((c): c is string => Boolean(c)))
-    );
-    if (!list.includes('Nội soi')) list.push('Nội soi');
-    if (!list.includes('Siêu âm')) list.push('Siêu âm');
-    if (!list.includes('X-quang')) list.push('X-quang');
-    if (!list.includes('Xét nghiệm')) list.push('Xét nghiệm');
-    return list;
-  }, [services]);
+    const map = new Map<string, string>();
+    const add = (val?: string | null) => {
+      const clean = val?.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
+    apiCategories.forEach(add);
+    services.forEach((s) => add(s.category));
+    add(initial?.serviceCategory);
+    if (map.size === 0) {
+      add('Chẩn đoán hình ảnh');
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [apiCategories, services, initial?.serviceCategory]);
+
+  useEffect(() => {
+    if (categories.length > 0 && !categories.some((c) => c.toLowerCase() === serviceCategory.toLowerCase())) {
+      setServiceCategory(categories[0]);
+    }
+  }, [categories, serviceCategory]);
 
   const isDirty = useMemo(() => {
     if (!initial) return true;
