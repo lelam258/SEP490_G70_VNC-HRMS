@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../../store/useAppStore';
 import { contractApi } from '../../services/contractApi';
 import { departmentApi, type Department } from '../../services/departmentApi';
-import { contractStatusLabels, salaryTypeLabels, type ContractDisplayStatus, type ContractListItem } from '../../types/contract';
+import { contractStatusLabels, contractTypeLabel, salaryTypeLabels, type ContractDisplayStatus, type ContractListItem } from '../../types/contract';
 import Alert from '../../components/ui/Alert';
 import DataTable from '../../components/ui/DataTable';
 import Icon from '../../components/ui/Icon';
@@ -72,7 +72,7 @@ export default function ContractListPage() {
       <div className="directory-filters">
         <label className="directory-search" htmlFor="contract-search">Tìm hợp đồng<span><Icon name="search" size={17} /><input id="contract-search" type="search" maxLength={100} placeholder="Số HĐ, mã hoặc tên nhân viên…" value={search} onChange={e => onFilter(setSearch)(e.target.value)} /></span></label>
         <label htmlFor="contract-filter-department">Khoa/phòng<select id="contract-filter-department" value={departmentId} onChange={e => onFilter(setDepartmentId)(e.target.value)}><option value="">Tất cả khoa/phòng</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-        <label htmlFor="contract-filter-type">Loại hợp đồng<select id="contract-filter-type" value={contractType} onChange={e => onFilter(setContractType)(e.target.value)}><option value="">Tất cả loại</option>{contractTypes.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
+        <label htmlFor="contract-filter-type">Loại hợp đồng<select id="contract-filter-type" value={contractType} onChange={e => onFilter(setContractType)(e.target.value)}><option value="">Tất cả loại</option>{contractTypes.map(t => <option key={t} value={t}>{contractTypeLabel(t)}</option>)}</select></label>
         <label htmlFor="contract-filter-status">Trạng thái<select id="contract-filter-status" value={status} onChange={e => onFilter(setStatus)(e.target.value)}><option value="">Tất cả trạng thái</option>{STATUS_ORDER.map(s => <option key={s} value={s}>{contractStatusLabels[s]}</option>)}</select></label>
       </div>
       {hasFilters && <div className="directory-filter-summary"><span><strong>{filtered.length}</strong> hợp đồng phù hợp</span><button type="button" onClick={resetFilters}>Xóa bộ lọc<Icon name="close" size={13} /></button></div>}
@@ -82,7 +82,7 @@ export default function ContractListPage() {
           { key: 'code', label: 'Số HĐ', className: 'directory-col-code', render: c => <button type="button" className="directory-person-link" onClick={() => navigate(`/contracts/${c.contractId}`)} aria-label={`Xem hợp đồng ${c.contractCode || c.staffName}`}>{c.contractCode || 'Chưa có số'}</button> },
           { key: 'person', label: 'Nhân viên', className: 'directory-col-person', render: c => <div className="directory-person"><div><strong>{c.staffName}</strong><small>{c.staffCode}{c.positionName ? ` · ${c.positionName}` : ''}</small></div></div> },
           { key: 'department', label: 'Khoa/phòng', className: 'directory-col-department', render: c => <div><span className={c.departmentName ? 'directory-department' : 'directory-secondary'}>{c.departmentName || 'Chưa phân khoa'}</span>{c.siteName && <small className="directory-secondary" style={{ display: 'block' }}>{c.siteName}</small>}</div> },
-          { key: 'type', label: 'Loại hợp đồng', render: c => <div><span>{c.contractType}</span><small className="directory-secondary" style={{ display: 'block' }}>Lương {(salaryTypeLabels[c.salaryType] || c.salaryType).toLowerCase()}</small></div> },
+          { key: 'type', label: 'Loại hợp đồng', render: c => <div><span>{contractTypeLabel(c.contractType)}</span><small className="directory-secondary" style={{ display: 'block' }}>Lương {(salaryTypeLabels[c.salaryType] || c.salaryType).toLowerCase()}</small></div> },
           { key: 'term', label: 'Hiệu lực', render: c => <span>{formatDateOnly(c.effectiveFrom)} – {c.effectiveTo ? formatDateOnly(c.effectiveTo) : 'Không thời hạn'}</span> },
           { key: 'status', label: 'Trạng thái', className: 'directory-col-status', render: c => <span className={`directory-status ${c.displayStatus}`}><i />{contractStatusLabels[c.displayStatus]}</span> },
           { key: 'actions', label: 'Thao tác', className: 'directory-col-actions', render: c => <div className="directory-actions">

@@ -4,7 +4,7 @@ import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
 import { leaveApi } from '../../services/leaveApi';
 import type { LeaveRequestDetail, LeaveType } from '../../types/leave';
-import { calculateWorkingDays, getTodayInVietnam } from '../../utils/leaveRules';
+import { getTodayInVietnam, validateLeaveDates } from '../../utils/leaveRules';
 
 const MSG14 = 'Tệp đính kèm không hợp lệ. Vui lòng chọn tệp PDF, JPG hoặc PNG và dung lượng không vượt quá 10 MB.';
 
@@ -80,13 +80,27 @@ export default function LeaveRequestFormPage() {
     }
 
     try {
-      const days = calculateWorkingDays(startDate, endDate, todayStr);
-      setWorkingDays(days);
-      setDaysError('');
+      validateLeaveDates(startDate, endDate, todayStr);
     } catch (err: unknown) {
       setWorkingDays(null);
       setDaysError(err instanceof Error ? err.message : 'Khoảng ngày không hợp lệ.');
+      return;
     }
+
+    // Số ngày nghỉ đếm theo lịch đã công bố của nhân viên, do backend tính.
+    let cancelled = false;
+    setWorkingDays(null);
+    setDaysError('');
+    const timer = window.setTimeout(() => {
+      leaveApi.countWorkingDays(startDate, endDate)
+        .then((days) => { if (!cancelled) setWorkingDays(days); })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setWorkingDays(null);
+          setDaysError(err instanceof Error ? err.message : 'Không tính được số ngày nghỉ.');
+        });
+    }, 250);
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [startDate, endDate, todayStr]);
 
   const handleStartDateChange = (val: string) => {
@@ -313,9 +327,11 @@ export default function LeaveRequestFormPage() {
               }}>
                 {daysError ? (
                   <span style={{ color: '#dc2626', fontWeight: 500 }}>{daysError}</span>
+                ) : workingDays === null ? (
+                  <span style={{ color: '#166534' }}>Đang tính số ngày nghỉ…</span>
                 ) : (
                   <span style={{ color: '#166534' }}>
-                    Tổng số ngày làm việc tính nghỉ: <strong>{workingDays} ngày</strong> (Không tính ngày Chủ Nhật)
+                    Tổng số ngày làm việc tính nghỉ: <strong>{workingDays} ngày</strong> (theo lịch làm việc đã công bố; tuần chưa có lịch tính tất cả các ngày)
                   </span>
                 )}
               </div>

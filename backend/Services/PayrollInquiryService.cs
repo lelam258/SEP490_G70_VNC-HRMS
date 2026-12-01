@@ -7,6 +7,7 @@ using Vnc.HRMS.Models.Employees;
 using Vnc.HRMS.Repositories;
 using Vnc.HRMS.Repositories.Interfaces;
 using Vnc.HRMS.Services.Interfaces;
+using Vnc.HRMS.Services.Rules;
 
 namespace Vnc.HRMS.Services;
 
@@ -30,12 +31,25 @@ public sealed partial class PayrollInquiryService(
     [GeneratedRegex(@"^\d{4}-(0[1-9]|1[0-2])$")]
     private static partial Regex MonthPattern();
 
+    /// <summary>Kỳ lương đã chốt thì nhân viên không gửi thắc mắc được nữa (mọi loại thắc mắc của tháng đó).</summary>
+    private static void EnsureNotFinalized(string? periodStatus, string payMonth)
+    {
+        if (PayrollPeriodRules.IsLockedStatus(periodStatus))
+        {
+            var label = payMonth.Length == 7 ? $"{payMonth[5..]}/{payMonth[..4]}" : payMonth;
+            throw new AppException(400, $"Kỳ lương tháng {label} đã chốt, không thể gửi thắc mắc.");
+        }
+    }
+
     public async Task<PayrollInquiryFormOptionsDto> GetMyFormOptionsAsync(Guid currentUserId, CancellationToken ct)
     {
         var staff = await RequireStaffByUserIdAsync(currentUserId, ct);
+        // Trả mọi phiếu đã phát hành kèm cờ InquiryOpen: form chỉ cho chọn phiếu chưa chốt
+        // và báo rõ tháng đã chốt thì không gửi thắc mắc được.
         var payslips = await periodRepository.ListFinalizedPayslipsByStaffAsync(staff.StaffId, null, ct);
-        var defaultMonth = payslips.Count > 0
-            ? payslips[0].PayMonth
+        var openPayslip = payslips.FirstOrDefault(p => p.InquiryOpen);
+        var defaultMonth = openPayslip is not null
+            ? openPayslip.PayMonth
             : DateTime.UtcNow.AddHours(7).ToString("yyyy-MM");
         return new PayrollInquiryFormOptionsDto(defaultMonth, payslips);
     }
@@ -93,22 +107,24 @@ public sealed partial class PayrollInquiryService(
             if (payslip.StaffId != staff.StaffId)
                 throw new AppException(403, "Bạn không có quyền truy cập chức năng hoặc bản ghi này.");
 
-            var period = await repository.FindPeriodByMonthAsync(payslip.PayMonth, ct);
-            if (!PayrollInquiryRepository.IsFinalizedStatus(period?.Status) ||
-                (!payslip.IsLocked.GetValueOrDefault() && !PayrollInquiryRepository.IsFinalizedStatus(payslip.Status)))
-            {
-                throw new AppException(400, "Bảng tổng hợp lương tháng chưa được xác nhận.");
-            }
-
             payMonth = payslip.PayMonth;
+            var period = await repository.FindPeriodByMonthAsync(payMonth, ct);
+            EnsureNotFinalized(period?.Status, payMonth);
+            if (!PayrollPeriodRules.IsOpenForInquiry(period?.Status))
+            {
+                throw new AppException(400, "Phiếu lương kỳ này chưa được phát hành, chưa thể gửi thắc mắc.");
+            }
         }
-        else if (string.Equals(inquiryType, "payslip_salary", StringComparison.OrdinalIgnoreCase))
+        else
         {
             var period = await repository.FindPeriodByMonthAsync(payMonth, ct);
-            var existingPayslip = await repository.FindPayslipByStaffAndMonthAsync(staff.StaffId, payMonth, ct);
-            if (existingPayslip is not null && !PayrollInquiryRepository.IsFinalizedStatus(period?.Status))
+            EnsureNotFinalized(period?.Status, payMonth);
+            var existingPayslip = string.Equals(inquiryType, "payslip_salary", StringComparison.OrdinalIgnoreCase)
+                ? await repository.FindPayslipByStaffAndMonthAsync(staff.StaffId, payMonth, ct)
+                : null;
+            if (existingPayslip is not null && !PayrollPeriodRules.IsOpenForInquiry(period?.Status))
             {
-                throw new AppException(400, "Bảng tổng hợp lương tháng chưa được xác nhận.");
+                throw new AppException(400, "Phiếu lương kỳ này chưa được phát hành, chưa thể gửi thắc mắc.");
             }
         }
 

@@ -741,8 +741,8 @@ public sealed class ComplianceService(
     private static ComplianceSelectOptionDto[] GetContractTypeOptions() =>
     [
         new("probation", "Hợp đồng thử việc"),
-        new("fixed_term", "Hợp đồng xác định thời hạn"),
-        new("indefinite", "Hợp đồng không xác định thời hạn"),
+        new("fixed_term", "Hợp đồng có thời hạn"),
+        new("indefinite", "Hợp đồng vô thời hạn"),
         new("part_time", "Hợp đồng bán thời gian / CTV")
     ];
 

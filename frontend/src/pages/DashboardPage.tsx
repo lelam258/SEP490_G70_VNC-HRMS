@@ -5,6 +5,7 @@ import { roleLabels, type Role } from '../types/accounts';
 import Icon from '../components/ui/Icon';
 import { payrollPeriodApi } from '../services/payrollPeriodApi';
 import { compensationApi } from '../services/compensationApi';
+import { dashboardApi, type SiteStaffCount } from '../services/dashboardApi';
 import type { PayrollPeriod } from '../types/payrollPeriod';
 import type { ContractSummary } from '../types/payroll';
 import { formatVnd } from '../utils/format';
@@ -30,6 +31,16 @@ export default function DashboardPage() {
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [contracts, setContracts] = useState<ContractSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [siteStaff, setSiteStaff] = useState<SiteStaffCount[] | null>(null);
+
+  // Phân bổ nhân sự theo cơ sở lấy từ dữ liệu thật
+  useEffect(() => {
+    let mounted = true;
+    dashboardApi.siteStaff()
+      .then(rows => { if (mounted) setSiteStaff(rows); })
+      .catch(() => { if (mounted) setSiteStaff([]); });
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -375,29 +386,25 @@ export default function DashboardPage() {
               <Icon name="building" size={16} />
               <span>Phân bổ nhân sự theo Cơ sở Y tế</span>
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3 rounded-lg border border-slate-200/80 bg-slate-50/50 flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-xs text-slate-800">Cơ sở 1 - Phòng khám Đa khoa Quốc tế</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Bác sĩ, Điều dưỡng, Khoa chẩn đoán hình ảnh</div>
-                </div>
-                <div className="text-right shrink-0 ml-3">
-                  <span className="text-sm font-bold text-sky-700">15</span>
-                  <div className="text-[10px] text-slate-500">nhân sự</div>
-                </div>
+            {siteStaff === null ? (
+              <div className="text-xs text-slate-500">Đang tải…</div>
+            ) : siteStaff.length === 0 ? (
+              <div className="text-xs text-slate-500">Chưa có dữ liệu cơ sở.</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {siteStaff.map(site => (
+                  <div key={site.siteId ?? 'unassigned'} className="p-3 rounded-lg border border-slate-200/80 bg-slate-50/50 flex items-center justify-between">
+                    <div>
+                      <div className="font-semibold text-xs text-slate-800">{site.name}</div>
+                    </div>
+                    <div className="text-right shrink-0 ml-3">
+                      <span className="text-sm font-bold text-sky-700">{site.staffCount}</span>
+                      <div className="text-[10px] text-slate-500">nhân sự</div>
+                    </div>
+                  </div>
+                ))}
               </div>
-
-              <div className="p-3 rounded-lg border border-slate-200/80 bg-slate-50/50 flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-xs text-slate-800">Cơ sở 2 - Trung tâm Kỹ thuật cao</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Khoa Xét nghiệm, Dược, Kế toán & Hành chính</div>
-                </div>
-                <div className="text-right shrink-0 ml-3">
-                  <span className="text-sm font-bold text-sky-700">10</span>
-                  <div className="text-[10px] text-slate-500">nhân sự</div>
-                </div>
-              </div>
-            </div>
+            )}
           </section>
         </div>
 

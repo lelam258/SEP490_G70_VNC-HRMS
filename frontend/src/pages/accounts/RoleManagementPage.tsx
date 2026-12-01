@@ -30,7 +30,7 @@ export default function RoleManagementPage() {
     finally { setBusy(false); }
   }
   return <section className="directory-page operations-page workspace-content-page">
-    <header className="directory-heading"><div><span className="eyebrow">QUẢN TRỊ HỆ THỐNG</span><h1>Quản lý vai trò</h1><p>Xem phạm vi quyền và phân công vai trò có sẵn cho tài khoản.</p></div><div className="operations-actions"><button type="button" className="button" onClick={() => { catalog.reload(); accounts.reload(); }}>Tải lại dữ liệu</button><Link className="button" to="/accounts">Quản lý tài khoản</Link></div></header>
+    <header className="directory-heading"><div><span className="eyebrow">QUẢN TRỊ HỆ THỐNG</span><h1>Quản lý vai trò</h1></div><div className="operations-actions"><button type="button" className="button" onClick={() => { catalog.reload(); accounts.reload(); }}>Tải lại dữ liệu</button><Link className="button" to="/accounts">Quản lý tài khoản</Link></div></header>
       <div className="workspace-section-body">
     {notice && <p className="alert success" role="status">{notice}</p>}
     <ResourceState loading={catalog.loading || accounts.loading} error={catalog.error || accounts.error} reload={() => { catalog.reload(); accounts.reload(); }} />

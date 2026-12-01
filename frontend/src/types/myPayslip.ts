@@ -11,6 +11,8 @@ export interface MyPayslipSummary {
   grossPay: number;
   totalDeductions: number;
   netPay: number;
+  /** Kỳ đã phát hành nhưng chưa chốt: nhân viên còn được gửi thắc mắc. */
+  inquiryOpen: boolean;
 }
 
 export type MyPayslipAvailability = 'available' | 'not_finalized' | 'not_found';

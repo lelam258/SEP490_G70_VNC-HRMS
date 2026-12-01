@@ -4,6 +4,7 @@ public interface IDepartmentService
 {
     Task<DepartmentDto[]> ListAsync(CancellationToken ct);
     Task<FacilityOptionDto[]> ListFacilitiesAsync(CancellationToken ct);
+    Task<SiteStaffCountDto[]> CountActiveStaffBySiteAsync(CancellationToken ct);
     Task<DepartmentManagerOptionDto[]> ListManagerOptionsAsync(CancellationToken ct);
     Task<DepartmentDto> GetAsync(Guid id, CancellationToken ct);
     Task<DepartmentDto> CreateAsync(CreateDepartmentRequest request, CancellationToken ct);

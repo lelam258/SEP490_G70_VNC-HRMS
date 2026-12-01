@@ -47,6 +47,11 @@ export const leaveApi = {
     const res = await axiosClient.put<LeaveRequestDetail>(`/me/leave-requests/${id}`, formData, multipart);
     return res.data;
   },
+  /** Số ngày nghỉ theo lịch đã công bố của chính nhân viên (tuần chưa có lịch tạm tính T2–T7). */
+  countWorkingDays: async (startDate: string, endDate: string): Promise<number> => {
+    const res = await axiosClient.get<{ days: number }>('/me/leave-requests/working-days', { params: { startDate, endDate } });
+    return res.data.days;
+  },
   withdrawLeaveRequest: async (id: string): Promise<LeaveRequestDetail> => {
     const res = await axiosClient.post<LeaveRequestDetail>(`/me/leave-requests/${id}/withdraw`);
     return res.data;

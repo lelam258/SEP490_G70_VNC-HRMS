@@ -288,8 +288,7 @@ export default function AuthLayout({
                       <div className="mockup-sites-grid">
                         <div className="mockup-site-card">
                           <div className="site-info">
-                            <strong>Cơ sở 1 - Phòng khám Đa khoa Quốc tế</strong>
-                            <small>Bác sĩ, Điều dưỡng, Chẩn đoán hình ảnh</small>
+                            <strong>Cơ sở 1 - Phòng khám Đa khoa Việt Nhật</strong>
                           </div>
                           <div className="site-count">
                             <strong>15</strong>
@@ -298,8 +297,7 @@ export default function AuthLayout({
                         </div>
                         <div className="mockup-site-card">
                           <div className="site-info">
-                            <strong>Cơ sở 2 - Trung tâm Kỹ thuật cao</strong>
-                            <small>Xét nghiệm, Dược, Kế toán &amp; Hành chính</small>
+                            <strong>Cơ sở 2 - Phòng khám Đa khoa Việt Nhật</strong>
                           </div>
                           <div className="site-count">
                             <strong>10</strong>

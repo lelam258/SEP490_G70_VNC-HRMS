@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { contractApi } from '../../services/contractApi';
 import { useAppStore } from '../../store/useAppStore';
-import { contractStatusLabels, salaryTypeLabels, type ContractDetail } from '../../types/contract';
+import { contractStatusLabels, contractTypeLabel, salaryTypeLabels, type ContractDetail } from '../../types/contract';
 import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
 import { formatDate, formatDateOnly, formatVnd } from '../../utils/format';
@@ -53,7 +53,6 @@ export default function ContractDetailPage() {
         <div>
           <span className="eyebrow">HỢP ĐỒNG LAO ĐỘNG</span>
           <h1>Chi tiết hợp đồng</h1>
-          <p className="muted">Thông tin hợp đồng, người lao động và điều khoản lương đang áp dụng.</p>
         </div>
         <button className="button primary" type="button" onClick={() => navigate(`/contracts/${c.contractId}/edit`)}>
           <Icon name="edit" size={18} /> Chỉnh sửa
@@ -70,7 +69,7 @@ export default function ContractDetailPage() {
               <strong style={{ fontSize: 16 }}>{c.contractCode || 'Chưa có số hợp đồng'}</strong>
               <span className={`directory-status ${c.displayStatus}`}><i />{contractStatusLabels[c.displayStatus]}</span>
             </div>
-            <span>{c.contractType} · {formatDateOnly(c.effectiveFrom)} – {c.effectiveTo ? formatDateOnly(c.effectiveTo) : 'Không thời hạn'}</span>
+            <span>{contractTypeLabel(c.contractType)} · {formatDateOnly(c.effectiveFrom)} – {c.effectiveTo ? formatDateOnly(c.effectiveTo) : 'Không thời hạn'}</span>
             <small>{c.staffName} · {c.staffCode}</small>
           </div>
         </div>
@@ -79,7 +78,7 @@ export default function ContractDetailPage() {
         <div className="form-section">
           <div className="form-grid" style={{ marginTop: 0 }}>
             <Field id="cd-code" label="Số hợp đồng" value={c.contractCode || '—'} />
-            <Field id="cd-type" label="Loại hợp đồng" value={c.contractType} />
+            <Field id="cd-type" label="Loại hợp đồng" value={contractTypeLabel(c.contractType)} />
           </div>
           <div className="form-grid">
             <Field id="cd-from" label="Hiệu lực từ" value={formatDateOnly(c.effectiveFrom)} />

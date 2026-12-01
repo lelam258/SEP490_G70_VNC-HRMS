@@ -48,6 +48,7 @@ public sealed class CompensationRepository(AppDbContext db) : ICompensationRepos
 
         var histories = await LoadHistoriesAsync(rows.Select(x => x.Contract.ContractId).ToArray(), ct);
         var today = PayrollParameterRules.TodayVn();
+        var lockedThrough = await LockedThroughAsync(ct);
 
         return rows.Select(x =>
         {
@@ -76,8 +77,28 @@ public sealed class CompensationRepository(AppDbContext db) : ICompensationRepos
                 x.Contract.Status,
                 ToDto(ContractSalaryRules.NextAfter(timeline, today)),
                 x.Staff.Status,
-                x.Staff.DateLeft);
+                x.Staff.DateLeft,
+                lockedThrough);
         }).ToArray();
+    }
+
+    /// <summary>
+    /// Ngày cuối của kỳ lương đã chốt gần nhất: lương/phụ cấp mới chỉ được áp dụng từ ngày hôm sau,
+    /// để không làm thay đổi các kỳ đã chốt.
+    /// </summary>
+    private async Task<DateOnly?> LockedThroughAsync(CancellationToken ct)
+    {
+        var lockedMonths = await db.PayrollLocks.AsNoTracking()
+            .Where(x => x.Status == "finalized" || x.Status == "exported" || x.Status == "locked" || x.Status == "paid")
+            .Select(x => x.PayMonth)
+            .ToArrayAsync(ct);
+        var latest = lockedMonths
+            .Select(PayrollParameterRules.MonthStart)
+            .Where(x => x.HasValue)
+            .Select(x => x!.Value)
+            .DefaultIfEmpty()
+            .Max();
+        return latest == default ? null : latest.AddMonths(1).AddDays(-1);
     }
 
     public Task<Contract?> FindContractAsync(Guid contractId, CancellationToken ct)
@@ -138,7 +159,8 @@ public sealed class CompensationRepository(AppDbContext db) : ICompensationRepos
             ToDto(ContractSalaryRules.NextAfter(timeline, today)),
             null,
             contractInfo.Staff.Status,
-            contractInfo.Staff.DateLeft);
+            contractInfo.Staff.DateLeft,
+            await LockedThroughAsync(ct));
     }
 
     public async Task<StaffAllowanceDto[]> ListStaffAllowancesAsync(Guid staffId, CancellationToken ct)
