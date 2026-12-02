@@ -9,6 +9,7 @@ import Alert from '../../components/ui/Alert';
 import DataTable from '../../components/ui/DataTable';
 import Modal from '../../components/ui/Modal';
 import DepartmentForm from '../../components/departments/DepartmentForm';
+import DepartmentImportModal from '../../components/departments/DepartmentImportModal';
 import Icon from '../../components/ui/Icon';
 import Pagination from '../../components/ui/Pagination';
 import usePagination from '../../hooks/usePagination';
@@ -22,6 +23,7 @@ export default function DepartmentPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [open, setOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [editing, setEditing] = useState<Department | undefined>();
@@ -46,13 +48,20 @@ export default function DepartmentPage() {
 
   const filtered = useMemo(
     () =>
-      departments.filter(
-        (d) =>
-          (!status || d.status === status) &&
-          normalize(
-            `${d.code} ${d.name} ${d.facilityLabel || ''} ${d.managerName || ''} ${d.managerCode || ''}`
-          ).includes(normalize(search))
-      ),
+      departments
+        .filter(
+          (d) =>
+            (!status || d.status === status) &&
+            normalize(
+              `${d.code} ${d.name} ${d.facilityLabel || ''} ${d.managerName || ''} ${d.managerCode || ''}`
+            ).includes(normalize(search))
+        )
+        .sort((a, b) => {
+          const sa = a.status === 'active' ? 0 : 1;
+          const sb = b.status === 'active' ? 0 : 1;
+          if (sa !== sb) return sa - sb;
+          return a.name.localeCompare(b.name, 'vi');
+        }),
     [departments, search, status]
   );
   const pagination = usePagination(filtered);
@@ -121,6 +130,7 @@ export default function DepartmentPage() {
     name: string;
     status: string;
     facilityIds?: string[];
+    activeNameConflictResolution?: 'keep_old_code' | 'use_new_code';
   }) {
     setSaving(true);
     setSaveError('');
@@ -218,14 +228,24 @@ export default function DepartmentPage() {
           <span className="eyebrow">CƠ CẤU TỔ CHỨC</span>
           <h1 id="department-page-title">Khoa/phòng</h1>
         </div>
-        <button
-          className="button primary"
-          disabled={loading || saving || changingStatus || savingFacility || !!error}
-          onClick={() => edit()}
-        >
-          <Icon name="plus" size={17} />
-          Thêm khoa/phòng
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="button"
+            disabled={loading || saving || changingStatus || savingFacility || !!error}
+            onClick={() => setImportOpen(true)}
+          >
+            Import Excel
+          </button>
+          <button
+            className="button primary"
+            disabled={loading || saving || changingStatus || savingFacility || !!error}
+            onClick={() => edit()}
+          >
+            <Icon name="plus" size={17} />
+            Thêm khoa/phòng
+          </button>
+        </div>
       </header>
       {error && <Alert>{error}</Alert>}
       {notice && (
@@ -481,6 +501,7 @@ export default function DepartmentPage() {
           <DepartmentForm
             initial={editing}
             facilities={facilities}
+            existingDepartments={departments}
             onSave={save}
             onClose={() => setOpen(false)}
             busy={saving}
@@ -725,6 +746,28 @@ export default function DepartmentPage() {
             </button>
           </div>
         </Modal>
+      )}
+
+      {importOpen && (
+        <DepartmentImportModal
+          onClose={() => setImportOpen(false)}
+          onImported={(res) => {
+            setImportOpen(false);
+            const parts = [
+              `Thêm mới ${res.createdCount}`,
+              `Cập nhật ${res.updatedCount}`,
+              `Bỏ qua ${res.skippedCount}`,
+            ];
+            if (res.reactivatedCount && res.reactivatedCount > 0) {
+              parts.push(`Kích hoạt lại ${res.reactivatedCount}`);
+            }
+            if (res.createdFacilitiesCount > 0) {
+              parts.push(`Tạo mới ${res.createdFacilitiesCount} phòng/cơ sở`);
+            }
+            setNotice(`Import Khoa/Phòng hoàn tất: ${parts.join(' · ')}.`);
+            void load();
+          }}
+        />
       )}
     </section>
   );

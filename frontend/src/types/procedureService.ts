@@ -1,5 +1,13 @@
 import type { ProcedureSlipAuditItem } from './procedureSlip';
 
+export type ProcedureExecutionMode = 'manual' | 'machine_optional' | 'machine_required';
+
+export const EXECUTION_MODE_LABELS: Record<ProcedureExecutionMode, string> = {
+  manual: 'Thủ công (không dùng máy)',
+  machine_optional: 'Tùy chọn dùng máy',
+  machine_required: 'Bắt buộc dùng máy',
+};
+
 export interface ProcedureServiceItem {
   serviceId: string;
   serviceCode: string;
@@ -9,6 +17,7 @@ export interface ProcedureServiceItem {
   status: string;
   slipCount: number;
   activeRuleCount: number;
+  executionMode?: ProcedureExecutionMode | string;
 }
 
 export interface ProcedureServiceSlipSummary {
@@ -74,6 +83,7 @@ export interface ProcedureServiceDetail {
   commissionRules: ProcedureServiceRuleSummary[];
   staffOverrides: ProcedureServiceOverrideSummary[];
   auditHistory: ProcedureSlipAuditItem[];
+  executionMode?: ProcedureExecutionMode | string;
 }
 
 export interface SaveProcedureServiceInput {
@@ -82,10 +92,55 @@ export interface SaveProcedureServiceInput {
   category?: string | null;
   basePrice?: number | null;
   status?: string;
+  executionMode?: ProcedureExecutionMode | string;
 }
 
 export interface ProcedureServiceFilter {
   q?: string;
   category?: string;
   status?: string;
+  executionMode?: string;
+}
+
+export interface ProcedureServiceInactiveMatch {
+  serviceCode: string;
+  existingName: string;
+  existingBasePrice?: number | null;
+  importedBasePrice?: number | null;
+}
+
+export interface ProcedureServiceImportPreviewRow {
+  rowNumber: number;
+  serviceCode: string;
+  serviceName: string;
+  category?: string | null;
+  basePrice?: number | null;
+  executionMode: string;
+  status: string;
+  rowStatus: 'valid' | 'warning' | 'error';
+  existsInDb: boolean;
+  existingIsInactive: boolean;
+  isNewCategory: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface ProcedureServiceImportPreviewResponse {
+  totalRows: number;
+  validCount: number;
+  warningCount: number;
+  errorCount: number;
+  existingCount: number;
+  inactiveItems: ProcedureServiceInactiveMatch[];
+  newCategories: string[];
+  rows: ProcedureServiceImportPreviewRow[];
+}
+
+export interface ProcedureServiceImportConfirmResponse {
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  createdCategoriesCount: number;
+  createdCategories: string[];
+  reactivatedCount?: number;
 }

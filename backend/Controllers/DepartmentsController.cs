@@ -29,4 +29,33 @@ public sealed class DepartmentsController(IDepartmentService departments) : Cont
         var department = await departments.CreateAsync(request, ct);
         return CreatedAtAction(nameof(Get), new { id = department.Id }, department);
     }
+
+    [HttpGet("import/template")]
+    public IActionResult DownloadImportTemplate()
+    {
+        var bytes = departments.GenerateImportTemplate();
+        return File(
+            bytes,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Template_Import_KhoaPhong.xlsx");
+    }
+
+    [HttpPost("import/preview")]
+    [RequestSizeLimit(10 * 1024 * 1024)]
+    public async Task<DepartmentImportPreviewResponseDto> PreviewImport(
+        IFormFile? file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+        {
+            throw new Vnc.HRMS.Common.Exceptions.AppException(400, "Vui lòng chọn tệp Excel (.xlsx hoặc .xls).");
+        }
+        await using var ms = new MemoryStream();
+        await file.CopyToAsync(ms, ct);
+        return await departments.PreviewImportAsync(ms.ToArray(), ct);
+    }
+
+    [HttpPost("import/confirm")]
+    public Task<DepartmentImportConfirmResponseDto> ConfirmImport(
+        [FromBody] DepartmentImportConfirmRequest request, CancellationToken ct)
+        => departments.ConfirmImportAsync(request, ct);
 }

@@ -14,7 +14,8 @@ public static class PayrollDomainModelConfiguration
             entity.HasIndex(x => x.ServiceCode).IsUnique();
             entity.Property(x => x.ServiceName).HasColumnName("service_name").HasColumnType("nvarchar(200)");
             entity.Property(x => x.Category).HasColumnName("category").HasColumnType("nvarchar(100)");
-            entity.Property(x => x.BasePrice).HasColumnName("base_price").HasColumnType("decimal(15,2)");
+            entity.Property(x => x.BasePrice).HasColumnName("base_price").HasColumnType("decimal(15,2)");
+            entity.Property(x => x.ExecutionMode).HasColumnName("execution_mode").HasColumnType("nvarchar(20)").HasDefaultValueSql("'manual'");
             entity.Property(x => x.Status).HasColumnName("status").HasColumnType("nvarchar(20)").HasDefaultValueSql("'active'");
             entity.HasKey(x => x.ServiceId);
         }

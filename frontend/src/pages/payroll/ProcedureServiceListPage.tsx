@@ -6,11 +6,14 @@ import Icon from '../../components/ui/Icon';
 import Modal from '../../components/ui/Modal';
 import Pagination from '../../components/ui/Pagination';
 import ProcedureServiceForm from '../../components/payroll/ProcedureServiceForm';
+import ProcedureServiceImportModal from '../../components/payroll/ProcedureServiceImportModal';
 import usePagination from '../../hooks/usePagination';
 import { procedureServiceApi } from '../../services/procedureServiceApi';
-import type {
-  ProcedureServiceItem,
-  SaveProcedureServiceInput,
+import {
+  EXECUTION_MODE_LABELS,
+  type ProcedureExecutionMode,
+  type ProcedureServiceItem,
+  type SaveProcedureServiceInput,
 } from '../../types/procedureService';
 import { formatVnd, normalize } from '../../utils/format';
 
@@ -36,6 +39,7 @@ export default function ProcedureServiceListPage() {
 
   // Category management modal
   const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
+  const [importModalOpen, setImportModalOpen] = useState<boolean>(false);
   const [newCategoryName, setNewCategoryName] = useState<string>('');
   const [savingCategory, setSavingCategory] = useState<boolean>(false);
   const [categoryError, setCategoryError] = useState<string>('');
@@ -43,6 +47,7 @@ export default function ProcedureServiceListPage() {
   // Client filters
   const [search, setSearch] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
+  const [executionModeFilter, setExecutionModeFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
 
   const load = useCallback(async () => {
@@ -80,6 +85,10 @@ export default function ProcedureServiceListPage() {
     const q = normalize(search);
     return services.filter((item) => {
       if (statusFilter && item.status !== statusFilter) return false;
+      if (executionModeFilter) {
+        const mode = item.executionMode || 'manual';
+        if (mode !== executionModeFilter) return false;
+      }
       if (categoryFilter === '__uncategorized__') {
         if (item.category) return false;
       } else if (categoryFilter && item.category !== categoryFilter) {
@@ -93,14 +102,15 @@ export default function ProcedureServiceListPage() {
       }
       return true;
     });
-  }, [services, search, categoryFilter, statusFilter]);
+  }, [services, search, categoryFilter, executionModeFilter, statusFilter]);
 
   const pagination = usePagination(filtered, 5);
-  const hasFilters = !!(search || categoryFilter || statusFilter);
+  const hasFilters = !!(search || categoryFilter || executionModeFilter || statusFilter);
 
   function resetFilters() {
     setSearch('');
     setCategoryFilter('');
+    setExecutionModeFilter('');
     setStatusFilter('');
     pagination.resetPage();
   }
@@ -192,6 +202,14 @@ export default function ProcedureServiceListPage() {
           </button>
           <button
             type="button"
+            className="button"
+            disabled={loading || saving || changingStatus}
+            onClick={() => setImportModalOpen(true)}
+          >
+            Import Excel
+          </button>
+          <button
+            type="button"
             className="button primary"
             disabled={loading || saving || changingStatus}
             onClick={() => openForm()}
@@ -278,6 +296,23 @@ export default function ProcedureServiceListPage() {
                 </option>
               ))}
               <option value="__uncategorized__">Chưa phân nhóm</option>
+            </select>
+          </label>
+
+          <label htmlFor="procedure-service-filter-exec-mode">
+            Hình thức thực hiện
+            <select
+              id="procedure-service-filter-exec-mode"
+              value={executionModeFilter}
+              onChange={(e) => {
+                setExecutionModeFilter(e.target.value);
+                pagination.resetPage();
+              }}
+            >
+              <option value="">Tất cả hình thức</option>
+              <option value="manual">Thủ công (không dùng máy)</option>
+              <option value="machine_optional">Tùy chọn dùng máy</option>
+              <option value="machine_required">Bắt buộc dùng máy</option>
             </select>
           </label>
 
@@ -388,6 +423,33 @@ export default function ProcedureServiceListPage() {
                     ) : (
                       <span className="text-xs text-slate-400">Chưa đặt giá</span>
                     ),
+                },
+                {
+                  key: 'executionMode',
+                  label: 'Hình thức',
+                  render: (item) => {
+                    const mode = (item.executionMode || 'manual') as ProcedureExecutionMode;
+                    const badgeClass =
+                      mode === 'machine_required'
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        : mode === 'machine_optional'
+                          ? 'bg-sky-50 text-sky-700 border-sky-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200';
+                    const shortLabel =
+                      mode === 'machine_required'
+                        ? 'Bắt buộc máy'
+                        : mode === 'machine_optional'
+                          ? 'Tùy chọn máy'
+                          : 'Thủ công';
+                    return (
+                      <span
+                        title={EXECUTION_MODE_LABELS[mode] || mode}
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${badgeClass}`}
+                      >
+                        {shortLabel}
+                      </span>
+                    );
+                  },
                 },
                 {
                   key: 'usage',
@@ -676,6 +738,28 @@ export default function ProcedureServiceListPage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {importModalOpen && (
+        <ProcedureServiceImportModal
+          onClose={() => setImportModalOpen(false)}
+          onImported={(res) => {
+            setImportModalOpen(false);
+            const parts = [
+              `Thêm mới ${res.createdCount}`,
+              `Cập nhật ${res.updatedCount}`,
+              `Bỏ qua ${res.skippedCount}`,
+            ];
+            if (res.reactivatedCount && res.reactivatedCount > 0) {
+              parts.push(`Kích hoạt lại ${res.reactivatedCount}`);
+            }
+            if (res.createdCategoriesCount > 0) {
+              parts.push(`Tạo mới ${res.createdCategoriesCount} nhóm dịch vụ`);
+            }
+            setNotice(`Import Excel hoàn tất: ${parts.join(' · ')}.`);
+            void load();
+          }}
+        />
       )}
     </section>
   );

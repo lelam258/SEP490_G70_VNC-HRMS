@@ -6,12 +6,14 @@ import Icon from '../../components/ui/Icon';
 import Modal from '../../components/ui/Modal';
 import ProcedureServiceForm from '../../components/payroll/ProcedureServiceForm';
 import { procedureServiceApi } from '../../services/procedureServiceApi';
-import type {
-  ProcedureServiceDetail,
-  ProcedureServiceOverrideSummary,
-  ProcedureServiceRuleSummary,
-  ProcedureServiceSlipSummary,
-  SaveProcedureServiceInput,
+import {
+  EXECUTION_MODE_LABELS,
+  type ProcedureExecutionMode,
+  type ProcedureServiceDetail,
+  type ProcedureServiceOverrideSummary,
+  type ProcedureServiceRuleSummary,
+  type ProcedureServiceSlipSummary,
+  type SaveProcedureServiceInput,
 } from '../../types/procedureService';
 import { formatDateOnly, formatVnd } from '../../utils/format';
 import { formatVietnamDateTime } from '../../utils/leaveRules';
@@ -414,6 +416,15 @@ export default function ProcedureServiceDetailPage() {
                   : 'Chưa đặt giá'}
               </strong>
             </span>
+            <span>•</span>
+            <span>
+              Hình thức:{' '}
+              <strong className="text-indigo-700">
+                {EXECUTION_MODE_LABELS[(detail.executionMode || 'manual') as ProcedureExecutionMode] ||
+                  detail.executionMode ||
+                  'Thủ công'}
+              </strong>
+            </span>
           </div>
         </div>
 
@@ -673,6 +684,7 @@ export default function ProcedureServiceDetailPage() {
               basePrice: detail.basePrice,
               status: detail.status,
               slipCount: detail.totalSlips,
+              executionMode: detail.executionMode,
             }}
             categories={categories}
             onSave={handleSave}

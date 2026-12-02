@@ -1,6 +1,7 @@
 using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Vnc.HRMS.Common.Excel;
 using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.DTOs.Payroll;
 using Vnc.HRMS.Models;
@@ -18,6 +19,22 @@ public sealed class ProcedureServiceCatalogService(
 {
     private static string NormalizeServiceStatus(string? status)
         => string.IsNullOrWhiteSpace(status) ? "active" : status.Trim().ToLowerInvariant();
+
+    public static string NormalizeExecutionMode(string? mode)
+    {
+        if (string.IsNullOrWhiteSpace(mode)) return "manual";
+        var m = mode.Trim().ToLowerInvariant();
+        return m switch
+        {
+            "manual" or "thu cong" or "thủ công" or "khong dung may" or "không dùng máy" => "manual",
+            "machine_optional" or "optional" or "tuy chon may" or "tùy chọn máy" or "tùy chọn" => "machine_optional",
+            "machine_required" or "required" or "bat buoc may" or "bắt buộc máy" or "bắt buộc" => "machine_required",
+            _ => throw new AppException(400, "Hình thức thực hiện chỉ được là: Thủ công (manual), Tùy chọn máy (machine_optional) hoặc Bắt buộc máy (machine_required).", "executionMode")
+        };
+    }
+
+    private static string SafeExecutionMode(string? mode)
+        => mode is "manual" or "machine_optional" or "machine_required" ? mode : "manual";
 
     private static string NormalizeSlipStatus(string? status)
     {
@@ -52,6 +69,19 @@ public sealed class ProcedureServiceCatalogService(
         {
             var cat = filter.Category.Trim();
             query = query.Where(s => s.Category == cat);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.ExecutionMode))
+        {
+            var execMode = NormalizeExecutionMode(filter.ExecutionMode);
+            if (execMode == "manual")
+            {
+                query = query.Where(s => s.ExecutionMode == "manual" || s.ExecutionMode == null || s.ExecutionMode == "");
+            }
+            else
+            {
+                query = query.Where(s => s.ExecutionMode == execMode);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Q))
@@ -95,7 +125,8 @@ public sealed class ProcedureServiceCatalogService(
                 s.BasePrice,
                 NormalizeServiceStatus(s.Status),
                 slipCounts.GetValueOrDefault(s.ServiceId, 0),
-                activeRuleCounts.GetValueOrDefault(s.ServiceId, 0)))
+                activeRuleCounts.GetValueOrDefault(s.ServiceId, 0),
+                SafeExecutionMode(s.ExecutionMode)))
             .ToArray();
     }
 
@@ -372,7 +403,8 @@ public sealed class ProcedureServiceCatalogService(
             recentSlips,
             rules,
             overrides,
-            auditHistory);
+            auditHistory,
+            SafeExecutionMode(service.ExecutionMode));
     }
 
     public async Task<ProcedureServiceListItemDto> CreateAsync(CreateProcedureServiceRequest request, CancellationToken ct)
@@ -383,6 +415,7 @@ public sealed class ProcedureServiceCatalogService(
             ? null
             : PayrollParameterRules.RequireText(request.Category, "Nhóm dịch vụ / chuyên khoa", 100);
         var status = PayrollParameterRules.NormalizeStatus(request.Status);
+        var executionMode = NormalizeExecutionMode(request.ExecutionMode);
 
         if (request.BasePrice.HasValue)
         {
@@ -403,6 +436,7 @@ public sealed class ProcedureServiceCatalogService(
             ServiceName = name,
             Category = category,
             BasePrice = request.BasePrice,
+            ExecutionMode = executionMode,
             Status = status
         };
 
@@ -414,6 +448,7 @@ public sealed class ProcedureServiceCatalogService(
             entity.ServiceName,
             entity.Category,
             entity.BasePrice,
+            entity.ExecutionMode,
             entity.Status
         });
 
@@ -428,7 +463,8 @@ public sealed class ProcedureServiceCatalogService(
             entity.BasePrice,
             NormalizeServiceStatus(entity.Status),
             0,
-            0);
+            0,
+            SafeExecutionMode(entity.ExecutionMode));
     }
 
     public async Task<ProcedureServiceListItemDto> UpdateAsync(Guid id, UpdateProcedureServiceRequest request, CancellationToken ct)
@@ -467,13 +503,19 @@ public sealed class ProcedureServiceCatalogService(
             entity.ServiceName,
             entity.Category,
             entity.BasePrice,
+            ExecutionMode = SafeExecutionMode(entity.ExecutionMode),
             Status = NormalizeServiceStatus(entity.Status)
         };
+
+        var executionMode = request.ExecutionMode is null
+            ? SafeExecutionMode(entity.ExecutionMode)
+            : NormalizeExecutionMode(request.ExecutionMode);
 
         entity.ServiceCode = code;
         entity.ServiceName = name;
         entity.Category = category;
         entity.BasePrice = request.BasePrice;
+        entity.ExecutionMode = executionMode;
         entity.Status = status;
 
         var newSnapshot = new
@@ -482,6 +524,7 @@ public sealed class ProcedureServiceCatalogService(
             entity.ServiceName,
             entity.Category,
             entity.BasePrice,
+            entity.ExecutionMode,
             entity.Status
         };
 
@@ -501,7 +544,8 @@ public sealed class ProcedureServiceCatalogService(
             entity.BasePrice,
             NormalizeServiceStatus(entity.Status),
             slipCount,
-            activeRuleCount);
+            activeRuleCount,
+            SafeExecutionMode(entity.ExecutionMode));
     }
 
     public async Task<ProcedureServiceListItemDto> SetStatusAsync(Guid id, string status, CancellationToken ct)
@@ -541,7 +585,8 @@ public sealed class ProcedureServiceCatalogService(
             entity.BasePrice,
             NormalizeServiceStatus(entity.Status),
             slipCount,
-            activeRuleCount);
+            activeRuleCount,
+            SafeExecutionMode(entity.ExecutionMode));
     }
 
     private static string? FormatAuditDetail(string action, string? oldJson, string? newJson)
@@ -575,5 +620,374 @@ public sealed class ProcedureServiceCatalogService(
         return name is not null
             ? $"Cập nhật '{name}' (Đơn giá: {price})"
             : "Cập nhật thông tin thủ thuật";
+    }
+
+    public byte[] GenerateImportTemplate()
+    {
+        string[] headers = ["MaDichVu", "TenDichVu", "NhomDichVu", "DonGia", "HinhThucThucHien", "TrangThai"];
+        string[][] samples =
+        [
+            ["TT_TIEM_01", "Tiêm bắp / Tiêm tĩnh mạch", "Điều dưỡng cơ bản", "50000", "manual", "active"],
+            ["TT_THAYBANG", "Thay băng vết thương nhỏ", "Điều dưỡng cơ bản", "80000", "manual", "active"],
+            ["TT_LASER_01", "Laser CO2 Fractional trị sẹo", "Da liễu - Thẩm mỹ", "1500000", "machine_required", "active"],
+            ["TT_SA_4D", "Siêu âm Doppler màu 4D", "Chẩn đoán hình ảnh", "450000", "machine_required", "active"],
+            ["TT_KHIDUNG", "Khí dung hô hấp", "Nội tổng quát", "120000", "machine_optional", "active"],
+        ];
+        return SimpleXlsxHelper.BuildTemplateXlsx("DichVuThuThuat", headers, samples);
+    }
+
+    public async Task<ProcedureServiceImportPreviewResponseDto> PreviewImportAsync(byte[] fileBytes, CancellationToken ct)
+    {
+        var rawRows = SimpleXlsxHelper.ReadFirstSheet(fileBytes);
+        if (rawRows.Count < 2)
+        {
+            throw new AppException(400, "Tệp Excel cần có ít nhất 1 dòng tiêu đề và 1 dòng dữ liệu.");
+        }
+
+        var headerKeys = rawRows[0].Select(SimpleXlsxHelper.NormalizeKey).ToArray();
+        int FindCol(params string[] aliases)
+            => Array.FindIndex(headerKeys, k => aliases.Contains(k, StringComparer.Ordinal));
+
+        var colCode = FindCol("madichvu", "mathuthuat", "servicecode", "code");
+        var colName = FindCol("tendichvu", "tenthuthuat", "servicename", "name");
+        var colCategory = FindCol("nhomdichvu", "chuyenkhoa", "category", "nhom");
+        var colPrice = FindCol("dongia", "dongiacoban", "dongianiemyet", "baseprice", "price");
+        var colMode = FindCol("hinhthucthuchien", "chedomay", "executionmode", "mode");
+        var colStatus = FindCol("trangthai", "status");
+
+        if (colCode < 0 || colName < 0)
+        {
+            throw new AppException(400, "Thiếu cột bắt buộc 'MaDichVu' (Mã dịch vụ) hoặc 'TenDichVu' (Tên dịch vụ). Vui lòng dùng đúng file mẫu.");
+        }
+
+        var existingServicesList = await db.ProcedureServices.AsNoTracking()
+            .Select(s => new { s.ServiceCode, s.ServiceName, s.BasePrice, s.Status })
+            .ToListAsync(ct);
+        var existingByCode = existingServicesList
+            .GroupBy(s => s.ServiceCode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var existingCategories = (await ListCategoriesAsync(ct))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var seenCodesInFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var discoveredNewCategories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var inactiveItems = new List<ProcedureServiceInactiveMatchDto>();
+        var previewRows = new List<ProcedureServiceImportPreviewRowDto>();
+
+        string CellAt(string[] row, int idx) => idx >= 0 && idx < row.Length ? row[idx].Trim() : string.Empty;
+
+        for (var i = 1; i < rawRows.Count; i++)
+        {
+            var row = rawRows[i];
+            var rowNumber = i + 1;
+            var errors = new List<string>();
+            var warnings = new List<string>();
+
+            var rawCode = CellAt(row, colCode);
+            var rawName = SimpleXlsxHelper.CollapseSpaces(CellAt(row, colName));
+            var rawCategory = SimpleXlsxHelper.CollapseSpaces(CellAt(row, colCategory));
+            var rawPrice = CellAt(row, colPrice);
+            var rawMode = CellAt(row, colMode);
+            var rawStatus = CellAt(row, colStatus);
+
+            var code = rawCode.ToUpperInvariant();
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                errors.Add("Thiếu mã dịch vụ.");
+            }
+            else if (code.Length > 30)
+            {
+                errors.Add("Mã dịch vụ tối đa 30 ký tự.");
+            }
+            else if (!seenCodesInFile.Add(code))
+            {
+                errors.Add($"Mã dịch vụ '{code}' bị lặp lại trong chính file Excel.");
+            }
+
+            if (string.IsNullOrWhiteSpace(rawName))
+            {
+                errors.Add("Thiếu tên dịch vụ.");
+            }
+            else if (rawName.Length > 200)
+            {
+                errors.Add("Tên dịch vụ tối đa 200 ký tự.");
+            }
+
+            string? category = string.IsNullOrWhiteSpace(rawCategory) ? null : rawCategory;
+            if (category is not null && category.Length > 100)
+            {
+                errors.Add("Nhóm dịch vụ tối đa 100 ký tự.");
+            }
+
+            decimal? basePrice = null;
+            if (!string.IsNullOrWhiteSpace(rawPrice))
+            {
+                if (!SimpleXlsxHelper.TryParseMoney(rawPrice, out var parsed) || parsed < 0)
+                {
+                    errors.Add($"Đơn giá '{rawPrice}' không hợp lệ (phải là số >= 0).");
+                }
+                else
+                {
+                    basePrice = parsed;
+                }
+            }
+
+            var executionMode = "manual";
+            if (!string.IsNullOrWhiteSpace(rawMode))
+            {
+                try
+                {
+                    executionMode = NormalizeExecutionMode(rawMode);
+                }
+                catch (AppException ex)
+                {
+                    errors.Add(ex.Message);
+                }
+            }
+
+            var status = "active";
+            if (!string.IsNullOrWhiteSpace(rawStatus))
+            {
+                var st = rawStatus.Trim().ToLowerInvariant();
+                status = st switch
+                {
+                    "active" or "hoat dong" or "hoạt động" or "1" => "active",
+                    "inactive" or "ngung" or "ngừng" or "ngừng hoạt động" or "0" => "inactive",
+                    _ => string.Empty
+                };
+                if (string.IsNullOrEmpty(status))
+                {
+                    errors.Add($"Trạng thái '{rawStatus}' không hợp lệ (chỉ nhận active / inactive).");
+                    status = "active";
+                }
+            }
+
+            var existsInDb = false;
+            var existingIsInactive = false;
+            if (!string.IsNullOrEmpty(code) && existingByCode.TryGetValue(code, out var foundExisting))
+            {
+                existsInDb = true;
+                existingIsInactive = NormalizeServiceStatus(foundExisting.Status) == "inactive";
+                if (existingIsInactive)
+                {
+                    warnings.Add(
+                        $"Thủ thuật '{foundExisting.ServiceCode} - {foundExisting.ServiceName}' hiện đang NGỪNG HOẠT ĐỘNG trên hệ thống.");
+                    if (errors.Count == 0)
+                    {
+                        inactiveItems.Add(new ProcedureServiceInactiveMatchDto(
+                            foundExisting.ServiceCode,
+                            foundExisting.ServiceName,
+                            foundExisting.BasePrice,
+                            basePrice));
+                    }
+                }
+                else
+                {
+                    warnings.Add($"Mã '{code}' đã tồn tại trong hệ thống (Đang hoạt động).");
+                }
+            }
+
+            var isNewCategory = false;
+            if (category is not null && !existingCategories.Contains(category))
+            {
+                isNewCategory = true;
+                if (!discoveredNewCategories.ContainsKey(category))
+                {
+                    discoveredNewCategories[category] = category;
+                }
+                warnings.Add($"Nhóm dịch vụ '{category}' chưa có — sẽ tự động tạo mới.");
+            }
+
+            var rowStatus = errors.Count > 0 ? "error" : warnings.Count > 0 ? "warning" : "valid";
+            previewRows.Add(new ProcedureServiceImportPreviewRowDto(
+                rowNumber,
+                code,
+                rawName,
+                category,
+                basePrice,
+                executionMode,
+                status,
+                rowStatus,
+                existsInDb,
+                existingIsInactive,
+                isNewCategory,
+                errors,
+                warnings));
+        }
+
+        return new ProcedureServiceImportPreviewResponseDto(
+            previewRows.Count,
+            previewRows.Count(r => r.RowStatus == "valid"),
+            previewRows.Count(r => r.RowStatus == "warning"),
+            previewRows.Count(r => r.RowStatus == "error"),
+            previewRows.Count(r => r.ExistsInDb),
+            inactiveItems,
+            discoveredNewCategories.Values.OrderBy(x => x, StringComparer.CurrentCultureIgnoreCase).ToList(),
+            previewRows);
+    }
+
+    public async Task<ProcedureServiceImportConfirmResponseDto> ConfirmImportAsync(
+        ProcedureServiceImportConfirmRequest request, CancellationToken ct)
+    {
+        if (request.Rows is null || request.Rows.Count == 0)
+        {
+            throw new AppException(400, "Không có dòng dữ liệu nào để import.");
+        }
+
+        var overwrite = string.Equals(request.DuplicateStrategy, "overwrite", StringComparison.OrdinalIgnoreCase);
+
+        await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
+
+        var existingServices = await db.ProcedureServices
+            .ToDictionaryAsync(s => s.ServiceCode, StringComparer.OrdinalIgnoreCase, ct);
+
+        var existingCategories = (await ListCategoriesAsync(ct))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var policy = await db.SystemPolicies.FirstOrDefaultAsync(p => p.PolicyKey == CategoriesPolicyKey, ct);
+        var customCategories = ParseCustomCategories(policy?.PolicyValue);
+        var createdCategories = new List<string>();
+
+        int createdCount = 0;
+        int updatedCount = 0;
+        int skippedCount = 0;
+        int reactivatedCount = 0;
+
+        foreach (var row in request.Rows)
+        {
+            var code = PayrollParameterRules.NormalizeCode(row.ServiceCode, 30);
+            var name = PayrollParameterRules.RequireText(row.ServiceName, "Tên thủ thuật", 200);
+            var category = string.IsNullOrWhiteSpace(row.Category)
+                ? null
+                : PayrollParameterRules.RequireText(SimpleXlsxHelper.CollapseSpaces(row.Category), "Nhóm dịch vụ", 100);
+            var status = PayrollParameterRules.NormalizeStatus(row.Status);
+            var executionMode = NormalizeExecutionMode(row.ExecutionMode);
+
+            if (row.BasePrice.HasValue)
+            {
+                PayrollParameterRules.EnsureMoney(row.BasePrice.Value, "Đơn giá niêm yết");
+            }
+
+            if (category is not null && !existingCategories.Contains(category))
+            {
+                existingCategories.Add(category);
+                if (!customCategories.Any(c => string.Equals(c, category, StringComparison.OrdinalIgnoreCase)))
+                {
+                    customCategories.Add(category);
+                }
+                createdCategories.Add(category);
+            }
+
+            if (existingServices.TryGetValue(code, out var existing))
+            {
+                var wasInactive = NormalizeServiceStatus(existing.Status) == "inactive";
+
+                if (!overwrite && !(wasInactive && request.ReactivateInactive))
+                {
+                    skippedCount++;
+                    continue;
+                }
+
+                var oldSnap = new
+                {
+                    existing.ServiceCode,
+                    existing.ServiceName,
+                    existing.Category,
+                    existing.BasePrice,
+                    existing.ExecutionMode,
+                    existing.Status
+                };
+
+                var nextStatus = wasInactive
+                    ? (request.ReactivateInactive ? "active" : "inactive")
+                    : status;
+
+                existing.ServiceName = name;
+                existing.Category = category;
+                existing.BasePrice = row.BasePrice;
+                existing.ExecutionMode = executionMode;
+                existing.Status = nextStatus;
+
+                if (wasInactive && nextStatus == "active")
+                {
+                    reactivatedCount++;
+                }
+
+                auditHelper.Log("update", "ProcedureService", existing.ServiceId, oldSnap, new
+                {
+                    existing.ServiceCode,
+                    existing.ServiceName,
+                    existing.Category,
+                    existing.BasePrice,
+                    existing.ExecutionMode,
+                    existing.Status,
+                    reactivated = wasInactive && nextStatus == "active",
+                    source = "excel_import"
+                });
+
+                updatedCount++;
+            }
+            else
+            {
+                var entity = new ProcedureService
+                {
+                    ServiceId = Guid.NewGuid(),
+                    ServiceCode = code,
+                    ServiceName = name,
+                    Category = category,
+                    BasePrice = row.BasePrice,
+                    ExecutionMode = executionMode,
+                    Status = status
+                };
+                db.ProcedureServices.Add(entity);
+                existingServices[code] = entity;
+
+                auditHelper.Log("create", "ProcedureService", entity.ServiceId, null, new
+                {
+                    entity.ServiceCode,
+                    entity.ServiceName,
+                    entity.Category,
+                    entity.BasePrice,
+                    entity.ExecutionMode,
+                    entity.Status,
+                    source = "excel_import"
+                });
+
+                createdCount++;
+            }
+        }
+
+        if (createdCategories.Count > 0)
+        {
+            var serialized = JsonSerializer.Serialize(customCategories);
+            if (serialized.Length <= 500)
+            {
+                if (policy is null)
+                {
+                    db.SystemPolicies.Add(new SystemPolicy
+                    {
+                        PolicyKey = CategoriesPolicyKey,
+                        PolicyValue = serialized,
+                        Description = "Danh sách nhóm dịch vụ thủ thuật tùy chỉnh"
+                    });
+                }
+                else
+                {
+                    policy.PolicyValue = serialized;
+                }
+            }
+        }
+
+        await unitOfWork.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return new ProcedureServiceImportConfirmResponseDto(
+            createdCount,
+            updatedCount,
+            skippedCount,
+            createdCategories.Count,
+            createdCategories,
+            reactivatedCount);
     }
 }

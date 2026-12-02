@@ -2943,6 +2943,13 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("category");
 
+                    b.Property<string>("ExecutionMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("execution_mode")
+                        .HasDefaultValueSql("'manual'");
+
                     b.Property<string>("ServiceCode")
                         .IsRequired()
                         .HasColumnType("nvarchar(30)")

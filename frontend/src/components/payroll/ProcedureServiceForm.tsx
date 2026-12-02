@@ -11,6 +11,7 @@ export interface ProcedureServiceFormProps {
     basePrice?: number | null;
     status: string;
     slipCount?: number;
+    executionMode?: string;
   };
   categories?: string[];
   onSave: (value: SaveProcedureServiceInput) => Promise<void>;
@@ -44,6 +45,7 @@ export default function ProcedureServiceForm({
   const [basePrice, setBasePrice] = useState<number | null>(
     initial?.basePrice !== undefined && initial?.basePrice !== null ? initial.basePrice : null
   );
+  const [executionMode, setExecutionMode] = useState<string>(initial?.executionMode || 'manual');
   const [status, setStatus] = useState(initial?.status || 'active');
   const [validationError, setValidationError] = useState('');
 
@@ -85,6 +87,7 @@ export default function ProcedureServiceForm({
         name: cleanName,
         category: cleanCategory || null,
         basePrice,
+        executionMode,
         status,
       });
     }
@@ -172,6 +175,26 @@ export default function ProcedureServiceForm({
             />
             <p className="text-xs text-slate-500 mt-1">
               Tự động gợi ý số tiền thu khi lập phiếu thủ thuật mới.
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="procedure-service-exec-mode" className="block text-sm font-medium text-slate-700 mb-1">
+              Hình thức thực hiện (Máy thủ thuật)
+            </label>
+            <select
+              id="procedure-service-exec-mode"
+              disabled={busy}
+              value={executionMode}
+              onChange={(e) => setExecutionMode(e.target.value)}
+              className="w-full h-10 rounded border border-slate-300 px-3 text-sm bg-white focus:outline-none focus:ring-1 focus:ring-sky-500"
+            >
+              <option value="manual">Thủ công (không dùng máy — VD: tiêm, thay băng)</option>
+              <option value="machine_optional">Tùy chọn dùng máy</option>
+              <option value="machine_required">Bắt buộc dùng máy (VD: Laser, Siêu âm...)</option>
+            </select>
+            <p className="text-xs text-slate-500 mt-1">
+              Quy định dịch vụ có yêu cầu đồng bộ phiên từ máy thủ thuật hay không.
             </p>
           </div>
 

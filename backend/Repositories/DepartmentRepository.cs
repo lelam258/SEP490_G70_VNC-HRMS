@@ -18,7 +18,10 @@ public sealed class DepartmentRepository(AppDbContext db) : IDepartmentRepositor
 
     public async Task<DepartmentDto[]> ListAsync(CancellationToken ct)
     {
-        var depts = await db.Departments.AsNoTracking().OrderBy(x => x.Name).ToListAsync(ct);
+        var depts = await db.Departments.AsNoTracking()
+            .OrderBy(x => x.Status == "active" ? 0 : 1)
+            .ThenBy(x => x.Name)
+            .ToListAsync(ct);
         if (depts.Count == 0) return [];
 
         var facilities = await db.ScheduleFacilities.AsNoTracking()
@@ -208,6 +211,10 @@ public sealed class DepartmentRepository(AppDbContext db) : IDepartmentRepositor
         if (validIds.Count == 0)
         {
             throw new AppException(400, "Vui lòng chọn ít nhất một cơ sở hoạt động cho khoa/phòng.");
+        }
+        if (validIds.Count > 10)
+        {
+            throw new AppException(400, "Mỗi khoa chỉ liên kết tối đa 10 cơ sở hoạt động (phòng máy chi tiết khai báo tại Danh mục Máy thủ thuật).");
         }
 
         var policyKey = $"{DeptFacilityPolicyPrefix}{departmentId}";

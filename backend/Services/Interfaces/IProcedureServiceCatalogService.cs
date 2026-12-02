@@ -11,4 +11,7 @@ public interface IProcedureServiceCatalogService
     Task<ProcedureServiceListItemDto> CreateAsync(CreateProcedureServiceRequest request, CancellationToken ct);
     Task<ProcedureServiceListItemDto> UpdateAsync(Guid id, UpdateProcedureServiceRequest request, CancellationToken ct);
     Task<ProcedureServiceListItemDto> SetStatusAsync(Guid id, string status, CancellationToken ct);
+    byte[] GenerateImportTemplate();
+    Task<ProcedureServiceImportPreviewResponseDto> PreviewImportAsync(byte[] fileBytes, CancellationToken ct);
+    Task<ProcedureServiceImportConfirmResponseDto> ConfirmImportAsync(ProcedureServiceImportConfirmRequest request, CancellationToken ct);
 }

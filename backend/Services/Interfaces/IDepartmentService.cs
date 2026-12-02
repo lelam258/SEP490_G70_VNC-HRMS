@@ -11,4 +11,7 @@ public interface IDepartmentService
     Task<DepartmentDto> AssignFacilitiesAsync(Guid id, AssignDepartmentFacilitiesRequest request, CancellationToken ct);
     Task<DepartmentDto> AssignManagerAsync(Guid id, AssignDepartmentManagerRequest request, CancellationToken ct);
     Task<DepartmentDto> SetStatusAsync(Guid id, string status, CancellationToken ct);
+    byte[] GenerateImportTemplate();
+    Task<DepartmentImportPreviewResponseDto> PreviewImportAsync(byte[] fileBytes, CancellationToken ct);
+    Task<DepartmentImportConfirmResponseDto> ConfirmImportAsync(DepartmentImportConfirmRequest request, CancellationToken ct);
 }

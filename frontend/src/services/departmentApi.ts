@@ -21,6 +21,52 @@ export type Department = {
   managerCode?: string | null;
 };
 
+export type DepartmentInactiveMatch = {
+  existingCode: string;
+  importedCode: string;
+  existingName: string;
+};
+
+export type DepartmentImportPreviewRow = {
+  rowNumber: number;
+  deptCode: string;
+  deptName: string;
+  facilityNames: string[];
+  newFacilityNames: string[];
+  managerCode?: string | null;
+  managerName?: string | null;
+  status: string;
+  rowStatus: 'valid' | 'warning' | 'error';
+  existsInDb: boolean;
+  existingIsInactive: boolean;
+  existingCodeForSameName?: string | null;
+  existingStatusForSameName?: 'active' | 'inactive' | string | null;
+  errors: string[];
+  warnings: string[];
+};
+
+export type DepartmentImportPreviewResponse = {
+  totalRows: number;
+  validCount: number;
+  warningCount: number;
+  errorCount: number;
+  existingCount: number;
+  inactiveNameMatchCount: number;
+  activeNameConflictCount: number;
+  inactiveItems: DepartmentInactiveMatch[];
+  newFacilities: string[];
+  rows: DepartmentImportPreviewRow[];
+};
+
+export type DepartmentImportConfirmResponse = {
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  createdFacilitiesCount: number;
+  createdFacilities: string[];
+  reactivatedCount?: number;
+};
+
 const LOCAL_DEPT_FACILITIES_KEY = 'vnc_dept_facilities_map_v1';
 
 const FALLBACK_FACILITIES: FacilityOption[] = [
@@ -196,7 +242,12 @@ export const departmentApi = {
     return enrichDepartmentWithFacilities(res.data, facilities, sharedMap);
   },
 
-  async create(input: { code: string; name: string; facilityIds?: string[] }) {
+  async create(input: {
+    code: string;
+    name: string;
+    facilityIds?: string[];
+    activeNameConflictResolution?: 'keep_old_code' | 'use_new_code';
+  }) {
     const res = await axiosClient.post<Department>('/departments', input);
     if (input.facilityIds && input.facilityIds.length > 0) {
       await writeSharedDeptFacilityIds(res.data.id, input.facilityIds);
@@ -221,5 +272,60 @@ export const departmentApi = {
       readSharedDeptFacilitiesMap(),
     ]);
     return enrichDepartmentWithFacilities(res.data, facilities, sharedMap);
+  },
+
+  async downloadImportTemplate(): Promise<void> {
+    const res = await axiosClient.get<Blob>('/departments/import/template', {
+      responseType: 'blob',
+    });
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Template_Import_KhoaPhong.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  async previewImport(file: File): Promise<DepartmentImportPreviewResponse> {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await axiosClient.post<DepartmentImportPreviewResponse>(
+      '/departments/import/preview',
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+    return res.data;
+  },
+
+  async confirmImport(
+    duplicateStrategy: 'skip' | 'overwrite',
+    activeNameConflictStrategy: 'keep_old_code' | 'use_new_code',
+    autoCreateFacilities: boolean,
+    reactivateInactive: boolean,
+    rows: DepartmentImportPreviewRow[]
+  ): Promise<DepartmentImportConfirmResponse> {
+    const payload = {
+      duplicateStrategy,
+      activeNameConflictStrategy,
+      autoCreateFacilities,
+      reactivateInactive,
+      rows: rows
+        .filter((r) => r.rowStatus !== 'error')
+        .map((r) => ({
+          rowNumber: r.rowNumber,
+          deptCode: r.deptCode,
+          deptName: r.deptName,
+          facilityNames: r.facilityNames,
+          managerCode: r.managerCode ?? null,
+          status: r.status,
+        })),
+    };
+    const res = await axiosClient.post<DepartmentImportConfirmResponse>(
+      '/departments/import/confirm',
+      payload
+    );
+    return res.data;
   },
 };
