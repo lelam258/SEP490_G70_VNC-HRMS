@@ -4,6 +4,8 @@ import Alert from '../ui/Alert';
 import type { Department } from '../../services/departmentApi';
 import type { EmployeeDetail, UpdateEmployeeInput } from '../../types/accounts';
 import { formatDate, initials } from '../../utils/format';
+import { getMinWorkingDateOfBirth, validateDependentCount, validateEmployeeProfile } from '../../utils/employeeRules';
+import { getMaxAdultDateOfBirth } from '../../utils/leaveRules';
 
 interface EmployeeProfileFormProps {
   employee: EmployeeDetail;
@@ -11,6 +13,7 @@ interface EmployeeProfileFormProps {
   mode: 'detail' | 'edit';
   onBack: () => void;
   onEdit?: () => void;
+  onManageDependents?: () => void;
   onSave?: (value: UpdateEmployeeInput) => Promise<string | null>;
   busy?: boolean;
 }
@@ -21,6 +24,7 @@ export default function EmployeeProfileForm({
   mode,
   onBack,
   onEdit,
+  onManageDependents,
   onSave,
   busy = false,
 }: EmployeeProfileFormProps) {
@@ -38,7 +42,7 @@ export default function EmployeeProfileForm({
   const [scopeOfPractice, setScopeOfPractice] = useState(employee.scopeOfPractice || '');
   const [dateJoined, setDateJoined] = useState(employee.dateJoined || '');
   const [dateLeft, setDateLeft] = useState(employee.dateLeft || '');
-  const [dependentCount, setDependentCount] = useState<number>(employee.dependentCount ?? 0);
+  const dependentCount = employee.dependentCount ?? 0;
   const [status, setStatus] = useState(employee.status || 'active');
 
   const [error, setError] = useState('');
@@ -57,12 +61,18 @@ export default function EmployeeProfileForm({
     scopeOfPractice !== (employee.scopeOfPractice || '') ||
     dateJoined !== (employee.dateJoined || '') ||
     dateLeft !== (employee.dateLeft || '') ||
-    dependentCount !== (employee.dependentCount ?? 0) ||
     status !== (employee.status || 'active');
 
   function handleBack() {
     if (readonly || !isDirty || window.confirm('Bạn có thay đổi chưa lưu. Bạn có chắc muốn quay lại?')) {
       onBack();
+    }
+  }
+
+  function handleManageDependents() {
+    if (!onManageDependents) return;
+    if (readonly || !isDirty || window.confirm('Bạn có thay đổi chưa lưu. Bạn có chắc muốn chuyển sang trang người phụ thuộc?')) {
+      onManageDependents();
     }
   }
 
@@ -74,12 +84,9 @@ export default function EmployeeProfileForm({
     const trimmedCode = code.trim();
     const trimmedName = name.trim();
 
-    if (!trimmedCode) {
-      setError('Mã nhân viên không được để trống.');
-      return;
-    }
-    if (!trimmedName) {
-      setError('Họ và tên nhân viên không được để trống.');
+    const invalid = validateEmployeeProfile({ code, name, email, phone, dateOfBirth, gender, idCardNumber, dateJoined, dateLeft, dependentCount: Number(dependentCount) });
+    if (invalid) {
+      setError(invalid);
       return;
     }
 
@@ -98,7 +105,7 @@ export default function EmployeeProfileForm({
         scopeOfPractice: scopeOfPractice.trim() || null,
         dateJoined: dateJoined || null,
         dateLeft: dateLeft || null,
-        dependentCount: Number(dependentCount) >= 0 ? Number(dependentCount) : 0,
+        dependentCount,
         status,
       });
       if (err) setError(err);
@@ -111,20 +118,17 @@ export default function EmployeeProfileForm({
   const departmentDisplay = currentDept?.name || employee.department || 'Chưa phân khoa';
 
   return (
-    <section className="account-form-page">
+    <section className="account-form-page workspace-content-page">
       <button className="text-button back-button" type="button" onClick={handleBack}>
         <Icon name="arrow" size={18} /> Danh sách nhân viên
       </button>
+
 
       <div className="page-heading">
         <div>
           <span className="eyebrow">HỒ SƠ NHÂN VIÊN VNC CLINIC</span>
           <h1>{readonly ? 'Chi tiết hồ sơ nhân viên' : 'Chỉnh sửa hồ sơ nhân viên'}</h1>
-          <p className="muted">
-            {readonly
-              ? 'Xem thông tin định danh, chuyên môn y tế và hợp đồng công tác.'
-              : 'Cập nhật thông tin lý lịch cá nhân và phân khoa/phòng ban.'}
-          </p>
+          {!readonly && <p className="muted">Cập nhật thông tin lý lịch cá nhân và phân khoa/phòng ban.</p>}
         </div>
         {readonly && onEdit && (
           <button className="button primary" type="button" onClick={onEdit}>
@@ -132,29 +136,40 @@ export default function EmployeeProfileForm({
           </button>
         )}
       </div>
+      <div className="workspace-section-body">
 
       <div className="form-layout">
-        <form onSubmit={handleSubmit} className="panel account-form" aria-label="Hồ sơ nhân viên">
+        <form onSubmit={handleSubmit} className="panel account-form workspace-form-panel" aria-label="Hồ sơ nhân viên">
+          <div className="workspace-form-fields">
           {/* Header Preview Banner */}
-          <div className="employee-preview" style={{ margin: '20px 27px 0', border: '1px solid #dce8e5' }}>
-            <span className="avatar" style={{ width: 50, height: 50, fontSize: 16 }}>
+          <div className="employee-preview" style={{ margin: '20px 27px', padding: '12px 16px', border: '1px solid #dce8e5' }}>
+            <span className="avatar" style={{ width: 42, height: 42, fontSize: 14, flexShrink: 0 }}>
               {initials(name || employee.name)}
             </span>
-            <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <strong style={{ fontSize: 16 }}>{name || employee.name}</strong>
-                <span className={`status-badge ${status}`}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <strong style={{ display: 'inline', fontSize: 16 }}>{name || employee.name}</strong>
+                <span className={`status-badge ${status}`} style={{ display: 'inline-flex', marginTop: 0 }}>
                   <i />
                   {status === 'active' ? 'Đang hoạt động' : 'Ngừng hoạt động'}
                 </span>
               </div>
-              <span>
-                Mã: <strong>{code || employee.code}</strong> · Khoa/phòng: <strong>{departmentDisplay}</strong>
-              </span>
-              <small>
-                {scopeOfPractice ? `Chuyên môn: ${scopeOfPractice} · ` : ''}
-                {email || 'Chưa có email'}
-              </small>
+              <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 16, rowGap: 2, marginTop: 4 }}>
+                <span style={{ display: 'inline', marginTop: 0, fontSize: 12 }}>
+                  Mã: <b style={{ color: '#34484f' }}>{code || employee.code}</b>
+                </span>
+                <span style={{ display: 'inline', marginTop: 0, fontSize: 12 }}>
+                  Khoa/phòng: <b style={{ color: '#34484f' }}>{departmentDisplay}</b>
+                </span>
+                {scopeOfPractice && (
+                  <span style={{ display: 'inline', marginTop: 0, fontSize: 12 }}>
+                    Chuyên môn: <b style={{ color: '#34484f' }}>{scopeOfPractice}</b>
+                  </span>
+                )}
+                <span style={{ display: 'inline', marginTop: 0, fontSize: 12 }}>
+                  {email ? <>Email: <b style={{ color: '#34484f' }}>{email}</b></> : 'Chưa có email'}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -223,6 +238,8 @@ export default function EmployeeProfileForm({
                 <label htmlFor="staff-dob">Ngày sinh</label>
                 <input
                   id="staff-dob"
+                  min={getMinWorkingDateOfBirth(gender || null)}
+                  max={getMaxAdultDateOfBirth()}
                   type={readonly ? 'text' : 'date'}
                   value={readonly ? (dateOfBirth ? formatDate(dateOfBirth) : 'Chưa cập nhật') : dateOfBirth}
                   readOnly={readonly}
@@ -238,7 +255,8 @@ export default function EmployeeProfileForm({
                   id="staff-idcard"
                   value={idCardNumber}
                   readOnly={readonly}
-                  maxLength={20}
+                  maxLength={12}
+                  pattern="[0-9]{12}"
                   placeholder="Số căn cước công dân"
                   onChange={e => setIdCardNumber(e.target.value)}
                 />
@@ -248,6 +266,7 @@ export default function EmployeeProfileForm({
                 <label htmlFor="staff-phone">Số điện thoại liên hệ</label>
                 <input
                   id="staff-phone"
+                  pattern="0[0-9]{9}"
                   type="tel"
                   value={phone}
                   readOnly={readonly}
@@ -350,6 +369,7 @@ export default function EmployeeProfileForm({
                 <label htmlFor="staff-left">Ngày nghỉ việc (nếu có)</label>
                 <input
                   id="staff-left"
+                  min={dateJoined || undefined}
                   type={readonly ? 'text' : 'date'}
                   value={readonly ? (dateLeft ? formatDate(dateLeft) : 'Đang làm việc') : dateLeft}
                   readOnly={readonly}
@@ -358,18 +378,30 @@ export default function EmployeeProfileForm({
               </div>
             </div>
 
-            <div style={{ marginTop: 20, maxWidth: 300 }}>
+            <div style={{ marginTop: 20 }}>
               <label htmlFor="staff-dependents">Số người phụ thuộc giảm trừ gia cảnh</label>
-              <input
-                id="staff-dependents"
-                type="number"
-                min={0}
-                max={20}
-                value={dependentCount}
-                readOnly={readonly}
-                onChange={e => setDependentCount(Number(e.target.value))}
-              />
-              <p className="field-hint">Dùng để tính mức giảm trừ thuế TNCN trên bảng lương.</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <input
+                  id="staff-dependents"
+                  type="text"
+                  value={String(dependentCount)}
+                  readOnly
+                  style={{ maxWidth: 200 }}
+                  aria-describedby="staff-dependents-hint"
+                />
+                {onManageDependents && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    onClick={handleManageDependents}
+                  >
+                    <Icon name="plus" size={16} /> Thêm người phụ thuộc
+                  </button>
+                )}
+              </div>
+              <p id="staff-dependents-hint" className="field-hint">
+                Số lượng được tự động tổng hợp từ danh sách người phụ thuộc đang quản lý. Dùng để tính mức giảm trừ thuế TNCN trên bảng lương.
+              </p>
             </div>
           </div>
 
@@ -402,6 +434,7 @@ export default function EmployeeProfileForm({
           </div>
 
           {/* Actions */}
+          </div>
           {!readonly && (
             <div className="form-actions">
               <button type="button" className="button" disabled={saving || busy} onClick={handleBack}>
@@ -423,7 +456,7 @@ export default function EmployeeProfileForm({
           <p>Hồ sơ nhân viên là dữ liệu gốc của toàn bộ hệ thống quản lý nhân sự VNC Clinic.</p>
           <ul>
             <li>
-              <strong>Mã nhân viên</strong> là duy nhất trong toàn hệ thống, dùng để cấp tài khoản và đồng bộ máy chấm công.
+              <strong>Mã nhân viên</strong> là duy nhất trong toàn hệ thống. Mã đăng ký trên máy chấm công được HR Staff xác nhận riêng tại mục Liên kết mã máy chấm công.
             </li>
             <li>
               <strong>Khoa/phòng</strong> xác định luồng duyệt chấm công, phân ca trực và cấu trúc sơ đồ tổ chức.
@@ -439,6 +472,7 @@ export default function EmployeeProfileForm({
             Để cấp tài khoản đăng nhập cho nhân viên mới, Quản trị viên (Administrator) sẽ liên kết hồ sơ này trong mục Quản lý tài khoản.
           </div>
         </aside>
+      </div>
       </div>
     </section>
   );
