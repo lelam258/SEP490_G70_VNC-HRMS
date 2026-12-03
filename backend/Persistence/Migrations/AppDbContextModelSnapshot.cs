@@ -2927,6 +2927,242 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.ToTable("procedure_assignments", "dbo");
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureExecutionSession", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("session_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<string>("AbortReason")
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("abort_reason");
+
+                    b.Property<int>("AccumulatedPausedSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("accumulated_paused_seconds");
+
+                    b.Property<int>("AccumulatedSimulatedSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("accumulated_simulated_seconds");
+
+                    b.Property<int?>("ActualDurationMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("actual_duration_minutes");
+
+                    b.Property<string>("ActualEndTimeText")
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("actual_end_time_text");
+
+                    b.Property<string>("ActualStartTimeText")
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("actual_start_time_text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("ended_at");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_simulated");
+
+                    b.Property<DateTime?>("LastHeartbeatAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("last_heartbeat_at");
+
+                    b.Property<Guid>("MachineId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("machine_id");
+
+                    b.Property<Guid?>("OperatorStaffId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("operator_staff_id");
+
+                    b.Property<DateTime?>("PausedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("paused_at");
+
+                    b.Property<DateTime?>("SegmentStartedAtUtc")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("segment_started_at_utc");
+
+                    b.Property<Guid>("SlipId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("slip_id");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("status")
+                        .HasDefaultValueSql("'ready'");
+
+                    b.Property<string>("TelemetrySummaryJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("telemetry_summary_json");
+
+                    b.Property<int>("TimeScale")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1)
+                        .HasColumnName("time_scale");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion")
+                        .HasColumnName("version");
+
+                    b.HasKey("SessionId");
+
+                    b.HasIndex("MachineId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_procedure_execution_sessions_active_machine")
+                        .HasFilter("[status] IN ('ready', 'running', 'paused')");
+
+                    b.HasIndex("OperatorStaffId");
+
+                    b.HasIndex("SlipId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_procedure_execution_sessions_active_slip")
+                        .HasFilter("[status] IN ('ready', 'running', 'paused')");
+
+                    b.ToTable("procedure_execution_sessions", "dbo");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureMachine", b =>
+                {
+                    b.Property<Guid>("MachineId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("machine_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateOnly?>("CalibrationExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("calibration_expiry_date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("department_id");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("facility_id");
+
+                    b.Property<DateTime?>("LastHeartbeatAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("last_heartbeat_at");
+
+                    b.Property<string>("MachineApiKey")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("machine_api_key");
+
+                    b.Property<string>("MachineCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("machine_code");
+
+                    b.Property<string>("MachineName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(150)")
+                        .HasColumnName("machine_name");
+
+                    b.Property<string>("MachineType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("machine_type")
+                        .HasDefaultValueSql("'other'");
+
+                    b.Property<string>("Model")
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("model");
+
+                    b.Property<string>("RoomName")
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("room_name");
+
+                    b.Property<string>("SerialNumber")
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("serial_number");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("status")
+                        .HasDefaultValueSql("'active'");
+
+                    b.Property<string>("TelemetrySchemaJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("telemetry_schema_json");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("MachineId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("FacilityId");
+
+                    b.HasIndex("MachineApiKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_procedure_machines_api_key");
+
+                    b.HasIndex("MachineCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_procedure_machines_machine_code");
+
+                    b.ToTable("procedure_machines", "dbo");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureMachineService", b =>
+                {
+                    b.Property<Guid>("MachineId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("machine_id");
+
+                    b.Property<Guid>("ServiceId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("service_id");
+
+                    b.HasKey("MachineId", "ServiceId");
+
+                    b.HasIndex("ServiceId");
+
+                    b.ToTable("procedure_machine_services", "dbo");
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.ProcedureService", b =>
                 {
                     b.Property<Guid>("ServiceId")
@@ -2981,6 +3217,10 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("slip_id")
                         .HasDefaultValueSql("NEWID()");
+
+                    b.Property<Guid?>("AssignedMachineId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("assigned_machine_id");
 
                     b.Property<decimal?>("ChargedAmount")
                         .HasColumnType("decimal(15,2)")
@@ -3054,6 +3294,8 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnName("verified_by");
 
                     b.HasKey("SlipId");
+
+                    b.HasIndex("AssignedMachineId");
 
                     b.HasIndex("DepartmentId");
 
@@ -4068,8 +4310,61 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureExecutionSession", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.ProcedureMachine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("OperatorStaffId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vnc.HRMS.Models.ProcedureSlip", null)
+                        .WithMany()
+                        .HasForeignKey("SlipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureMachine", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vnc.HRMS.Models.ScheduleFacility", null)
+                        .WithMany()
+                        .HasForeignKey("FacilityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureMachineService", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.ProcedureMachine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.ProcedureService", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.ProcedureSlip", b =>
                 {
+                    b.HasOne("Vnc.HRMS.Models.ProcedureMachine", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedMachineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
                         .WithMany()
                         .HasForeignKey("DepartmentId")

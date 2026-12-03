@@ -32,6 +32,8 @@ import ProcedureDetailPage from '../pages/payroll/ProcedureDetailPage';
 import ProcedureFormPage from '../pages/payroll/ProcedureFormPage';
 import ProcedureServiceListPage from '../pages/payroll/ProcedureServiceListPage';
 import ProcedureServiceDetailPage from '../pages/payroll/ProcedureServiceDetailPage';
+import ProcedureMachineListPage from '../pages/payroll/ProcedureMachineListPage';
+import MachineSimulatorPage from '../pages/payroll/MachineSimulatorPage';
 import CommissionResultsPage from '../pages/payroll/CommissionResultsPage';
 import ProfilePage from '../pages/me/ProfilePage';
 import MyCertificateListPage from '../pages/me/MyCertificateListPage';
@@ -68,6 +70,7 @@ export default function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/machine-simulator" element={<MachineSimulatorPage />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route index element={<DashboardPage />} />
@@ -151,6 +154,9 @@ export default function AppRoutes() {
           </Route>
           <Route element={<ProtectedRoute roles={['accountant', 'hr_manager']} />}>
             <Route path="/payroll/history" element={<PayrollHistoryPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={['admin', 'hr_manager', 'accountant', 'department_head']} />}>
+            <Route path="/payroll/procedure-machines" element={<ProcedureMachineListPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={['accountant']} />}>
             <Route path="/payroll/parameters" element={<PayrollParameterPage />} />

@@ -72,6 +72,8 @@ export default function AppLayout() {
     ? 'Lịch sử tính lương'
     : location.pathname.startsWith('/payroll/inquiries')
     ? 'Thắc mắc bảng lương'
+    : location.pathname.startsWith('/payroll/procedure-machines')
+    ? 'Máy thủ thuật'
     : location.pathname.startsWith('/payroll/procedure-services')
     ? 'Danh mục thủ thuật'
     : location.pathname.startsWith('/payroll/procedures') || location.pathname.startsWith('/procedures')
@@ -152,6 +154,23 @@ export default function AppLayout() {
             {user.role === 'admin' && <><NavLink to="/roles" className={navClass}><Icon name="shield" />Quản lý vai trò</NavLink><NavLink to="/audit-logs" className={navClass}><Icon name="fileText" />Nhật ký hệ thống</NavLink></>}
             {user.role !== 'admin' && user.role !== 'accountant' && (
               <NavLink to="/procedures" className={navClass}><Icon name="fileText" />Phiếu thủ thuật</NavLink>
+            )}
+            {['admin', 'hr_manager', 'department_head'].includes(user.role) && (
+              <NavLink to="/payroll/procedure-machines" className={navClass}>
+                <Icon name="sliders" />
+                Máy thủ thuật
+              </NavLink>
+            )}
+            {user.role !== 'hr_staff' && (
+              <a
+                href="/machine-simulator"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nav-item"
+              >
+                <Icon name="clock" />
+                Giả lập máy thủ thuật ↗
+              </a>
             )}
             {user.role === 'admin' && (
               <NavLink to="/accounts" className={navClass}>
@@ -234,6 +253,10 @@ export default function AppLayout() {
                 <NavLink to="/payroll/procedure-services" className={navClass}>
                   <Icon name="sliders" />
                   Danh mục thủ thuật
+                </NavLink>
+                <NavLink to="/payroll/procedure-machines" className={navClass}>
+                  <Icon name="sliders" />
+                  Máy thủ thuật
                 </NavLink>
                 <NavLink
                   to="/payroll/procedures"

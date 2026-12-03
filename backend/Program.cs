@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Vnc.HRMS.Configurations;
+using Vnc.HRMS.Hubs;
 using Vnc.HRMS.Middlewares;
 using Vnc.HRMS.Services;
 
@@ -11,6 +12,7 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options => options
     new BadRequestObjectResult(new { message = "Dữ liệu không hợp lệ. Vui lòng kiểm tra các trường bắt buộc.", errors = context.ModelState
         .Where(x => x.Value?.Errors.Count > 0).ToDictionary(x => x.Key, x => x.Value!.Errors.Select(e => e.ErrorMessage).ToArray()) }));
 builder.Services.AddApplication(builder.Configuration).AddJwtSecurity(builder.Configuration).AddApiDocumentation();
+builder.Services.AddSignalR();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"])
     .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
@@ -50,6 +52,12 @@ if (app.Environment.IsDevelopment()) {
     });
 }
 app.MapControllers();
+app.MapHub<ProcedureSessionHub>("/hubs/procedure-sessions", options =>
+{
+    options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets
+        | Microsoft.AspNetCore.Http.Connections.HttpTransportType.ServerSentEvents
+        | Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
+});
 await app.RunAsync();
 
 public partial class Program { }

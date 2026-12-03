@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.DTOs.Payroll;
+using Vnc.HRMS.DTOs.Schedules;
 using Vnc.HRMS.Models;
 using Vnc.HRMS.Persistence;
 using Vnc.HRMS.Repositories.Interfaces;
@@ -16,7 +17,8 @@ namespace Vnc.HRMS.Services;
 public sealed partial class ProcedureSlipService(
     AppDbContext db,
     IUnitOfWork unitOfWork,
-    IAuditLogHelper auditHelper) : IProcedureSlipService
+    IAuditLogHelper auditHelper,
+    IProcedureSessionNotifier? sessionNotifier = null) : IProcedureSlipService
 {
     private static readonly Regex MonthRegex = MonthRegexPattern();
 
@@ -80,7 +82,8 @@ public sealed partial class ProcedureSlipService(
                 s.ServiceCode,
                 s.ServiceName,
                 s.Category,
-                s.BasePrice))
+                s.BasePrice,
+                s.ExecutionMode ?? "manual"))
             .ToListAsync(ct);
 
         var activeFacilities = await db.ScheduleFacilities.AsNoTracking()
@@ -388,7 +391,9 @@ public sealed partial class ProcedureSlipService(
         var onLeaveSet = new HashSet<Guid>(leaveStaffIds.Concat(maternityStaffIds));
 
         // 2. Check published weekly work schedule (Khi chốt lịch tuần) for department & facility
+        // Include both live published weeks and reopened weeks that retain their PublishedSnapshot.
         var targetMonday = ScheduleRules.Monday(procedureDate);
+        var staffIdSet = new HashSet<Guid>(staffIds);
 
         var weekScheduleAssignments = await (
             from a in db.ScheduleAssignments.AsNoTracking()
@@ -402,6 +407,36 @@ public sealed partial class ProcedureSlipService(
                   (!departmentId.HasValue || w.DepartmentId == departmentId.Value || c.DepartmentId == departmentId.Value)
             select new { a.StaffId, a.Date, a.Shift, c.FacilityId, FacilityName = f.Name }
         ).ToListAsync(ct);
+
+        var reopenedSnapshots = await db.ScheduleWeeks.AsNoTracking()
+            .Where(w => !w.Published &&
+                        w.PublishedSnapshot != null &&
+                        w.Monday == targetMonday &&
+                        (!departmentId.HasValue || w.DepartmentId == departmentId.Value))
+            .Select(w => w.PublishedSnapshot!)
+            .ToListAsync(ct);
+
+        foreach (var snapshotJson in reopenedSnapshots)
+        {
+            var rows = JsonSerializer.Deserialize<ScheduleRosterRow[]>(snapshotJson);
+            if (rows is null || rows.Length == 0) continue;
+
+            foreach (var row in rows)
+            {
+                if (row.Assignment.Cancelled) continue;
+                if (!staffIdSet.Contains(row.Assignment.StaffId)) continue;
+                if (departmentId.HasValue && row.DepartmentId != departmentId.Value) continue;
+
+                weekScheduleAssignments.Add(new
+                {
+                    row.Assignment.StaffId,
+                    row.Assignment.Date,
+                    row.Assignment.Shift,
+                    row.FacilityId,
+                    FacilityName = row.Facility
+                });
+            }
+        }
 
         var onCallShifts = await db.OnCallShifts.AsNoTracking()
             .Where(o => staffIds.Contains(o.StaffId) &&
@@ -1304,6 +1339,7 @@ public sealed partial class ProcedureSlipService(
                 ServiceName = svc != null ? svc.ServiceName : "Dịch vụ không xác định",
                 ServiceCategory = svc != null ? svc.Category : null,
                 ServiceBasePrice = svc != null ? svc.BasePrice : null,
+                ServiceExecutionMode = svc != null && svc.ExecutionMode != null ? svc.ExecutionMode : "manual",
                 DepartmentCode = dept != null ? dept.DeptCode : null,
                 DepartmentName = dept != null ? dept.Name : null,
                 IndicatingStaffCode = indStaff != null ? indStaff.StaffCode : null,
@@ -1555,6 +1591,94 @@ public sealed partial class ProcedureSlipService(
         var primaryPerforming = assignments.FirstOrDefault(x => string.Equals(x.Role, "performing", StringComparison.OrdinalIgnoreCase))
             ?? assignments.FirstOrDefault();
 
+        // Load assigned machine & active/latest execution session
+        string? assignedMachineCode = null;
+        string? assignedMachineName = null;
+        string? assignedMachineRoomName = null;
+        if (row.Slip.AssignedMachineId.HasValue)
+        {
+            var am = await db.ProcedureMachines.AsNoTracking()
+                .Where(m => m.MachineId == row.Slip.AssignedMachineId.Value)
+                .Select(m => new { m.MachineCode, m.MachineName, m.RoomName })
+                .FirstOrDefaultAsync(ct);
+            assignedMachineCode = am?.MachineCode;
+            assignedMachineName = am?.MachineName;
+            assignedMachineRoomName = am?.RoomName;
+        }
+
+        var latestSessionRow = await (
+            from ses in db.ProcedureExecutionSessions.AsNoTracking()
+            where ses.SlipId == row.Slip.SlipId
+            orderby ses.CreatedAt descending
+            join m in db.ProcedureMachines.AsNoTracking() on ses.MachineId equals m.MachineId
+            join op in db.Staff.AsNoTracking() on ses.OperatorStaffId equals op.StaffId into opJoin
+            from op in opJoin.DefaultIfEmpty()
+            select new
+            {
+                ses,
+                m.MachineCode,
+                m.MachineName,
+                m.RoomName,
+                OpCode = op != null ? op.StaffCode : null,
+                OpName = op != null ? op.FullName : null
+            }
+        ).FirstOrDefaultAsync(ct);
+
+        ProcedureExecutionSessionSyncDto? sessionDto = null;
+        if (latestSessionRow is not null)
+        {
+            var utcNow = DateTime.UtcNow;
+            var elapsedSim = ProcedureMachineCatalogService.ComputeCurrentElapsedSimulatedSeconds(latestSessionRow.ses, utcNow);
+            var plannedMins = row.Slip.DurationHours is > 0m
+                ? (int)Math.Round(row.Slip.DurationHours.Value * 60m, MidpointRounding.AwayFromZero)
+                : (int?)null;
+
+            sessionDto = new ProcedureExecutionSessionSyncDto(
+                latestSessionRow.ses.SessionId,
+                row.Slip.SlipId,
+                row.Slip.SlipNumber,
+                row.Slip.ServiceId,
+                row.ServiceName,
+                latestSessionRow.ses.MachineId,
+                latestSessionRow.MachineCode,
+                latestSessionRow.MachineName,
+                latestSessionRow.RoomName,
+                latestSessionRow.ses.OperatorStaffId,
+                latestSessionRow.OpCode,
+                latestSessionRow.OpName,
+                normStatus,
+                latestSessionRow.ses.Status,
+                latestSessionRow.ses.StartedAt,
+                latestSessionRow.ses.SegmentStartedAtUtc,
+                latestSessionRow.ses.PausedAt,
+                latestSessionRow.ses.EndedAt,
+                utcNow,
+                latestSessionRow.ses.AccumulatedSimulatedSeconds,
+                elapsedSim,
+                latestSessionRow.ses.ActualDurationMinutes,
+                latestSessionRow.ses.ActualStartTimeText,
+                latestSessionRow.ses.ActualEndTimeText,
+                plannedMins,
+                latestSessionRow.ses.IsSimulated,
+                latestSessionRow.ses.TimeScale,
+                latestSessionRow.ses.TelemetrySummaryJson,
+                latestSessionRow.ses.AbortReason,
+                latestSessionRow.ses.LastHeartbeatAt);
+        }
+
+        if (string.Equals(row.ServiceExecutionMode, "machine_required", StringComparison.OrdinalIgnoreCase))
+        {
+            if (sessionDto is null || sessionDto.SessionStatus != "machine_completed")
+            {
+                canComplete = false;
+            }
+        }
+        else if (sessionDto is { SessionStatus: "running" or "paused" })
+        {
+            canStart = false;
+            canComplete = false;
+        }
+
         return new ProcedureSlipDetailDto(
             row.Slip.SlipId,
             row.Slip.SlipNumber,
@@ -1613,7 +1737,13 @@ public sealed partial class ProcedureSlipService(
             canStart,
             startedBy,
             startedByName,
-            startedAt);
+            startedAt,
+            row.Slip.AssignedMachineId,
+            assignedMachineCode,
+            assignedMachineName,
+            assignedMachineRoomName,
+            row.ServiceExecutionMode,
+            sessionDto);
     }
 
     private static string? ExtractNoteFromJson(string? json)
@@ -1975,6 +2105,15 @@ public sealed partial class ProcedureSlipService(
             }
         }
 
+        await ValidateAssignedMachineAsync(
+            request.AssignedMachineId,
+            service,
+            request.ProcedureDate,
+            normalizedStart,
+            normalizedEnd,
+            null,
+            ct);
+
         var patientCode = string.IsNullOrWhiteSpace(request.PatientCode)
             ? null
             : PayrollParameterRules.RequireText(request.PatientCode, "Mã bệnh nhân", 50).ToUpperInvariant();
@@ -2027,6 +2166,7 @@ public sealed partial class ProcedureSlipService(
             SlipId = Guid.NewGuid(),
             ServiceId = service.ServiceId,
             DepartmentId = request.DepartmentId ?? creatorStaff?.DepartmentId,
+            AssignedMachineId = request.AssignedMachineId,
             SlipNumber = slipNumber,
             ProcedureDate = request.ProcedureDate,
             PatientCode = patientCode,
@@ -2190,6 +2330,16 @@ public sealed partial class ProcedureSlipService(
             }
         }
 
+        var effectiveAssignedMachineId = isAccountant ? slip.AssignedMachineId : request.AssignedMachineId;
+        await ValidateAssignedMachineAsync(
+            effectiveAssignedMachineId,
+            service,
+            request.ProcedureDate,
+            normalizedStart,
+            normalizedEnd,
+            slipId,
+            ct);
+
         var sanitizedAssignments = request.Assignments
             .Select(a => a with { CustomCommissionAmount = null })
             .ToList();
@@ -2223,6 +2373,7 @@ public sealed partial class ProcedureSlipService(
 
         slip.ServiceId = service.ServiceId;
         slip.DepartmentId = effectiveDepartmentId;
+        slip.AssignedMachineId = effectiveAssignedMachineId;
         slip.ProcedureDate = request.ProcedureDate;
         slip.PatientCode = effectivePatientCode;
         slip.ChargedAmount = effectiveChargedAmount;
@@ -2657,6 +2808,11 @@ public sealed partial class ProcedureSlipService(
         await unitOfWork.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
+        if (decision == "approve" && sessionNotifier is not null)
+        {
+            await sessionNotifier.BroadcastSlipChangedAsync(slip.SlipId, "verified", null, ct);
+        }
+
         return await GetSlipDetailAsync(currentUserId, currentUserRole, slip.SlipId, ct);
     }
 
@@ -2734,6 +2890,15 @@ public sealed partial class ProcedureSlipService(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
+        if (sessionNotifier is not null)
+        {
+            await sessionNotifier.BroadcastSlipChangedAsync(
+                slip.SlipId,
+                "in_progress",
+                $"Bác sĩ / Kíp thực hiện đã bấm Bắt đầu thực hiện phiếu {slip.SlipNumber}. Máy thủ thuật đã được mở quyền khởi chạy.",
+                ct);
+        }
+
         return await GetSlipDetailAsync(currentUserId, currentUserRole, slip.SlipId, ct);
     }
 
@@ -2790,12 +2955,60 @@ public sealed partial class ProcedureSlipService(
             .FirstOrDefaultAsync(ct);
         var (plannedStart, plannedEnd, _, _) = ExtractSaveMetaFromJson(prevSaveJson);
 
+        var completeService = await db.ProcedureServices.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.ServiceId == slip.ServiceId, ct);
+        var latestSession = await db.ProcedureExecutionSessions.AsNoTracking()
+            .Where(s => s.SlipId == slipId)
+            .OrderByDescending(s => s.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+        var requiresMachine = completeService is not null &&
+            string.Equals(completeService.ExecutionMode, "machine_required", StringComparison.OrdinalIgnoreCase);
+
+        if (requiresMachine)
+        {
+            if (latestSession is null)
+            {
+                throw new AppException(
+                    400,
+                    $"Dịch vụ '{completeService!.ServiceName}' bắt buộc thực hiện qua Máy thủ thuật trước khi xác nhận hoàn thành.");
+            }
+            if (latestSession.Status is "ready" or "running" or "paused")
+            {
+                throw new AppException(
+                    409,
+                    "Máy thủ thuật vẫn chưa kết thúc phiên chạy. Vui lòng bấm Hoàn tất trên máy trước khi chốt ca.");
+            }
+            if (latestSession.Status != "machine_completed")
+            {
+                throw new AppException(
+                    400,
+                    "Phiên chạy máy gần nhất đã bị dừng khẩn cấp. Vui lòng thực hiện lại trên máy trước khi xác nhận hoàn thành.");
+            }
+        }
+        else if (latestSession is { Status: "ready" or "running" or "paused" })
+        {
+            throw new AppException(
+                409,
+                "Ca thủ thuật đang gắn với một phiên máy chưa kết thúc. Vui lòng hoàn tất hoặc dừng phiên trên máy trước.");
+        }
+
         int? actualMinutes = null;
         string? resolvedActualStart = null;
         string? resolvedActualEnd = null;
         decimal? requestedDurationHours = request.ActualDurationHours;
+        var isSimulatedMachineCompletion = false;
 
-        if (!string.IsNullOrWhiteSpace(request.ActualStartTime) && !string.IsNullOrWhiteSpace(request.ActualEndTime))
+        if (latestSession is { Status: "machine_completed" })
+        {
+            actualMinutes = Math.Clamp(latestSession.ActualDurationMinutes ?? 1, 1, 2880);
+            resolvedActualStart = latestSession.ActualStartTimeText;
+            resolvedActualEnd = latestSession.ActualEndTimeText;
+            requestedDurationHours = Math.Round(actualMinutes.Value / 60m, 2, MidpointRounding.AwayFromZero);
+            if (requestedDurationHours <= 0m) requestedDurationHours = 0.01m;
+            isSimulatedMachineCompletion = latestSession.IsSimulated;
+        }
+        else if (!string.IsNullOrWhiteSpace(request.ActualStartTime) && !string.IsNullOrWhiteSpace(request.ActualEndTime))
         {
             if (!TryParseTimePoint(request.ActualStartTime, out var reqS) ||
                 !TryParseTimePoint(request.ActualEndTime, out var reqE) ||
@@ -2846,8 +3059,9 @@ public sealed partial class ProcedureSlipService(
             }
         }
 
-        // Validate against real-world Vietnam clock time when completing on the procedure date
-        if (slip.ProcedureDate == todayVn &&
+        // Validate against real-world Vietnam clock time when completing on the procedure date (unless simulated via Machine Simulator)
+        if (!isSimulatedMachineCompletion &&
+            slip.ProcedureDate == todayVn &&
             TryParseTimePoint(resolvedActualStart, out var validStart) &&
             TryParseTimePoint(resolvedActualEnd, out var validEnd))
         {
@@ -2976,6 +3190,11 @@ public sealed partial class ProcedureSlipService(
         await unitOfWork.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
+        if (sessionNotifier is not null)
+        {
+            await sessionNotifier.BroadcastSlipChangedAsync(slip.SlipId, "completed", null, ct);
+        }
+
         return await GetSlipDetailAsync(currentUserId, currentUserRole, slip.SlipId, ct);
     }
 
@@ -3030,6 +3249,20 @@ public sealed partial class ProcedureSlipService(
             a.Status = "cancelled";
         }
 
+        // Release any active machine session bound to this slip so the machine does not remain stuck busy
+        var activeSessions = await db.ProcedureExecutionSessions
+            .Where(s => s.SlipId == slipId && (s.Status == "ready" || s.Status == "running" || s.Status == "paused"))
+            .ToListAsync(ct);
+        foreach (var ses in activeSessions)
+        {
+            ses.AccumulatedSimulatedSeconds = ProcedureMachineCatalogService.ComputeCurrentElapsedSimulatedSeconds(ses, DateTime.UtcNow);
+            ses.SegmentStartedAtUtc = null;
+            ses.PausedAt = null;
+            ses.EndedAt = DateTime.UtcNow;
+            ses.AbortReason = formattedReason;
+            ses.Status = "aborted";
+        }
+
         auditHelper.Log("cancel_procedure", "ProcedureSlip", slip.SlipId, new { status = oldStatus }, new
         {
             status = slip.Status,
@@ -3080,7 +3313,98 @@ public sealed partial class ProcedureSlipService(
         await unitOfWork.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
+        if (sessionNotifier is not null)
+        {
+            await sessionNotifier.BroadcastSlipChangedAsync(slip.SlipId, "cancelled", formattedReason, ct);
+        }
+
         return await GetSlipDetailAsync(currentUserId, currentUserRole, slip.SlipId, ct);
+    }
+
+    private async Task ValidateAssignedMachineAsync(
+        Guid? assignedMachineId,
+        ProcedureService service,
+        DateOnly procedureDate,
+        string? normalizedStart,
+        string? normalizedEnd,
+        Guid? excludeSlipId,
+        CancellationToken ct)
+    {
+        if (!assignedMachineId.HasValue)
+        {
+            return;
+        }
+
+        if (string.Equals(service.ExecutionMode, "manual", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new AppException(400, $"Dịch vụ '{service.ServiceName}' thực hiện thủ công, không gắn máy thủ thuật.");
+        }
+
+        var machine = await db.ProcedureMachines.AsNoTracking()
+            .FirstOrDefaultAsync(m => m.MachineId == assignedMachineId.Value, ct)
+            ?? throw new AppException(404, "Không tìm thấy máy thủ thuật được chọn.");
+
+        if (!string.Equals(machine.Status, "active", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new AppException(400, $"Máy '{machine.MachineCode} - {machine.MachineName}' hiện đang bảo trì hoặc ngừng sử dụng.");
+        }
+
+        if (machine.CalibrationExpiryDate.HasValue && machine.CalibrationExpiryDate.Value < procedureDate)
+        {
+            throw new AppException(
+                400,
+                $"Máy '{machine.MachineCode}' đã hết hạn kiểm định ({machine.CalibrationExpiryDate:dd/MM/yyyy}) trước ngày thực hiện ca.");
+        }
+
+        var supportedIds = await db.ProcedureMachineServices.AsNoTracking()
+            .Where(x => x.MachineId == machine.MachineId)
+            .Select(x => x.ServiceId)
+            .ToListAsync(ct);
+
+        if (supportedIds.Count > 0 && !supportedIds.Contains(service.ServiceId))
+        {
+            throw new AppException(400, $"Máy '{machine.MachineCode}' không hỗ trợ dịch vụ '{service.ServiceName}'.");
+        }
+
+        if (TryParseTimePoint(normalizedStart, out var reqS) &&
+            TryParseTimePoint(normalizedEnd, out var reqE) &&
+            reqE > reqS)
+        {
+            var sameDaySlipIds = await db.ProcedureSlips.AsNoTracking()
+                .Where(s => s.ProcedureDate == procedureDate
+                            && s.AssignedMachineId == machine.MachineId
+                            && (excludeSlipId == null || s.SlipId != excludeSlipId.Value)
+                            && s.Status != "rejected" && s.Status != "cancelled")
+                .Select(s => new { s.SlipId, s.SlipNumber })
+                .ToListAsync(ct);
+
+            if (sameDaySlipIds.Count > 0)
+            {
+                var ids = sameDaySlipIds.Select(x => x.SlipId).ToList();
+                var logs = await db.AuditLogs.AsNoTracking()
+                    .Where(l => l.EntityType == "ProcedureSlip"
+                                && l.EntityId != null
+                                && ids.Contains(l.EntityId.Value)
+                                && (l.Action == "create" || l.Action == "update" || l.Action == "resubmit" || l.Action == "accountant_adjust_slip"))
+                    .OrderByDescending(l => l.CreatedAt)
+                    .ToListAsync(ct);
+
+                foreach (var grp in logs.GroupBy(l => l.EntityId!.Value))
+                {
+                    var (otherS, otherE, _, _) = ExtractSaveMetaFromJson(grp.First().NewValue);
+                    if (TryParseTimePoint(otherS, out var os) && TryParseTimePoint(otherE, out var oe) && oe > os)
+                    {
+                        if (reqS < oe && reqE > os)
+                        {
+                            var conflictNo = sameDaySlipIds.First(x => x.SlipId == grp.Key).SlipNumber;
+                            throw new AppException(
+                                409,
+                                $"Máy '{machine.MachineCode}' đã có lịch hẹn trùng giờ với phiếu {conflictNo} ({os:HH:mm}-{oe:HH:mm}).");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private async Task NotifyMedicalStaffOnRejectionAsync(

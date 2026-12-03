@@ -76,6 +76,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   start_procedure: 'Bác sĩ: Bắt đầu thực hiện ca',
   complete_procedure: 'Bác sĩ: Xác nhận hoàn thành ca',
   cancel_procedure: 'Hủy ca thủ thuật',
+  bind_machine: 'Máy: Đã nạp phiếu lên thiết bị',
+  machine_complete_procedure: 'Máy: Đã hoàn tất phiên chạy',
+  machine_abort_procedure: 'Máy: Dừng khẩn cấp / Sự cố thiết bị',
 };
 
 export function formatRuleFormula(valueType?: string | null, ruleValue?: number | null): string {

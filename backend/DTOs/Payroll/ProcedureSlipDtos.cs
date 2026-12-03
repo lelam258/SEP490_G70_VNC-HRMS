@@ -152,7 +152,13 @@ public sealed record ProcedureSlipDetailDto(
     bool CanStart = false,
     Guid? StartedBy = null,
     string? StartedByName = null,
-    DateTime? StartedAt = null);
+    DateTime? StartedAt = null,
+    Guid? AssignedMachineId = null,
+    string? AssignedMachineCode = null,
+    string? AssignedMachineName = null,
+    string? AssignedMachineRoomName = null,
+    string ServiceExecutionMode = "manual",
+    ProcedureExecutionSessionSyncDto? ActiveOrLatestSession = null);
 
 public sealed record ProcedureDepartmentSummaryDto(
     Guid? DepartmentId,
@@ -219,7 +225,8 @@ public sealed record SaveProcedureSlipRequest(
     IReadOnlyList<SaveProcedureAssignmentInput> Assignments,
     string? StartTime = null,
     string? EndTime = null,
-    Guid? FacilityId = null);
+    Guid? FacilityId = null,
+    Guid? AssignedMachineId = null);
 
 public sealed record StaffProcedureBookingDto(
     Guid SlipId,

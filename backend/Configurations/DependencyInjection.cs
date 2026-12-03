@@ -50,6 +50,9 @@ public static class DependencyInjection
         services.AddScoped<IPayrollHistoryService, PayrollHistoryService>();
         services.AddScoped<IProcedureSlipService, ProcedureSlipService>();
         services.AddScoped<IProcedureServiceCatalogService, ProcedureServiceCatalogService>();
+        services.AddScoped<IProcedureSessionNotifier, Vnc.HRMS.Hubs.ProcedureSessionNotifier>();
+        services.AddScoped<IProcedureMachineCatalogService, ProcedureMachineCatalogService>();
+        services.AddScoped<IMachineGatewayService, MachineGatewayService>();
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
         services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210_000);
         services.AddOptions<OtpOptions>().Bind(configuration.GetSection("Otp")).ValidateDataAnnotations().ValidateOnStart();

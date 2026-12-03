@@ -51,6 +51,12 @@ public sealed class GlobalExceptionMiddleware(RequestDelegate next, ILogger<Glob
                 return "Mã khoa/phòng đã tồn tại trong hệ thống.";
             if (sqlMessage.Contains("IX_procedure_services_service_code", StringComparison.OrdinalIgnoreCase))
                 return "Mã dịch vụ thủ thuật đã tồn tại trong hệ thống.";
+            if (sqlMessage.Contains("IX_procedure_machines_machine_code", StringComparison.OrdinalIgnoreCase))
+                return "Mã máy thủ thuật đã tồn tại trong hệ thống.";
+            if (sqlMessage.Contains("IX_procedure_execution_sessions_active_machine", StringComparison.OrdinalIgnoreCase))
+                return "Máy thủ thuật này hiện đang bận thực hiện một ca khác.";
+            if (sqlMessage.Contains("IX_procedure_execution_sessions_active_slip", StringComparison.OrdinalIgnoreCase))
+                return "Phiếu thủ thuật này đã được nạp vào một máy khác.";
             if (sqlMessage.Contains("IX_ScheduleCoverage", StringComparison.OrdinalIgnoreCase))
                 return "Phân công cơ sở/phòng của khoa đã tồn tại.";
         }

@@ -275,6 +275,7 @@ export interface ProcedureServiceOption {
   name: string;
   category: string | null;
   basePrice?: number | null;
+  executionMode?: string;
 }
 
 export interface PositionOption {

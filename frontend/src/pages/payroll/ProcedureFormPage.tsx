@@ -3,7 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
 import MoneyInput from '../../components/ui/MoneyInput';
 import { isDepartmentInFacility, procedureSlipApi } from '../../services/procedureSlipApi';
+import { procedureMachineApi } from '../../services/procedureMachineApi';
 import { useAuthStore } from '../../store/useAuthStore';
+import type { ProcedureMachineAvailability } from '../../types/procedureMachine';
 import type {
   PreviewAssignmentCommissionItem,
   ProcedureCommissionRole,
@@ -256,6 +258,9 @@ export default function ProcedureFormPage() {
   const [facilityId, setFacilityId] = useState<string>('');
   const [departmentId, setDepartmentId] = useState<string>('');
   const [serviceId, setServiceId] = useState<string>('');
+  const [assignedMachineId, setAssignedMachineId] = useState<string>('');
+  const [availableMachines, setAvailableMachines] = useState<ProcedureMachineAvailability[]>([]);
+  const [loadingMachines, setLoadingMachines] = useState<boolean>(false);
   const [chargedAmount, setChargedAmount] = useState<number>(0);
   const [directCost, setDirectCost] = useState<number>(0);
   const [isAfterHours, setIsAfterHours] = useState<boolean>(false);
@@ -325,6 +330,7 @@ export default function ProcedureFormPage() {
         setFacilityId(detail.facilityId || defaultFacilityId);
         setDepartmentId(detail.departmentId || '');
         setServiceId(detail.serviceId);
+        setAssignedMachineId(detail.assignedMachineId || '');
         setChargedAmount(detail.chargedAmount);
         setDirectCost(detail.directCost);
         setIsAfterHours(detail.isAfterHours);
@@ -752,11 +758,59 @@ export default function ProcedureFormPage() {
 
   const handleServiceChange = (newServiceId: string) => {
     setServiceId(newServiceId);
+    setAssignedMachineId('');
     const matched = lookups?.services.find((s) => s.id === newServiceId);
     if (matched && matched.basePrice != null && (!isEditMode || chargedAmount === 0)) {
       setChargedAmount(matched.basePrice);
     }
   };
+
+  const selectedServiceOption = useMemo(
+    () => lookups?.services.find((s) => s.id === serviceId) ?? null,
+    [lookups, serviceId]
+  );
+  const selectedExecutionMode = selectedServiceOption?.executionMode || 'manual';
+
+  useEffect(() => {
+    if (!serviceId || selectedExecutionMode === 'manual' || !procedureDate) {
+      setAvailableMachines([]);
+      return;
+    }
+    let active = true;
+    setLoadingMachines(true);
+    const parsed = parseProcedureTimeRange(timeRangeInput);
+    procedureMachineApi
+      .getAvailability({
+        procedureDate,
+        serviceId,
+        departmentId: departmentId || undefined,
+        facilityId: facilityId || undefined,
+        startTime: parsed?.startTime ?? undefined,
+        endTime: parsed?.endTime ?? undefined,
+        excludeSlipId: isEditMode && id ? id : undefined,
+      })
+      .then((list) => {
+        if (active) setAvailableMachines(list);
+      })
+      .catch(() => {
+        if (active) setAvailableMachines([]);
+      })
+      .finally(() => {
+        if (active) setLoadingMachines(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    serviceId,
+    selectedExecutionMode,
+    procedureDate,
+    departmentId,
+    facilityId,
+    timeRangeInput,
+    isEditMode,
+    id,
+  ]);
 
   const handleFacilityChange = (newFacilityId: string) => {
     setFacilityId(newFacilityId);
@@ -882,6 +936,8 @@ export default function ProcedureFormPage() {
         serviceId,
         facilityId: facilityId || null,
         departmentId: departmentId || null,
+        assignedMachineId:
+          selectedExecutionMode !== 'manual' && assignedMachineId ? assignedMachineId : null,
         slipNumber: isEditMode ? slipNumber : slipNumber.trim() || null,
         procedureDate,
         patientCode: patientCode.trim() || null,
@@ -1101,6 +1157,51 @@ export default function ProcedureFormPage() {
                   </option>
                 ))}
               </select>
+
+              {selectedServiceOption && (
+                <div className="mt-2">
+                  {selectedExecutionMode === 'manual' ? (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                      Thực hiện thủ công (Không cần máy thủ thuật)
+                    </span>
+                  ) : (
+                    <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <label className="font-semibold text-indigo-950">
+                          Máy thủ thuật dự kiến (
+                          {selectedExecutionMode === 'machine_required'
+                            ? 'Bắt buộc chạy trên máy'
+                            : 'Tùy chọn dùng máy'}
+                          )
+                        </label>
+                        {loadingMachines && (
+                          <span className="text-[11px] text-indigo-600">Đang kiểm tra lịch máy…</span>
+                        )}
+                      </div>
+                      <select
+                        disabled={isAccountant || loadingMachines}
+                        value={assignedMachineId}
+                        onChange={(e) => setAssignedMachineId(e.target.value)}
+                        className="w-full rounded-lg border border-indigo-200 px-3 py-2 text-xs bg-white text-slate-800"
+                      >
+                        <option value="">-- Chưa chọn cố định (chọn khi nạp máy) --</option>
+                        {availableMachines.map((m) => (
+                          <option
+                            key={m.machineId}
+                            value={m.machineId}
+                            disabled={m.isBusyInRequestedTime}
+                          >
+                            {m.isBusyInRequestedTime ? '⛔ ' : '✅ '}
+                            [{m.machineCode}] {m.machineName}
+                            {m.roomName ? ` (${m.roomName})` : ''}
+                            {m.isBusyInRequestedTime && m.busyReason ? ` — ${m.busyReason}` : ' — Sẵn sàng'}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

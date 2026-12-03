@@ -1,4 +1,5 @@
 import type { ProcedureServiceOption } from './payroll';
+import type { ProcedureExecutionSessionSync } from './procedureMachine';
 
 export type ProcedureSlipStatus = 'pending' | 'hr_checked' | 'verified' | 'in_progress' | 'completed' | 'rejected' | 'cancelled';
 
@@ -114,6 +115,12 @@ export interface ProcedureSlipDetail extends ProcedureSlipListItem {
   canCancel?: boolean;
   assignments: ProcedureAssignmentItem[];
   auditHistory: ProcedureSlipAuditItem[];
+  assignedMachineId?: string | null;
+  assignedMachineCode?: string | null;
+  assignedMachineName?: string | null;
+  assignedMachineRoomName?: string | null;
+  serviceExecutionMode?: string;
+  activeOrLatestSession?: ProcedureExecutionSessionSync | null;
 }
 
 export interface ProcedureDepartmentSummary {
@@ -186,6 +193,7 @@ export interface SaveProcedureSlipInput {
   startTime?: string | null;
   endTime?: string | null;
   facilityId?: string | null;
+  assignedMachineId?: string | null;
 }
 
 export interface StaffProcedureBooking {

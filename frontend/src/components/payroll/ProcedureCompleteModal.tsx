@@ -42,6 +42,11 @@ export default function ProcedureCompleteModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const machineSession =
+    slip && 'activeOrLatestSession' in slip ? slip.activeOrLatestSession ?? null : null;
+  const isMachineLocked = machineSession?.sessionStatus === 'machine_completed';
+  const isSimulatedMachine = Boolean(isMachineLocked && machineSession?.isSimulated);
+
   useEffect(() => {
     if (!open || !slip) return;
     const currentVnMin = getNowVnMinutes();
@@ -49,26 +54,38 @@ export default function ProcedureCompleteModal({
     setNote('');
     setError('');
 
-    const plannedDuration = slip.durationHours ? Math.max(1, Math.round(slip.durationHours * 60)) : 30;
-    const isToday = slip.procedureDate?.slice(0, 10) === todayVn();
-    const plannedStartMin = parseTimePointToMinutes(slip.startTime);
-
-    if (isToday && plannedStartMin !== null) {
-      const elapsed = currentVnMin - plannedStartMin;
-      if (elapsed > 0) {
-        setActualMinutes(Math.min(plannedDuration, elapsed));
-      } else {
-        setActualMinutes(Math.min(plannedDuration, 30));
-      }
+    if (machineSession?.sessionStatus === 'machine_completed' && machineSession.actualDurationMinutes) {
+      setActualMinutes(Math.max(1, machineSession.actualDurationMinutes));
     } else {
-      setActualMinutes(plannedDuration);
+      const plannedDuration = slip.durationHours ? Math.max(1, Math.round(slip.durationHours * 60)) : 30;
+      const isToday = slip.procedureDate?.slice(0, 10) === todayVn();
+      const plannedStartMin = parseTimePointToMinutes(slip.startTime);
+
+      if (isToday && plannedStartMin !== null) {
+        const elapsed = currentVnMin - plannedStartMin;
+        if (elapsed > 0) {
+          setActualMinutes(Math.min(plannedDuration, elapsed));
+        } else {
+          setActualMinutes(Math.min(plannedDuration, 30));
+        }
+      } else {
+        setActualMinutes(plannedDuration);
+      }
     }
 
     const timer = window.setInterval(() => {
       setNowVnMin(getNowVnMinutes());
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [open, slip?.slipId, slip?.durationHours, slip?.procedureDate, slip?.startTime]);
+  }, [
+    open,
+    slip?.slipId,
+    slip?.durationHours,
+    slip?.procedureDate,
+    slip?.startTime,
+    machineSession?.sessionStatus,
+    machineSession?.actualDurationMinutes,
+  ]);
 
   if (!open || !slip) return null;
 
@@ -96,10 +113,11 @@ export default function ProcedureCompleteModal({
       : null;
 
   const notReachedPlannedStart =
-    isToday && plannedStartMin !== null && nowVnMin < plannedStartMin;
+    !isSimulatedMachine && isToday && plannedStartMin !== null && nowVnMin < plannedStartMin;
   const maxAllowedMinutesToday =
-    isToday && plannedStartMin !== null ? Math.max(0, nowVnMin - plannedStartMin) : null;
+    !isSimulatedMachine && isToday && plannedStartMin !== null ? Math.max(0, nowVnMin - plannedStartMin) : null;
   const exceedsCurrentTime =
+    !isSimulatedMachine &&
     isToday &&
     plannedStartMin !== null &&
     computedActualEndMin !== null &&
@@ -211,6 +229,37 @@ export default function ProcedureCompleteModal({
         {error && <Alert variant="error">{error}</Alert>}
 
         {/* Thời lượng thực tế */}
+        {isMachineLocked && machineSession ? (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-bold text-indigo-950">
+                🔒 Thời lượng đã đồng bộ & khóa từ Máy thủ thuật
+              </span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-white border border-indigo-200 text-indigo-800">
+                {machineSession.machineCode} · {machineSession.machineName}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs text-indigo-950 pt-1">
+              <div>
+                <span className="text-indigo-700">Thời lượng máy đo:</span>{' '}
+                <strong className="font-bold">
+                  {actualMinutes} phút ({formatDurationReadable(actualMinutes)})
+                </strong>
+              </div>
+              <div>
+                <span className="text-indigo-700">Khung giờ thực tế:</span>{' '}
+                <strong className="font-mono font-bold">
+                  {machineSession.actualStartTimeText && machineSession.actualEndTimeText
+                    ? `${machineSession.actualStartTimeText} - ${machineSession.actualEndTimeText}`
+                    : computedActualRangeLabel || '—'}
+                </strong>
+              </div>
+            </div>
+            <p className="text-[11px] text-indigo-700 m-0">
+              Thời lượng được lấy trực tiếp từ phiên chạy máy để đảm bảo minh bạch tính hoa hồng. Bạn chỉ cần nhập ghi chú lâm sàng rồi bấm Xác nhận hoàn thành.
+            </p>
+          </div>
+        ) : (
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <label className="text-xs font-bold text-slate-800">
@@ -300,6 +349,7 @@ export default function ProcedureCompleteModal({
             </div>
           )}
         </div>
+        )}
 
         {/* Ghi chú */}
         <div>

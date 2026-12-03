@@ -152,6 +152,12 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           proxyTimeout: 120_000,
         },
+        '/hubs': {
+          target: env.API_PROXY_TARGET || 'http://127.0.0.1:5100',
+          changeOrigin: true,
+          ws: true,
+          proxyTimeout: 120_000,
+        },
       },
     },
     preview: { port: 5173, strictPort: true },

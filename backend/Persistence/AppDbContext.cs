@@ -41,6 +41,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Times
     public DbSet<PayrollRateConfig> PayrollRateConfigs => Set<PayrollRateConfig>();
     public DbSet<ProcedureSlip> ProcedureSlips => Set<ProcedureSlip>();
     public DbSet<ProcedureAssignment> ProcedureAssignments => Set<ProcedureAssignment>();
+    public DbSet<ProcedureMachine> ProcedureMachines => Set<ProcedureMachine>();
+    public DbSet<ProcedureMachineService> ProcedureMachineServices => Set<ProcedureMachineService>();
+    public DbSet<ProcedureExecutionSession> ProcedureExecutionSessions => Set<ProcedureExecutionSession>();
     public DbSet<MaternityCase> MaternityCases => Set<MaternityCase>();
     public DbSet<AllowanceType> AllowanceTypes => Set<AllowanceType>();
     public DbSet<StaffAllowance> StaffAllowances => Set<StaffAllowance>();

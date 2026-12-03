@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
 import Modal from '../../components/ui/Modal';
 import DataTable, { type Column } from '../../components/ui/DataTable';
 import ProcedureReviewModal from '../../components/payroll/ProcedureReviewModal';
 import ProcedureCompleteModal from '../../components/payroll/ProcedureCompleteModal';
+import { useProcedureSessionHub } from '../../hooks/useProcedureSessionHub';
 import { procedureSlipApi } from '../../services/procedureSlipApi';
 import { useAuthStore } from '../../store/useAuthStore';
+import {
+  computeLiveElapsedSeconds,
+  formatDigitalTimer,
+  SESSION_STATUS_LABELS,
+  type ProcedureExecutionSessionSync,
+  type SessionStatus,
+} from '../../types/procedureMachine';
 import type {
   ProcedureAssignmentItem,
   ProcedureSlipDetail,
@@ -44,6 +52,8 @@ export default function ProcedureDetailPage() {
   const [cancelReason, setCancelReason] = useState<string>('');
   const [cancelSubmitting, setCancelSubmitting] = useState<boolean>(false);
   const [cancelError, setCancelError] = useState<string>('');
+  const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
+  const [liveTick, setLiveTick] = useState<number>(0);
 
   const handleStartProcedure = async () => {
     if (!detail) return;
@@ -97,6 +107,61 @@ export default function ProcedureDetailPage() {
   useEffect(() => {
     void loadDetail();
   }, [loadDetail]);
+
+  // Sync live clock offset whenever detail.activeOrLatestSession arrives
+  useEffect(() => {
+    const serverNow = detail?.activeOrLatestSession?.serverNowUtc;
+    if (!serverNow) return;
+    const ms = Date.parse(serverNow.endsWith('Z') ? serverNow : `${serverNow}Z`);
+    if (!Number.isNaN(ms)) {
+      setClockOffsetMs(ms - Date.now());
+    }
+  }, [detail?.activeOrLatestSession?.serverNowUtc]);
+
+  // Smooth 500ms timer tick when machine session is running
+  useEffect(() => {
+    if (detail?.activeOrLatestSession?.sessionStatus !== 'running') return;
+    const timer = window.setInterval(() => setLiveTick((t) => t + 1), 500);
+    return () => window.clearInterval(timer);
+  }, [detail?.activeOrLatestSession?.sessionStatus]);
+
+  // Real-time SignalR subscription for this slip (Indicating Doctor, Performing Doctor, Accountant)
+  const hubStatus = useProcedureSessionHub({
+    enabled: Boolean(id),
+    slipId: id,
+    onSessionUpdated: (payload: ProcedureExecutionSessionSync) => {
+      const ms = Date.parse(
+        payload.serverNowUtc.endsWith('Z') ? payload.serverNowUtc : `${payload.serverNowUtc}Z`
+      );
+      if (!Number.isNaN(ms)) {
+        setClockOffsetMs(ms - Date.now());
+      }
+      setDetail((prev) => {
+        if (!prev || prev.slipId !== payload.slipId) return prev;
+        return {
+          ...prev,
+          status: (payload.slipStatus as ProcedureSlipDetail['status']) || prev.status,
+          activeOrLatestSession: payload,
+        };
+      });
+      if (payload.eventMessage && payload.eventType !== 'heartbeat') {
+        setNotice(payload.eventMessage);
+      }
+      if (
+        payload.eventType === 'started' ||
+        payload.eventType === 'machine_completed' ||
+        payload.eventType === 'aborted'
+      ) {
+        void loadDetail();
+      }
+    },
+    onSlipChanged: (payload) => {
+      if (payload.slipId === id) {
+        if (payload.message) setNotice(payload.message);
+        void loadDetail();
+      }
+    },
+  });
 
   const assignmentColumns: Column<ProcedureAssignmentItem>[] = [
     {
@@ -273,9 +338,24 @@ export default function ProcedureDetailPage() {
               onClick={() => setCompleteOpen(true)}
               className="proc-action-btn lg approve"
             >
-              Hoàn thành
+              {detail.activeOrLatestSession?.sessionStatus === 'machine_completed'
+                ? 'Xác nhận hoàn thành (Đã đồng bộ máy)'
+                : 'Hoàn thành'}
             </button>
           )}
+
+          {detail.serviceExecutionMode &&
+            detail.serviceExecutionMode !== 'manual' &&
+            (detail.status === 'verified' || detail.status === 'in_progress') && (
+              <Link
+                to="/machine-simulator"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="proc-action-btn lg adjust"
+              >
+                Mở Máy Giả Lập ↗
+              </Link>
+            )}
 
           {detail.canAccountantVerify && role === 'accountant' && (
             <>
@@ -329,6 +409,120 @@ export default function ProcedureDetailPage() {
       <div className="workspace-section-body">
 
       {notice && <Alert variant="success">{notice}</Alert>}
+
+      {/* Live Machine Execution Session Banner (Real-time SignalR sync) */}
+      {(detail.activeOrLatestSession ||
+        detail.assignedMachineName ||
+        (detail.serviceExecutionMode && detail.serviceExecutionMode !== 'manual')) && (() => {
+        const ses = detail.activeOrLatestSession;
+        void liveTick;
+        const elapsedSec = ses ? computeLiveElapsedSeconds(ses, clockOffsetMs) : 0;
+        const plannedSec =
+          (ses?.plannedDurationMinutes ||
+            (detail.durationHours ? Math.round(detail.durationHours * 60) : 30)) * 60;
+        const pct = ses
+          ? Math.min(100, Math.round((elapsedSec / Math.max(60, plannedSec)) * 100))
+          : 0;
+
+        return (
+          <div
+            className={`rounded-xl border p-4 shadow-xs space-y-2.5 ${
+              ses?.sessionStatus === 'running'
+                ? 'border-indigo-300 bg-indigo-50/70'
+                : ses?.sessionStatus === 'machine_completed'
+                  ? 'border-emerald-300 bg-emerald-50/80'
+                  : ses?.sessionStatus === 'aborted'
+                    ? 'border-rose-300 bg-rose-50/80'
+                    : 'border-sky-200 bg-sky-50/60'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                  Phiên thực hiện Máy thủ thuật
+                </span>
+                {ses ? (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-indigo-800">
+                    {SESSION_STATUS_LABELS[ses.sessionStatus as SessionStatus] || ses.sessionStatus}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-white border border-slate-200 text-slate-600">
+                    {detail.serviceExecutionMode === 'machine_required'
+                      ? 'Bắt buộc chạy trên máy'
+                      : 'Tùy chọn chạy máy'}
+                  </span>
+                )}
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    hubStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'
+                  }`}
+                />
+                {hubStatus === 'connected' ? 'Đồng bộ trực tiếp (SignalR)' : 'Đang kết nối đồng bộ…'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="text-xs text-slate-700 space-y-1">
+                <div>
+                  Thiết bị:{' '}
+                  <strong className="text-slate-900">
+                    {ses
+                      ? `${ses.machineCode} — ${ses.machineName}${ses.roomName ? ` (${ses.roomName})` : ''}`
+                      : detail.assignedMachineName
+                        ? `${detail.assignedMachineCode} — ${detail.assignedMachineName}${detail.assignedMachineRoomName ? ` (${detail.assignedMachineRoomName})` : ''}`
+                        : 'Chưa gán máy cụ thể (sẽ chọn khi nạp vào máy)'}
+                  </strong>
+                </div>
+                {ses?.operatorStaffName && (
+                  <div>
+                    Kíp vận hành máy:{' '}
+                    <strong className="text-slate-900">
+                      {ses.operatorStaffCode} - {ses.operatorStaffName}
+                    </strong>
+                    {ses.isSimulated && (
+                      <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                        Mô phỏng {ses.timeScale}x
+                      </span>
+                    )}
+                  </div>
+                )}
+                {ses?.sessionStatus === 'machine_completed' && (
+                  <div className="text-emerald-800 font-semibold">
+                    ✔ Máy đã ghi nhận {ses.actualDurationMinutes} phút ({ses.actualStartTimeText} -{' '}
+                    {ses.actualEndTimeText}).{' '}
+                    {detail.canComplete
+                      ? 'Bác sĩ thực hiện vui lòng bấm "Xác nhận hoàn thành" để chốt ca.'
+                      : 'Đang chờ Bác sĩ thực hiện xác nhận chốt ca.'}
+                  </div>
+                )}
+                {ses?.sessionStatus === 'aborted' && ses.abortReason && (
+                  <div className="text-rose-700 font-semibold">
+                    ⚠ Lý do dừng máy: {ses.abortReason}
+                  </div>
+                )}
+              </div>
+
+              {ses && (
+                <div className="min-w-[160px] text-right">
+                  <div className="font-mono text-2xl font-extrabold text-slate-900">
+                    {formatDigitalTimer(elapsedSec)}
+                  </div>
+                  <div className="mt-1 h-1.5 w-40 ml-auto overflow-hidden rounded-full bg-white/80 border border-slate-200">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        ses.sessionStatus === 'machine_completed' ? 'bg-emerald-500' : 'bg-indigo-600'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Banner Cảnh báo khi Phiếu bị Hủy ca */}
       {detail.status === 'cancelled' && (
