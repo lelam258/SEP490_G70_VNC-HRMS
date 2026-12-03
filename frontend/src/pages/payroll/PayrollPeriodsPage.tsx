@@ -639,7 +639,6 @@ export default function PayrollPeriodsPage() {
       {reopenTarget && (
         <Modal
           title={`Mở lại kỳ tính lương ${formatMonthDisplay(reopenTarget.payMonth)}`}
-          subtitle="Quy trình hiệu chỉnh kỳ tính lương đã khóa"
           onClose={() => {
             if (!reopening) {
               setReopenTarget(null);
@@ -653,23 +652,11 @@ export default function PayrollPeriodsPage() {
           <div className="p-5 space-y-4">
             {reopenError && <Alert variant="error">{reopenError}</Alert>}
 
-            <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
-              <div className="font-semibold flex items-center gap-1.5 text-amber-800">
-                <span>Lưu ý khi mở lại kỳ lương:</span>
-              </div>
-              <ul className="list-disc list-inside space-y-1 text-amber-800/90">
-                <li>
-                  Kỳ lương sẽ được chuyển về trạng thái <strong>Bản nháp</strong> để hiệu chỉnh và tính
-                  toán lại.
-                </li>
-                <li>
-                  Hệ thống sẽ gắn cờ <strong>Trễ hạn (Late)</strong> và ghi nhật ký kiểm toán (Audit Log)
-                  người thực hiện và lý do.
-                </li>
-                <li>
-                  Toàn bộ quá trình hiệu chỉnh và chốt lại phải hoàn thành trước{' '}
-                  <strong>{formatDateOnly(reopenTarget.correctionDeadline)}</strong> (hết ngày 12).
-                </li>
+            <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              <ul className="list-disc pl-4 m-0 space-y-1">
+                <li>Kỳ lương về <strong>Bản nháp</strong> để sửa và tính lại.</li>
+                <li>Kỳ bị đánh dấu trễ hạn; người mở và lý do được ghi nhật ký.</li>
+                <li>Phải chốt lại trước <strong>{formatDateOnly(reopenTarget.correctionDeadline)}</strong>.</li>
               </ul>
             </div>
 
@@ -679,23 +666,20 @@ export default function PayrollPeriodsPage() {
                   htmlFor="reopen-reason-input"
                   className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  Lý do mở lại kỳ tính lương <span className="text-rose-500">*</span>
+                  Lý do mở lại <span className="text-rose-500">*</span>
                 </label>
                 <textarea
                   id="reopen-reason-input"
                   rows={3}
                   className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all resize-none"
-                  placeholder="Nhập chi tiết lý do cần mở lại kỳ lương (vd: Bổ sung ca trực xác nhận thiếu, điều chỉnh mức phụ cấp theo quyết định mới)..."
+                  placeholder="VD: Bổ sung ca trực còn thiếu"
                   value={reopenReason}
                   onChange={(e) => setReopenReason(e.target.value)}
                   disabled={reopening}
                   maxLength={500}
                   required
                 />
-                <div className="flex justify-between text-[11px] text-slate-400">
-                  <span>Bắt buộc</span>
-                  <span>{reopenReason.length}/500</span>
-                </div>
+                <div className="text-right text-[11px] text-slate-400">{reopenReason.length}/500</div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -716,7 +700,7 @@ export default function PayrollPeriodsPage() {
                   className="h-9 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
                   disabled={reopening || !reopenReason.trim()}
                 >
-                  {reopening ? 'Đang xử lý…' : 'Xác nhận mở lại kỳ lương'}
+                  {reopening ? 'Đang xử lý…' : 'Mở lại kỳ lương'}
                 </button>
               </div>
             </form>

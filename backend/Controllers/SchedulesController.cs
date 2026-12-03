@@ -108,8 +108,8 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
         return rows.ToArray();
     }
 
-    private static object Display(ScheduleRosterRow row) => new {
-        assignment = row.Assignment, version = ScheduleRules.AssignmentVersion(row.Assignment), row.Published,
+    private static object Display(ScheduleRosterRow row, bool onLeave = false) => new {
+        assignment = row.Assignment, version = ScheduleRules.AssignmentVersion(row.Assignment), row.Published, onLeave,
         row.FullName, facility = row.Facility, row.FacilityId, coverage = row.Coverage, row.DepartmentId,
         start = ScheduleRules.Hours(row.Assignment.Date, row.Assignment.Shift).Start.ToString("HH:mm"),
         end = ScheduleRules.Hours(row.Assignment.Date, row.Assignment.Shift).End.ToString("HH:mm"),
@@ -215,10 +215,26 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
     public async Task<object> List(DateOnly date, Guid? staffId, Guid? departmentId, Guid? facilityId, CancellationToken ct)
     {
         var monday = ScheduleRules.Monday(date);
-        var rows = await ReadRoster(monday, ct);
-        return rows.Where(x => (!staffId.HasValue || x.Assignment.StaffId == staffId)
-                && (!departmentId.HasValue || x.DepartmentId == departmentId) && (!facilityId.HasValue || x.FacilityId == facilityId))
-            .OrderBy(x => x.Assignment.Date).ThenBy(x => x.Assignment.Shift).ThenBy(x => x.FullName).Select(Display).ToArray();
+        var rows = (await ReadRoster(monday, ct)).Where(x => (!staffId.HasValue || x.Assignment.StaffId == staffId)
+                && (!departmentId.HasValue || x.DepartmentId == departmentId) && (!facilityId.HasValue || x.FacilityId == facilityId)).ToArray();
+        // Đơn nghỉ được duyệt sau khi xếp lịch: không tự hủy ca (giữ bản lịch đã chốt, rút đơn thì ca hiện lại), chỉ đánh dấu để hiển thị.
+        var onLeave = await LeaveDays(rows.Select(x => x.Assignment.StaffId).Distinct().ToArray(), monday, monday.AddDays(6), ct);
+        return rows.OrderBy(x => x.Assignment.Date).ThenBy(x => x.Assignment.Shift).ThenBy(x => x.FullName)
+            .Select(x => Display(x, onLeave.Contains((x.Assignment.StaffId, x.Assignment.Date)))).ToArray();
+    }
+
+    /// <summary>Các cặp (nhân viên, ngày) nằm trong đơn nghỉ phép đã duyệt trong khoảng ngày.</summary>
+    private async Task<HashSet<(Guid StaffId, DateOnly Date)>> LeaveDays(Guid[] staffIds, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var result = new HashSet<(Guid, DateOnly)>();
+        if (staffIds.Length == 0) return result;
+        var leaves = await db.LeaveRequests.AsNoTracking()
+            .Where(x => staffIds.Contains(x.StaffId) && x.Status == "approved" && x.StartDate <= to && x.EndDate >= from)
+            .Select(x => new { x.StaffId, x.StartDate, x.EndDate }).ToArrayAsync(ct);
+        foreach (var leave in leaves)
+            for (var d = leave.StartDate < from ? from : leave.StartDate; d <= leave.EndDate && d <= to; d = d.AddDays(1))
+                result.Add((leave.StaffId, d));
+        return result;
     }
 
     // Existing clients can still send CoverageId; the simple form sends FacilityId.
@@ -364,6 +380,17 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
                                && (!s.DateLeft.HasValue || s.DateLeft >= a.Date)
                                && !db.LeaveRequests.Any(l => l.StaffId == a.StaffId && l.Status == "approved" && l.StartDate <= a.Date && l.EndDate >= a.Date)
                            select a.Id).CountAsync(ct);
+        if (valid != count) {
+            // Nêu rõ ca trùng nghỉ phép để HR biết cần hủy ca nào
+            var onLeave = await (from a in db.ScheduleAssignments join s in db.Staff on a.StaffId equals s.StaffId
+                                 where weekIds.Contains(a.WeekId) && !a.Cancelled
+                                     && db.LeaveRequests.Any(l => l.StaffId == a.StaffId && l.Status == "approved" && l.StartDate <= a.Date && l.EndDate >= a.Date)
+                                 select new { s.FullName, a.Date }).Distinct().ToArrayAsync(ct);
+            onLeave = onLeave.OrderBy(x => x.Date).ThenBy(x => x.FullName).ToArray();
+            if (onLeave.Length > 0)
+                throw new AppException(400, "Có ca trùng ngày nghỉ phép đã duyệt, cần hủy trước khi chốt: "
+                    + string.Join("; ", onLeave.Take(5).Select(x => $"{x.FullName} ({x.Date:dd/MM})")) + (onLeave.Length > 5 ? "…" : "") + ".");
+        }
         if (valid != count) throw new AppException(400, "Có phân công ngoài thời gian công tác, nhân viên nghỉ phép, nghỉ việc, đổi khoa hoặc khoa/phòng/cơ sở ngừng hoạt động. Cần sửa/hủy trước khi chốt.");
         var affected = new List<(DateOnly Date, string Shift)>();
         if (isCorrection) {

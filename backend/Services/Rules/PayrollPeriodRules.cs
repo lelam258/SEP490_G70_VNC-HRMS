@@ -39,6 +39,12 @@ public static class PayrollPeriodRules
     public static bool IsOpenForInquiry(string? status)
         => status is not null && status.Trim().ToLowerInvariant() is "approved" or "confirmed";
 
+    /// <summary>Công tính theo bước 0,5 (nửa công khi làm ≤ 4,5 giờ), không nhận số lẻ như 1,997.</summary>
+    public static bool IsHalfDayStep(decimal days) => days * 2m == decimal.Truncate(days * 2m);
+
+    /// <summary>Ca trực đếm theo từng ca nguyên.</summary>
+    public static bool IsWholeCount(decimal count) => count == decimal.Truncate(count);
+
     public static (int Year, int Month) ParsePayMonth(string payMonth)
     {
         var parts = payMonth.Trim().Split('-');

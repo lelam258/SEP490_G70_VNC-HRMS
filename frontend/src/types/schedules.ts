@@ -6,6 +6,8 @@ export type ScheduleRow = {
   };
   published: boolean; fullName: string; facility: string; facilityId: string; departmentId?: string; coverage: string;
   start: string; end: string; dutyCredit: boolean;
+  /** Nhân viên có đơn nghỉ phép đã duyệt trùng ngày của ca. */
+  onLeave?: boolean;
   version?: string;
 };
 

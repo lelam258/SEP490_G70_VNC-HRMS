@@ -1037,6 +1037,17 @@ public sealed partial class PayrollPeriodService(
             throw new AppException(400, "Số ngày công phải nằm trong khoảng 0 đến 31.");
         }
 
+        if (!PayrollPeriodRules.IsHalfDayStep(request.WorkDays))
+        {
+            throw new AppException(400, "Số ngày công chỉ nhận số nguyên hoặc nửa công (VD: 2 hoặc 2,5).");
+        }
+
+        if ((request.NoonDutyCount.HasValue && !PayrollPeriodRules.IsWholeCount(request.NoonDutyCount.Value))
+            || (request.EveningDutyCount.HasValue && !PayrollPeriodRules.IsWholeCount(request.EveningDutyCount.Value)))
+        {
+            throw new AppException(400, "Số ca trực phải là số nguyên.");
+        }
+
         if (request.OnCallDays is < 0m or > 62m)
         {
             throw new AppException(400, "Số ca trực phải nằm trong khoảng 0 đến 62.");
