@@ -174,6 +174,11 @@ var lateStart = PayrollPeriodRules.BasePayBySegments([Seg(16, 31, 13_000_000m)],
 Check(lateStart == 5_000_000m, "Days worked before the contract starts are not paid");
 Check(PayrollPeriodRules.BasePayBySegments([], 26m, worked, [], new Dictionary<string, bool>()) == 0m, "No contract in force means no base pay");
 
+// ---- Inline payslip edit: half-day work steps, whole duty counts ----
+Check(PayrollPeriodRules.IsHalfDayStep(2m) && PayrollPeriodRules.IsHalfDayStep(2.5m) && PayrollPeriodRules.IsHalfDayStep(0m), "Whole and half work days are accepted");
+Check(!PayrollPeriodRules.IsHalfDayStep(1.997m) && !PayrollPeriodRules.IsHalfDayStep(1.25m), "Fractional work days like 1.997 are rejected, not rounded to 2");
+Check(PayrollPeriodRules.IsWholeCount(3m) && !PayrollPeriodRules.IsWholeCount(1.5m), "Duty counts must be whole shifts");
+
 // ---- Access and data exposure ----
 var authorize = typeof(ContractsController).GetCustomAttribute<AuthorizeAttribute>();
 Check(authorize?.Policy == "HRManager", "Contract API restricted to HR Manager");

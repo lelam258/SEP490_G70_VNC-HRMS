@@ -530,6 +530,14 @@ export default function PayrollPeriodDetailPage() {
       setError('Số ngày công phải nằm trong khoảng từ 0 đến 31.');
       return;
     }
+    if (!Number.isInteger(workDaysVal * 2)) {
+      setError('Số ngày công chỉ nhận số nguyên hoặc nửa công (VD: 2 hoặc 2,5).');
+      return;
+    }
+    if (!Number.isInteger(eveningVal) || !Number.isInteger(noonVal)) {
+      setError('Số ca trực phải là số nguyên.');
+      return;
+    }
     if (isNaN(eveningVal) || eveningVal < 0 || eveningVal > 31) {
       setError('Số ca trực tối phải nằm trong khoảng từ 0 đến 31.');
       return;
@@ -843,7 +851,7 @@ export default function PayrollPeriodDetailPage() {
                     type="number"
                     min={0}
                     max={31}
-                    step="0.5"
+                    step="1"
                     aria-label="Số ca trực tối"
                     title={`Số ca trực tối (${formatVnd(r.eveningDutyRate ?? 100_000)}/ca)`}
                     value={inlineDraft.eveningDutyCount}
@@ -858,7 +866,7 @@ export default function PayrollPeriodDetailPage() {
                     type="number"
                     min={0}
                     max={31}
-                    step="0.5"
+                    step="1"
                     aria-label="Số ca trực trưa"
                     title={`Số ca trực trưa (${formatVnd(r.noonDutyRate ?? 50_000)}/ca)`}
                     value={inlineDraft.noonDutyCount}
