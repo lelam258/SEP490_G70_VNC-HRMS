@@ -794,12 +794,12 @@ export default function CmeRecordListPage() {
   }
 
   return (
-    <section className="max-w-6xl mx-auto workspace-content-page">
+    <section className="max-w-6xl mx-auto workspace-content-page cme-record-page">
       {/* Header & Breadcrumb */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Hồ sơ Đào tạo liên tục (CME)</h1>
-          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+          <h1 className="text-lg font-bold text-slate-900">Hồ sơ Đào tạo liên tục (CME)</h1>
+          <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5">
             <Link to="/employees" className="hover:underline text-slate-600">
               Nhân viên
             </Link>
@@ -821,7 +821,7 @@ export default function CmeRecordListPage() {
 
         {/* Staff Selector for quick switching */}
         <div className="flex items-center gap-2">
-          <label htmlFor="staff-selector" className="text-xs font-semibold text-slate-600">
+          <label htmlFor="staff-selector" className="text-[11px] font-semibold text-slate-600 whitespace-nowrap shrink-0 mb-0">
             Nhân viên:
           </label>
           <select
@@ -829,7 +829,7 @@ export default function CmeRecordListPage() {
             value={selectedStaffId}
             onChange={e => handleStaffChange(e.target.value)}
             disabled={loadingInit}
-            className="text-sm border border-slate-300 rounded px-3 py-1.5 bg-white min-w-[240px]"
+            className="text-[13px] border border-slate-300 rounded px-3 py-1.5 bg-white min-w-[240px]"
           >
             {staffList.map(s => (
               <option key={s.staffId} value={s.staffId}>
@@ -884,11 +884,11 @@ export default function CmeRecordListPage() {
             <div className="lg:col-span-4">
               <label
                 htmlFor="certificate-cycle-select"
-                className="block text-xs font-semibold text-slate-600 mb-1.5 flex items-center justify-between"
+                className="block text-[11px] font-semibold text-slate-600 mb-1.5 flex items-center justify-between"
               >
                 <span>Chứng chỉ / Chu kỳ CME</span>
                 {pendingForCurrentCert > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full animate-pulse">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full animate-pulse">
                     🔔 {pendingForCurrentCert} khóa chờ duyệt
                   </span>
                 )}
@@ -903,7 +903,7 @@ export default function CmeRecordListPage() {
                   setCmeStatusFilter(hasPending ? 'pending' : 'all');
                   resetForm();
                 }}
-                className={`w-full border rounded px-3 py-2 text-sm font-medium text-slate-800 bg-white transition-all ${
+                className={`w-full border rounded px-3 py-2 text-[13px] font-medium text-slate-800 bg-white transition-all ${
                   pendingForCurrentCert > 0
                     ? 'border-amber-400 ring-2 ring-amber-100'
                     : 'border-slate-300'
@@ -935,7 +935,7 @@ export default function CmeRecordListPage() {
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 space-y-1.5">
                     {/* Cycle dates row + Edit dates for HR Manager */}
-                    <div className="flex items-center gap-3 flex-wrap text-xs text-slate-600">
+                    <div className="flex items-center gap-3 flex-wrap text-[11px] text-slate-600">
                       <span>
                         Chu kỳ:{' '}
                         <strong className="text-slate-800">
@@ -950,20 +950,20 @@ export default function CmeRecordListPage() {
                         <button
                           type="button"
                           onClick={handleOpenEditDates}
-                          className="text-xs text-teal-700 hover:text-teal-900 underline font-semibold cursor-pointer bg-transparent border-0 p-0"
+                          className="text-[11px] text-teal-700 hover:text-teal-900 underline font-semibold cursor-pointer bg-transparent border-0 p-0"
                         >
                           Sửa ngày chu kỳ
                         </button>
                       )}
                       {isCurrentCycleLocked && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[11px]">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
                           <Icon name="lock" size={12} /> Đã khóa
                         </span>
                       )}
                     </div>
 
                     {/* Progress / Remaining / Time left row */}
-                    <div className="flex items-center gap-6 flex-wrap text-xs text-slate-700">
+                    <div className="flex items-center gap-6 flex-wrap text-[11px] text-slate-700">
                       <span>
                         Tiến độ:{' '}
                         <strong>
@@ -996,7 +996,7 @@ export default function CmeRecordListPage() {
 
                   {/* Status Badge: Đúng tiến độ / Có nguy cơ */}
                   <div
-                    className={`px-3 py-1.5 rounded border text-xs font-bold shrink-0 self-center ${
+                    className={`px-3 py-1.5 rounded border text-[11px] font-bold shrink-0 self-center ${
                       cycleStats.isAtRisk
                         ? 'border-amber-500 bg-amber-50 text-amber-800'
                         : 'border-emerald-500 bg-emerald-50 text-emerald-800'
@@ -1016,7 +1016,7 @@ export default function CmeRecordListPage() {
 
           {/* Alert khi nhân viên có chứng chỉ khác đang có khóa học chờ duyệt */}
           {otherCertsWithPending.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900 flex items-center justify-between gap-3 flex-wrap">
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-[11px] text-amber-900 flex items-center justify-between gap-3 flex-wrap">
               <span className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
                 <span>
@@ -1039,7 +1039,7 @@ export default function CmeRecordListPage() {
                         setCmeStatusFilter('pending');
                         resetForm();
                       }}
-                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded text-xs shadow-2xs inline-flex items-center gap-1.5 transition-colors"
+                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded text-[11px] shadow-2xs inline-flex items-center gap-1.5 transition-colors"
                     >
                       <span>Chuyển sang: {c.certificateType} (🔔 {pCount} khóa chờ duyệt)</span>
                       <span>→</span>
@@ -1052,7 +1052,7 @@ export default function CmeRecordListPage() {
 
           {/* Alert nếu chứng chỉ này có khóa học chờ duyệt ở chu kỳ lịch sử phía dưới */}
           {pendingForCurrentCert > 0 && pendingInActiveCount === 0 && (
-            <div className="bg-sky-50 border border-sky-200 rounded-lg p-3 text-xs text-sky-900 flex items-center gap-2">
+            <div className="bg-sky-50 border border-sky-200 rounded-lg p-3 text-[11px] text-sky-900 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse shrink-0" />
               <span>
                 Chứng chỉ này có <strong>{pendingForCurrentCert}</strong> khóa đào tạo chờ duyệt nằm ở <strong>chu kỳ trước (phần lịch sử bên dưới)</strong>. Vui lòng cuộn xuống để thẩm định.
@@ -1062,7 +1062,7 @@ export default function CmeRecordListPage() {
 
           {/* Pending CME submissions notification for HR trong chu kỳ hiện tại */}
           {pendingInActiveCount > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900 flex items-center justify-between gap-3">
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-[11px] text-amber-900 flex items-center justify-between gap-3">
               <span className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
                 <strong>Thẩm định CME:</strong> Có {pendingInActiveCount} khóa đào tạo do nhân viên nộp đang chờ phòng Nhân sự thẩm định minh chứng và phê duyệt.
@@ -1083,10 +1083,10 @@ export default function CmeRecordListPage() {
           {isHrManager && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 flex-wrap">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Bảng theo dõi tiến độ ({selectedCycle?.certificateType})
                 </div>
-                <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
+                <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-[11px]">
                   <button
                     type="button"
                     onClick={() => setCmeStatusFilter('all')}
@@ -1173,7 +1173,7 @@ export default function CmeRecordListPage() {
                         1 +
                         (isHrManager && !isCurrentCycleLocked ? 1 : 0)
                       }
-                      className="text-center py-8 text-slate-400 text-sm"
+                      className="text-center py-8 text-slate-400 text-[13px]"
                     >
                       Chưa có khóa học CME nào trong bảng tiến độ này. Hãy nhập ở biểu mẫu bên dưới.
                     </td>
@@ -1198,26 +1198,26 @@ export default function CmeRecordListPage() {
                             href={rec.fileUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-teal-700 hover:text-teal-900 underline font-semibold text-xs"
+                            className="text-teal-700 hover:text-teal-900 underline font-semibold text-[11px]"
                           >
                             {getProofLabel(rec.fileUrl)}
                           </a>
                         ) : (
-                          <span className="text-slate-400 text-xs">—</span>
+                          <span className="text-slate-400 text-[11px]">—</span>
                         )}
                       </td>
                       {/* Trạng thái xác minh */}
                       <td>
                         {rec.verified ? (
                           <span
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200"
+                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200"
                             title={rec.verifiedByName ? `Duyệt bởi: ${rec.verifiedByName}` : 'Đã xác minh'}
                           >
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Đã xác minh
                           </span>
                         ) : (
                           <span
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200"
+                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200"
                             title="Bản nộp từ nhân viên, đang chờ HR thẩm định minh chứng"
                           >
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" /> Chờ thẩm định
@@ -1283,16 +1283,10 @@ export default function CmeRecordListPage() {
             </table>
           </div>
 
-          {/* Tổng trong chu kỳ + Gợi ý xác nhận khóa khi đạt chỉ tiêu */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm font-bold text-slate-900">
-              Tổng trong chu kỳ: {cycleStats ? cycleStats.earned : 0} /{' '}
-              {cycleStats ? cycleStats.required : 1}
-              {hasCmeCredits ? ' giờ' : ''}
-            </div>
-
-            {isHrManager && cycleStats?.isTargetReached && !isCurrentCycleLocked && (
-              <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-200 px-3.5 py-2 rounded-lg text-xs text-emerald-900">
+          {/* Gợi ý xác nhận khóa khi đạt chỉ tiêu (tổng giờ đã hiển thị ở khung tiến độ phía trên) */}
+          {isHrManager && cycleStats?.isTargetReached && !isCurrentCycleLocked && (
+          <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-200 px-3.5 py-2 rounded-lg text-[11px] text-emerald-900">
                 <span>
                   Đã hoàn thành đủ chỉ tiêu ({cycleStats.earned}/{cycleStats.required}
                   {hasCmeCredits ? ' giờ' : ''}). Bảng chưa tự động khóa — hãy bấm{' '}
@@ -1309,8 +1303,8 @@ export default function CmeRecordListPage() {
                   {lockingCycle ? 'Đang khóa…' : 'Xác nhận khóa'}
                 </button>
               </div>
-            )}
           </div>
+          )}
 
           {/* Biểu mẫu Thêm / Sửa bản ghi CME */}
           {isHrManager && !isCurrentCycleLocked && (
@@ -1318,7 +1312,7 @@ export default function CmeRecordListPage() {
               ref={formRef}
               className="border border-slate-200 rounded-lg p-5 bg-slate-50/40"
             >
-              <h3 className="text-sm font-bold text-slate-900 mb-4">
+              <h3 className="text-[13px] font-bold text-slate-900 mb-4">
                 {editingRecord ? 'Chỉnh sửa bản ghi CME' : 'Thêm / Cập nhật bản ghi CME'}
               </h3>
 
@@ -1329,7 +1323,7 @@ export default function CmeRecordListPage() {
               )}
 
               {cycleWarning && (
-                <div className="mb-4 p-3 rounded border border-amber-300 bg-amber-50 text-amber-800 text-xs">
+                <div className="mb-4 p-3 rounded border border-amber-300 bg-amber-50 text-amber-800 text-[11px]">
                   {cycleWarning}
                 </div>
               )}
@@ -1337,7 +1331,7 @@ export default function CmeRecordListPage() {
               <form onSubmit={handleSaveRecord}>
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                   <div className={hasCmeCredits ? 'md:col-span-4' : 'md:col-span-5'}>
-                    <label htmlFor="cme-course-input" className="text-xs font-medium text-slate-600">
+                    <label htmlFor="cme-course-input" className="text-[11px] font-medium text-slate-600">
                       Tên khóa đào tạo <span className="text-red-500">*</span>
                     </label>
                     <input
@@ -1355,7 +1349,7 @@ export default function CmeRecordListPage() {
                   <div className={hasCmeCredits ? 'md:col-span-3' : 'md:col-span-4'}>
                     <label
                       htmlFor="cme-organizer-input"
-                      className="text-xs font-medium text-slate-600"
+                      className="text-[11px] font-medium text-slate-600"
                     >
                       Đơn vị tổ chức
                     </label>
@@ -1373,7 +1367,7 @@ export default function CmeRecordListPage() {
                   <div className="md:col-span-3">
                     <label
                       htmlFor="cme-completed-input"
-                      className="text-xs font-medium text-slate-600"
+                      className="text-[11px] font-medium text-slate-600"
                     >
                       Ngày hoàn thành <span className="text-red-500">*</span>
                     </label>
@@ -1393,7 +1387,7 @@ export default function CmeRecordListPage() {
                     <div className="md:col-span-2">
                       <label
                         htmlFor="cme-credits-input"
-                        className="text-xs font-medium text-slate-600"
+                        className="text-[11px] font-medium text-slate-600"
                       >
                         Số giờ tín chỉ <span className="text-red-500">*</span>
                       </label>
@@ -1422,7 +1416,7 @@ export default function CmeRecordListPage() {
                 />
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-slate-500">
+                  <div className="text-[11px] text-slate-500">
                     {fileUrl ? (
                       <span>
                         Tệp minh chứng:{' '}
@@ -1484,10 +1478,10 @@ export default function CmeRecordListPage() {
           {historyCyclesWithRecords.length > 0 && (
             <div className="pt-6 border-t border-slate-200 space-y-5">
               <div>
-                <h3 className="text-base font-bold text-slate-800">
+                <h3 className="text-sm font-bold text-slate-800">
                   Lịch sử các bảng tiến độ trước ({selectedCycle?.certificateType})
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-[11px] text-slate-500 mt-0.5">
                   Các bản ghi CME đã hoàn thành ở những đợt trước của chứng chỉ này (chỉ xem, không chỉnh sửa).
                 </p>
               </div>
@@ -1498,7 +1492,7 @@ export default function CmeRecordListPage() {
                   className="border border-slate-200 rounded-lg bg-slate-50/70 p-4 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-3 flex-wrap text-xs">
+                    <div className="flex items-center gap-3 flex-wrap text-[11px]">
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-200 text-slate-800 font-bold">
                         <Icon name="lock" size={12} /> Bảng lịch sử #{historyCyclesWithRecords.length - idx}
                       </span>
@@ -1528,7 +1522,7 @@ export default function CmeRecordListPage() {
                   <div className="table-scroll border border-slate-200 rounded bg-white overflow-hidden workspace-table-region">
                     <table className="w-full">
                       <thead>
-                        <tr className="bg-slate-50 border-b border-slate-200 text-xs">
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[11px]">
                           <th scope="col">Tên khóa đào tạo</th>
                           <th scope="col">Đơn vị tổ chức</th>
                           <th scope="col">Ngày hoàn thành</th>
@@ -1541,7 +1535,7 @@ export default function CmeRecordListPage() {
                           <tr>
                             <td
                               colSpan={histHasCredits ? 5 : 4}
-                              className="text-center py-4 text-xs text-slate-400"
+                              className="text-center py-4 text-[11px] text-slate-400"
                             >
                               Không có bản ghi CME nào trong đợt này.
                             </td>
@@ -1563,12 +1557,12 @@ export default function CmeRecordListPage() {
                                     href={rec.fileUrl}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="text-teal-700 hover:text-teal-900 underline font-semibold text-xs"
+                                    className="text-teal-700 hover:text-teal-900 underline font-semibold text-[11px]"
                                   >
                                     {getProofLabel(rec.fileUrl)}
                                   </a>
                                 ) : (
-                                  <span className="text-slate-400 text-xs">—</span>
+                                  <span className="text-slate-400 text-[11px]">—</span>
                                 )}
                               </td>
                             </tr>
@@ -1655,7 +1649,7 @@ export default function CmeRecordListPage() {
         >
           <form onSubmit={handleCreateNewCycle} className="p-6 space-y-4">
             {newCycleError && <Alert variant="error">{newCycleError}</Alert>}
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-[11px] text-slate-600 leading-relaxed">
               Tạo bảng theo dõi tiến độ mới cho chứng chỉ{' '}
               <strong>{selectedCycle.certificateType}</strong>. Toàn bộ các bản ghi đã nhập ở bảng
               hiện tại sẽ được khóa và lưu vào phần{' '}
@@ -1712,7 +1706,7 @@ export default function CmeRecordListPage() {
         >
           <form onSubmit={handleConfirmRejectRecord} className="p-6 space-y-4">
             {rejectError && <Alert variant="error">{rejectError}</Alert>}
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-[11px] text-slate-600 leading-relaxed">
               Bạn đang từ chối bản ghi CME <strong>{rejectingRecord.courseName}</strong> của nhân viên{' '}
               <strong>{rejectingRecord.staffName}</strong>. Hệ thống sẽ xóa bản ghi chờ duyệt này và
               gửi thông báo kèm lý do từ chối để nhân viên bổ sung lại.

@@ -119,8 +119,7 @@ export default function OnCallFormPage() {
   const options = useApiResource<AttendanceOptions>('/attendance/options');
   const detail = useApiResource<OnCallDetail>(id ? `/attendance/on-call-shifts/${id}` : '');
   const unavailable = !!id && (detail.data?.item.status !== 'pending' || !!detail.data?.lockedReason);
-  return <AttendanceShell title={id ? 'Sửa hồ sơ trực' : 'Ghi nhận ca trực'} description="Lưu thời gian trực thực tế và căn cứ đối chiếu; hồ sơ được đưa vào hàng chờ xác nhận."
-    actions={<Link className="button" to="/attendance/on-call">Danh sách ca trực</Link>}>
+  return <AttendanceShell title={id ? 'Sửa hồ sơ trực' : 'Ghi nhận ca trực'} actions={<Link className="button" to="/attendance/on-call">Danh sách ca trực</Link>}>
     <ResourceState loading={options.loading || detail.loading} error={options.error || detail.error} reload={() => { options.reload(); detail.reload(); }} />
     {options.data && (!id || detail.data) && (unavailable ? <p className="alert error" role="alert">{formatAttendanceNote(detail.data?.lockedReason) || 'Hồ sơ đã được xác nhận hoặc không còn ở trạng thái chờ. Không được sửa trực tiếp.'}</p>
       : <Editor key={`${id || 'new'}-${detail.data?.item.version || ''}`} options={options.data} initial={detail.data?.item} onSaved={(newId, message) => navigate(`/attendance/on-call/${newId}`, { state: { notice: message } })} />)}

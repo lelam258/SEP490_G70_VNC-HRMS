@@ -9,6 +9,10 @@ import { dashboardApi, type SiteStaffCount } from '../services/dashboardApi';
 import type { PayrollPeriod } from '../types/payrollPeriod';
 import type { ContractSummary } from '../types/payroll';
 import { formatVnd } from '../utils/format';
+import { AdminAccountPanels, AdminAccountStats, useAdminAccountOverview } from '../components/dashboard/AdminAccountOverview';
+import { HrManagerLeaveReminder, HrManagerPanels, HrManagerStats, useHrManagerOverview } from '../components/dashboard/HrManagerOverview';
+import { HrStaffPanels, HrStaffStats, useHrStaffOverview } from '../components/dashboard/HrStaffOverview';
+import { DepartmentHeadPanels, DepartmentHeadStats, useDepartmentHeadOverview } from '../components/dashboard/DepartmentHeadOverview';
 
 function formatMonthDisplay(payMonth: string): string {
   const parts = payMonth.split('-');
@@ -32,15 +36,24 @@ export default function DashboardPage() {
   const [contracts, setContracts] = useState<ContractSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [siteStaff, setSiteStaff] = useState<SiteStaffCount[] | null>(null);
+  const isAdmin = user?.role === 'admin';
+  const adminOverview = useAdminAccountOverview(isAdmin);
+  const isHrManager = user?.role === 'hr_manager';
+  const hrOverview = useHrManagerOverview(isHrManager);
+  const isHrStaff = user?.role === 'hr_staff';
+  const hrStaffOverview = useHrStaffOverview(isHrStaff);
+  const isDeptHead = user?.role === 'department_head';
+  const deptHeadOverview = useDepartmentHeadOverview(isDeptHead);
 
   // Phân bổ nhân sự theo cơ sở lấy từ dữ liệu thật
   useEffect(() => {
+    if (isAdmin) return;
     let mounted = true;
     dashboardApi.siteStaff()
       .then(rows => { if (mounted) setSiteStaff(rows); })
       .catch(() => { if (mounted) setSiteStaff([]); });
     return () => { mounted = false; };
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     let mounted = true;
@@ -288,10 +301,22 @@ export default function DashboardPage() {
         </section>
       )}
 
+      {/* Admin: chỉ số quản lý tài khoản */}
+      {isAdmin && <AdminAccountStats data={adminOverview.data} />}
+      {/* HR Manager: chỉ số quản lý nhân sự */}
+      {isHrManager && <HrManagerStats data={hrOverview} />}
+      {/* HR Staff: chỉ số lịch & chấm công */}
+      {isHrStaff && <HrStaffStats data={hrStaffOverview} />}
+      {/* Trưởng khoa: nghỉ phép chờ duyệt, tuân thủ & phiếu thủ thuật của khoa */}
+      {isDeptHead && <DepartmentHeadStats data={deptHeadOverview} />}
+
       {/* 3. Nội dung chính: 2 Cột Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Cột trái: Bảng Kỳ lương gần đây (chiếm 2 cột) */}
+        {/* Cột trái: Admin xem phân quyền & thay đổi tài khoản; vai trò khác xem kỳ lương và phân bổ nhân sự (chiếm 2 cột) */}
         <div className="lg:col-span-2 space-y-4">
+          {isAdmin ? <AdminAccountPanels data={adminOverview.data} error={adminOverview.error} /> : (<>
+          {/* HR Manager: hợp đồng sắp hết hạn & nhân sự cần chú ý; vai trò khác: kỳ tính lương gần đây */}
+          {isHrManager ? <HrManagerPanels data={hrOverview} /> : isHrStaff ? <HrStaffPanels data={hrStaffOverview} /> : isDeptHead ? <DepartmentHeadPanels data={deptHeadOverview} /> : (
           <section className="panel bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xs overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
@@ -379,6 +404,7 @@ export default function DashboardPage() {
               </div>
             )}
           </section>
+          )}
 
           {/* Cơ sở y tế trực thuộc */}
           <section className="panel bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-2xs">
@@ -406,10 +432,12 @@ export default function DashboardPage() {
               </div>
             )}
           </section>
+          </>)}
         </div>
 
         {/* Cột phải: Lối tắt thao tác nhanh & Tiện ích (chiếm 1 cột) */}
         <div className="space-y-4">
+          {isHrManager && <HrManagerLeaveReminder data={hrOverview} />}
           {/* Quick Actions Panel */}
           <section className="panel bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-2xs">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-2">

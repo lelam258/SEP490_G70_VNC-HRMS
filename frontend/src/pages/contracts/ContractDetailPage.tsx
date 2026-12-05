@@ -62,15 +62,16 @@ export default function ContractDetailPage() {
       {notice && <Alert variant="success"><span>{notice}</span><button className="icon-button" aria-label="Đóng thông báo" onClick={() => setNotice('')}><Icon name="close" size={15} /></button></Alert>}
 
       <div className="panel account-form">
-        <div className="employee-preview" style={{ margin: '20px 27px 0', border: '1px solid #dce8e5' }}>
-          <span className="avatar" style={{ width: 50, height: 50 }}><Icon name="fileText" size={20} /></span>
-          <div style={{ flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: 16 }}>{c.contractCode || 'Chưa có số hợp đồng'}</strong>
+        {/* Tóm tắt hợp đồng gọn trong 2 dòng; dùng class riêng để badge trạng thái giữ đúng màu */}
+        <div className="contract-summary">
+          <span className="contract-summary-icon"><Icon name="fileText" size={16} /></span>
+          <div className="contract-summary-main">
+            <div className="contract-summary-line">
+              <strong>{c.contractCode || 'Chưa có số hợp đồng'}</strong>
               <span className={`directory-status ${c.displayStatus}`}><i />{contractStatusLabels[c.displayStatus]}</span>
+              <span className="contract-summary-meta">{contractTypeLabel(c.contractType)} · {formatDateOnly(c.effectiveFrom)} – {c.effectiveTo ? formatDateOnly(c.effectiveTo) : 'Không thời hạn'}</span>
             </div>
-            <span>{contractTypeLabel(c.contractType)} · {formatDateOnly(c.effectiveFrom)} – {c.effectiveTo ? formatDateOnly(c.effectiveTo) : 'Không thời hạn'}</span>
-            <small>{c.staffName} · {c.staffCode}</small>
+            <div className="contract-summary-staff">{c.staffName} · {c.staffCode}</div>
           </div>
         </div>
 
