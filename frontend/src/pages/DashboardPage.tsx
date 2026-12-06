@@ -12,6 +12,7 @@ import { formatVnd } from '../utils/format';
 import { AdminAccountPanels, AdminAccountStats, useAdminAccountOverview } from '../components/dashboard/AdminAccountOverview';
 import { HrManagerLeaveReminder, HrManagerPanels, HrManagerStats, useHrManagerOverview } from '../components/dashboard/HrManagerOverview';
 import { HrStaffPanels, HrStaffStats, useHrStaffOverview } from '../components/dashboard/HrStaffOverview';
+import { EmployeePanels, EmployeeStats, useEmployeeOverview } from '../components/dashboard/EmployeeOverview';
 import { DepartmentHeadPanels, DepartmentHeadStats, useDepartmentHeadOverview } from '../components/dashboard/DepartmentHeadOverview';
 
 function formatMonthDisplay(payMonth: string): string {
@@ -44,16 +45,18 @@ export default function DashboardPage() {
   const hrStaffOverview = useHrStaffOverview(isHrStaff);
   const isDeptHead = user?.role === 'department_head';
   const deptHeadOverview = useDepartmentHeadOverview(isDeptHead);
+  const isEmployee = user?.role === 'employee';
+  const employeeOverview = useEmployeeOverview(isEmployee);
 
   // Phân bổ nhân sự theo cơ sở lấy từ dữ liệu thật
   useEffect(() => {
-    if (isAdmin) return;
+    if (isAdmin || isEmployee) return;
     let mounted = true;
     dashboardApi.siteStaff()
       .then(rows => { if (mounted) setSiteStaff(rows); })
       .catch(() => { if (mounted) setSiteStaff([]); });
     return () => { mounted = false; };
-  }, [isAdmin]);
+  }, [isAdmin, isEmployee]);
 
   useEffect(() => {
     let mounted = true;
@@ -309,6 +312,8 @@ export default function DashboardPage() {
       {isHrStaff && <HrStaffStats data={hrStaffOverview} />}
       {/* Trưởng khoa: nghỉ phép chờ duyệt, tuân thủ & phiếu thủ thuật của khoa */}
       {isDeptHead && <DepartmentHeadStats data={deptHeadOverview} />}
+      {/* Nhân viên y tế: ca hôm nay, nghỉ phép, phiếu lương, CME của chính mình */}
+      {isEmployee && <EmployeeStats data={employeeOverview} />}
 
       {/* 3. Nội dung chính: 2 Cột Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -316,7 +321,7 @@ export default function DashboardPage() {
         <div className="lg:col-span-2 space-y-4">
           {isAdmin ? <AdminAccountPanels data={adminOverview.data} error={adminOverview.error} /> : (<>
           {/* HR Manager: hợp đồng sắp hết hạn & nhân sự cần chú ý; vai trò khác: kỳ tính lương gần đây */}
-          {isHrManager ? <HrManagerPanels data={hrOverview} /> : isHrStaff ? <HrStaffPanels data={hrStaffOverview} /> : isDeptHead ? <DepartmentHeadPanels data={deptHeadOverview} /> : (
+          {isHrManager ? <HrManagerPanels data={hrOverview} /> : isHrStaff ? <HrStaffPanels data={hrStaffOverview} /> : isDeptHead ? <DepartmentHeadPanels data={deptHeadOverview} /> : isEmployee ? <EmployeePanels data={employeeOverview} /> : (
           <section className="panel bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xs overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
@@ -406,7 +411,8 @@ export default function DashboardPage() {
           </section>
           )}
 
-          {/* Cơ sở y tế trực thuộc */}
+          {/* Cơ sở y tế trực thuộc (nhân viên không cần xem) */}
+          {!isEmployee && (
           <section className="panel bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-2xs">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-2">
               <Icon name="building" size={16} />
@@ -432,6 +438,7 @@ export default function DashboardPage() {
               </div>
             )}
           </section>
+          )}
           </>)}
         </div>
 
@@ -670,6 +677,37 @@ export default function DashboardPage() {
                     </div>
                     <span className="text-slate-400 text-xs">→</span>
                   </Link>
+
+                  {isEmployee && (
+                    <>
+                      <Link
+                        to="/me/payslips"
+                        className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-100 hover:border-emerald-200 hover:bg-emerald-50/50 transition-all group block"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                          <Icon name="fileText" size={16} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-800 group-hover:text-emerald-700">Phiếu lương của tôi</div>
+                          <div className="text-[11px] text-slate-500 truncate">Xem & tải phiếu lương hàng tháng</div>
+                        </div>
+                        <span className="text-slate-400 group-hover:text-emerald-600 text-xs">→</span>
+                      </Link>
+                      <Link
+                        to="/me/payroll-inquiries/new"
+                        className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-100 hover:border-sky-200 hover:bg-sky-50/50 transition-all group block"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                          <Icon name="mail" size={16} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-800 group-hover:text-sky-700">Gửi thắc mắc lương</div>
+                          <div className="text-[11px] text-slate-500 truncate">Phản hồi sai lệch trên phiếu lương</div>
+                        </div>
+                        <span className="text-slate-400 group-hover:text-sky-600 text-xs">→</span>
+                      </Link>
+                    </>
+                  )}
                 </>
               )}
 
