@@ -162,3 +162,11 @@
 .vnc .commission-results-page .commission-filter-card input,
 .vnc .commission-results-page .commission-filter-card select { height: 32px; min-height: 32px; padding-top: 0; padding-bottom: 0; font-size: 12px; }
 .vnc .commission-results-page .proc-action-btn { font-size: 11px; }
+/* Popup thu hồi đơn nghỉ phép: tiêu đề & nút gọn hơn */
+.vnc .leave-withdraw-dialog .vnc-modal-title { font-size: 15px; line-height: 1.35; }
+.vnc .leave-withdraw-dialog .vnc-modal-header { padding-top: 12px; padding-bottom: 12px; }
+.vnc .leave-withdraw-dialog .button { min-height: 32px; height: 32px; padding: 0 14px; font-size: 12px; }
+/* Chi tiết phiếu thủ thuật: tiêu đề & nút gọn hơn */
+.vnc .procedure-detail-page > .page-heading h1 { font-size: 18px; line-height: 1.3; letter-spacing: -.2px; }
+.vnc .procedure-detail-page > .page-heading .proc-action-btn.lg { min-height: 32px; height: 32px; padding: 0 14px; font-size: 12px; }
+.vnc .procedure-detail-page > .page-heading button:not(.proc-action-btn) { font-size: 11px; }
