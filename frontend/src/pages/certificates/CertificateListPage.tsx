@@ -391,7 +391,7 @@ export default function CertificateListPage() {
   }
 
   return (
-    <section className="workspace-list-page">
+    <section className="workspace-list-page certificate-list-page">
       {/* Page Heading */}
       <div className="page-heading">
         <div>
@@ -421,13 +421,13 @@ export default function CertificateListPage() {
         <div className="cert-stat-card">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider block">
+              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block">
                 Tổng nhân viên
               </span>
-              <div className="text-xl font-bold text-slate-800 mt-0.5">{stats.totalStaff}</div>
+              <div className="text-base font-bold text-slate-800 mt-0.5">{stats.totalStaff}</div>
             </div>
             <div className="stat-icon bg-emerald-50 text-teal-700">
-              <Icon name="users" size={18} />
+              <Icon name="users" size={15} />
             </div>
           </div>
           <small className="text-[10px] text-slate-400 block mt-0.5">Nhân sự phòng khám</small>
@@ -436,13 +436,13 @@ export default function CertificateListPage() {
         <div className="cert-stat-card">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider block">
+              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block">
                 Có hồ sơ chuyên môn
               </span>
-              <div className="text-xl font-bold text-teal-700 mt-0.5">{stats.staffWithCerts}</div>
+              <div className="text-base font-bold text-teal-700 mt-0.5">{stats.staffWithCerts}</div>
             </div>
             <div className="stat-icon bg-teal-50 text-teal-700">
-              <Icon name="award" size={18} />
+              <Icon name="award" size={15} />
             </div>
           </div>
           <small className="text-[10px] text-slate-400 block mt-0.5">
@@ -453,13 +453,13 @@ export default function CertificateListPage() {
         <div className="cert-stat-card">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider block">
+              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block">
                 Tổng bằng cấp / CC
               </span>
-              <div className="text-xl font-bold text-blue-700 mt-0.5">{stats.totalCerts}</div>
+              <div className="text-base font-bold text-blue-700 mt-0.5">{stats.totalCerts}</div>
             </div>
             <div className="stat-icon bg-blue-50 text-blue-700">
-              <Icon name="fileText" size={18} />
+              <Icon name="fileText" size={15} />
             </div>
           </div>
           <small className="text-[10px] text-slate-400 block mt-0.5">Đã cập nhật vào hồ sơ</small>
@@ -475,10 +475,10 @@ export default function CertificateListPage() {
         >
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] text-amber-700 font-semibold uppercase tracking-wider block">
+              <span className="text-[10px] text-amber-700 font-semibold uppercase tracking-wider block">
                 Chờ HR thẩm định
               </span>
-              <div className="text-xl font-bold text-amber-600 mt-0.5 flex items-center gap-1.5">
+              <div className="text-base font-bold text-amber-600 mt-0.5 flex items-center gap-1.5">
                 {stats.pendingTotal}
                 {stats.pendingTotal > 0 && (
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
@@ -486,7 +486,7 @@ export default function CertificateListPage() {
               </div>
             </div>
             <div className="stat-icon bg-amber-100 text-amber-700">
-              <Icon name="award" size={18} />
+              <Icon name="award" size={15} />
             </div>
           </div>
           <small className="text-[10px] text-amber-700 font-medium block mt-0.5">

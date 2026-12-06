@@ -108,7 +108,7 @@ export default function ContractForm(props: Props) {
         <div>
           <span className="eyebrow">HỢP ĐỒNG LAO ĐỘNG</span>
           <h1>{isCreate ? 'Tạo hợp đồng' : 'Chỉnh sửa hợp đồng'}</h1>
-          <p className="muted">{isCreate ? 'Nhập thông tin theo hợp đồng lao động đã ký.' : `${contract.staffName} · ${contract.staffCode}`}</p>
+          {!isCreate && <p className="muted">{`${contract.staffName} · ${contract.staffCode}`}</p>}
         </div>
       </div>
       <div className="workspace-section-body">

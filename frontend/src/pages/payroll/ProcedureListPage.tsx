@@ -1133,7 +1133,7 @@ export default function ProcedureListPage() {
   // GIAO DIỆN DÀNH CHO MEDICAL STAFF, DEPARTMENT HEAD & HR MANAGER
   // ============================================================================
   return (
-    <div className="space-y-6 workspace-list-page">
+    <div className="space-y-6 workspace-list-page procedure-list-page">
       <div className="page-heading flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1>
@@ -1143,11 +1143,9 @@ export default function ProcedureListPage() {
               ? 'Phiếu thủ thuật theo Khoa phụ trách'
               : 'Phiếu thủ thuật y tế tôi lập / chỉ định'}
           </h1>
-          {viewScope !== 'assigned' && (
+          {viewScope !== 'assigned' && !(isDeptHead && viewScope === 'department') && (
             <p className="muted">
-              {isDeptHead && viewScope === 'department'
-                ? 'Xem tổng số ca thủ thuật trong toàn khoa và tình trạng xử lý của từng ca.'
-                : 'Theo dõi các ca thủ thuật bạn đã lập hoặc chỉ định và tình trạng phê duyệt của Kế toán.'}
+              Theo dõi các ca thủ thuật bạn đã lập hoặc chỉ định và tình trạng phê duyệt của Kế toán.
             </p>
           )}
         </div>
@@ -1167,7 +1165,7 @@ export default function ProcedureListPage() {
       {notice && <Alert variant="success">{notice}</Alert>}
 
       {/* Bộ lọc gọn gàng cho chế độ cá nhân / trưởng khoa */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
+      <div className="procedure-filter-card bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-100">
           <span className="text-xs font-semibold text-slate-600 mr-1">Phân hệ hiển thị:</span>
           <button
@@ -1352,7 +1350,7 @@ export default function ProcedureListPage() {
           </div>
 
           {/* Thẻ hiển thị Tổng số ca */}
-          <div className="bg-sky-50 border border-sky-200 rounded-xl px-5 py-2.5 flex items-center gap-4">
+          <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-2 flex items-center gap-4">
             <div>
               <span className="text-xs font-medium text-sky-800 block">
                 {viewScope === 'assigned'
@@ -1361,7 +1359,7 @@ export default function ProcedureListPage() {
                   ? 'Tổng số ca của Khoa'
                   : 'Tổng số ca tôi lập'}
               </span>
-              <strong className="text-2xl font-extrabold text-sky-900 font-[tabular-nums]">
+              <strong className="text-lg font-extrabold text-sky-900 tabular-nums">
                 {data?.allCount ?? 0} ca
               </strong>
             </div>

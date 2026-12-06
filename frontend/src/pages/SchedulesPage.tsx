@@ -12,7 +12,7 @@ import { formatVietnamDateTime } from '../utils/leaveRules';
 
 type Editor = { date: string; existing?: ScheduleRow; slot?: { date: string; shift: string } };
 type Action = { type: 'publish' | 'reopen' | 'cancel' | 'patient' | 'end'; row?: ScheduleRow };
-const actionTitles = { publish: 'Chốt lịch tuần', reopen: 'Mở lại tuần để sửa sai', cancel: 'Hủy phân công', patient: 'Xác nhận công trực', end: 'Kết thúc trực' };
+const actionTitles = { publish: 'Chốt lịch tuần', reopen: 'Mở lại tuần để sửa', cancel: 'Hủy phân công', patient: 'Xác nhận công trực', end: 'Kết thúc trực' };
 
 export default function SchedulesPage() {
   const user = useAuthStore(state => state.session?.user);

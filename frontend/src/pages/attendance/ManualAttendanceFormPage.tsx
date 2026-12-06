@@ -155,7 +155,6 @@ export default function ManualAttendanceFormPage() {
   return (
     <AttendanceShell
       title="Nhập chấm công thủ công"
-      description="Tạo bản ghi từ bảng chấm công giấy khi máy vân tay không ghi nhận; kiểm tra lịch, nghỉ phép và lưu chờ xác nhận."
       actions={<Link className="button" to="/attendance/records">Bảng chấm công</Link>}
     >
       <ResourceState loading={options.loading} error={options.error} reload={options.reload} />

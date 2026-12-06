@@ -228,3 +228,31 @@
   align-items: center;
   gap: 4px;
 }
+
+/* Sửa lỗi cuộn bảng: dòng dữ liệu không được vẽ tràn lên trên tiêu đề cột và thanh bộ lọc */
+.cert-table-wrapper,
+.cert-table-scroll {
+  position: relative;
+  contain: paint;
+}
+
+.cert-left-panel .filter-bar,
+.cert-right-panel .cert-tabs-bar {
+  position: relative;
+  z-index: 3;
+  background: white;
+}
+
+.cert-right-panel .cert-tabs-bar {
+  background: #f8fafc;
+}
+
+.cert-left-panel thead th,
+.cert-right-panel thead th {
+  z-index: 4;
+}
+
+.cert-left-panel thead,
+.cert-right-panel thead {
+  border-top: 0;
+}
