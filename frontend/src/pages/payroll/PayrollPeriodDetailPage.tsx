@@ -11,6 +11,7 @@ import type {
   PayslipReviewStatus,
   PayslipSummaryItem,
 } from '../../types/payrollPeriod';
+import { contractTypeLabel } from '../../types/contract';
 import {
   formatDateOnly,
   formatNumberWithDots,
@@ -188,6 +189,21 @@ export default function PayrollPeriodDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [exportingMisa, setExportingMisa] = useState(false);
+
+  const handleExportMisa = async () => {
+    if (!month || exportingMisa) return;
+    setExportingMisa(true);
+    setError('');
+    try {
+      await payrollPeriodApi.exportMisa(month);
+      setNotice('Đã xuất toàn bộ kỳ lương. Khi nhập MISA chọn dòng tiêu đề 3, đối chiếu mã nhân viên và số tiền. Các khoản công ty đóng để trống; kế toán bổ sung theo thực tế.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xuất Excel MISA.');
+    } finally {
+      setExportingMisa(false);
+    }
+  };
 
   // Workflow loading states
   const [calculating, setCalculating] = useState(false);
@@ -529,6 +545,14 @@ export default function PayrollPeriodDetailPage() {
       setError('Số ngày công phải nằm trong khoảng từ 0 đến 31.');
       return;
     }
+    if (!Number.isInteger(workDaysVal * 2)) {
+      setError('Số ngày công chỉ nhận số nguyên hoặc nửa công (VD: 2 hoặc 2,5).');
+      return;
+    }
+    if (!Number.isInteger(eveningVal) || !Number.isInteger(noonVal)) {
+      setError('Số ca trực phải là số nguyên.');
+      return;
+    }
     if (isNaN(eveningVal) || eveningVal < 0 || eveningVal > 31) {
       setError('Số ca trực tối phải nằm trong khoảng từ 0 đến 31.');
       return;
@@ -718,7 +742,7 @@ export default function PayrollPeriodDetailPage() {
       `"${p.staffCode || ''}"`,
       `"${p.staffName || ''}"`,
       `"${p.departmentName || ''}"`,
-      `"${p.contractType || ''}"`,
+      `"${contractTypeLabel(p.contractType)}"`,
       p.workDays || 0,
       p.onCallDays || 0,
       p.eveningDutyCount ?? 0,
@@ -842,7 +866,7 @@ export default function PayrollPeriodDetailPage() {
                     type="number"
                     min={0}
                     max={31}
-                    step="0.5"
+                    step="1"
                     aria-label="Số ca trực tối"
                     title={`Số ca trực tối (${formatVnd(r.eveningDutyRate ?? 100_000)}/ca)`}
                     value={inlineDraft.eveningDutyCount}
@@ -857,7 +881,7 @@ export default function PayrollPeriodDetailPage() {
                     type="number"
                     min={0}
                     max={31}
-                    step="0.5"
+                    step="1"
                     aria-label="Số ca trực trưa"
                     title={`Số ca trực trưa (${formatVnd(r.noonDutyRate ?? 50_000)}/ca)`}
                     value={inlineDraft.noonDutyCount}
@@ -1569,6 +1593,8 @@ export default function PayrollPeriodDetailPage() {
           </div>
 
           <div className="flex items-center gap-2">
+
+
             <button
               type="button"
               className="h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-slate-700 dark:text-slate-200 shadow-xs transition-colors text-xs font-medium whitespace-nowrap flex items-center gap-1.5 cursor-pointer"
@@ -1579,6 +1605,16 @@ export default function PayrollPeriodDetailPage() {
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
               </svg>
               <span>Xuất CSV</span>
+            </button>
+
+            <button
+              type="button"
+              className="h-9 px-3.5 rounded-lg border border-emerald-600 text-emerald-700 dark:text-emerald-400 text-xs font-medium disabled:opacity-50"
+              onClick={() => void handleExportMisa()}
+              disabled={exportingMisa || loading || !isFinalizedOrLocked || !detail?.payslips.length}
+              title="Xuất toàn bộ kỳ lương đã khóa sổ theo mẫu AMIS Kế toán; không áp dụng bộ lọc. Khoản công ty đóng để trống."
+            >
+              {exportingMisa ? 'Đang xuất MISA...' : 'Xuất Excel MISA (toàn kỳ)'}
             </button>
 
             <button

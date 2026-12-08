@@ -346,7 +346,7 @@ export default function MyCmeListPage() {
   };
 
   return (
-    <div className="space-y-2.5 workspace-content-page">
+    <div className="space-y-2.5 workspace-content-page my-cme-page">
       {/* Top Header - Compact */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2 border-b border-slate-200">
         <div className="flex items-center gap-2">
@@ -414,7 +414,7 @@ export default function MyCmeListPage() {
                   <span className="text-xs text-slate-500 font-medium shrink-0">Chứng chỉ:</span>
                   <select
                     className="text-xs font-semibold text-slate-800 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 max-w-[220px] truncate"
-                    style={{ width: 'auto', minHeight: '34px', padding: '5px 10px' }}
+                    style={{ width: 'auto', height: '30px', minHeight: '30px', padding: '0 26px 0 8px', fontSize: '12px' }}
                     value={selectedCycleCertId}
                     onChange={(e) => {
                       const newId = e.target.value;
@@ -437,7 +437,7 @@ export default function MyCmeListPage() {
                   {certCycles.length > 0 ? (
                     <select
                       className="text-xs font-semibold text-slate-800 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                      style={{ width: 'auto', minHeight: '34px', padding: '5px 10px' }}
+                      style={{ width: 'auto', height: '30px', minHeight: '30px', padding: '0 26px 0 8px', fontSize: '12px' }}
                       value={selectedCycleSelectValue}
                       onChange={(e) => setSelectedCycleId(e.target.value)}
                     >
@@ -575,7 +575,7 @@ export default function MyCmeListPage() {
                 <span className="text-slate-500 text-[11px]">
                   {selectedCycleId === 'all'
                     ? 'Phạm vi: Tất cả chu kỳ'
-                    : `Chu kỳ #${activeCycle?.cycleNumber || 1}:`}
+                    : `Chu kỳ #${activeCycle?.cycleNumber || 1}${activeCycle?.isCurrentCycle ? ' (Hiện tại)' : ''}`}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 font-semibold text-[11px] ${
@@ -658,7 +658,7 @@ export default function MyCmeListPage() {
               <input
                 type="text"
                 className="w-full text-xs pr-7 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
-                style={{ paddingLeft: '30px', minHeight: '34px' }}
+                style={{ paddingLeft: '28px', height: '30px', minHeight: '30px', fontSize: '12px' }}
                 placeholder="Tìm khóa học..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -680,7 +680,7 @@ export default function MyCmeListPage() {
             {/* Status Filter */}
             <select
               className="text-xs px-2.5 py-1 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 bg-white shrink-0"
-              style={{ width: 'auto', minHeight: '34px', padding: '5px 10px' }}
+              style={{ width: 'auto', height: '30px', minHeight: '30px', padding: '0 26px 0 8px', fontSize: '12px' }}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
             >

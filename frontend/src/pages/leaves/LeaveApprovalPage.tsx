@@ -149,9 +149,9 @@ export default function LeaveApprovalPage() {
   };
 
   return (
-    <div className="space-y-6 workspace-list-page">
+    <div className="space-y-6 workspace-list-page leave-approval-page">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="leave-approval-heading flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-teal-700">
@@ -188,9 +188,9 @@ export default function LeaveApprovalPage() {
       )}
 
       {/* Filter & Status Card */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm space-y-4">
-        {/* Top: Tabs & Search row */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+        {/* Một hàng: tab trạng thái bên trái; số kết quả, bộ lọc và tìm kiếm bên phải */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           {/* Tabs */}
           <div className="flex items-center gap-1 bg-slate-100/70 p-0.5 rounded-lg self-start">
             <button
@@ -240,8 +240,48 @@ export default function LeaveApprovalPage() {
             </button>
           </div>
 
-          {/* Search bar */}
-          <div className="flex items-center gap-2">
+          {/* Bộ lọc & tìm kiếm */}
+          <div className="flex flex-wrap items-center lg:justify-end gap-3">
+            <span className="whitespace-nowrap text-xs text-slate-500">
+              Tìm thấy <strong className="text-slate-800">{items.length}</strong> đơn nghỉ phép
+            </span>
+            {/* Department Filter (Only for HR Manager / Admin) */}
+            {isGlobalManager && (
+              <div className="flex items-center gap-2">
+                <label className="mb-0 whitespace-nowrap text-xs text-slate-500">Khoa phòng:</label>
+                <select
+                  value={selectedDept}
+                  onChange={(e) => setSelectedDept(e.target.value)}
+                  style={{ width: 'auto', minWidth: '170px', height: '32px', minHeight: 'unset', padding: '0 28px 0 10px', fontSize: '12px' }}
+                  className="rounded-lg border border-slate-200 bg-white text-xs text-slate-700 shadow-sm focus:border-teal-500 focus:outline-none cursor-pointer"
+                >
+                  <option value="all">Tất cả khoa phòng</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Leave Type Filter */}
+            <div className="flex items-center gap-2">
+              <label className="mb-0 whitespace-nowrap text-xs text-slate-500">Loại nghỉ:</label>
+              <select
+                value={selectedLeaveType}
+                onChange={(e) => setSelectedLeaveType(e.target.value)}
+                style={{ width: 'auto', minWidth: '160px', height: '32px', minHeight: 'unset', padding: '0 28px 0 10px', fontSize: '12px' }}
+                className="rounded-lg border border-slate-200 bg-white text-xs text-slate-700 shadow-sm focus:border-teal-500 focus:outline-none cursor-pointer"
+              >
+                {LEAVE_TYPES.map((lt) => (
+                  <option key={lt.value} value={lt.value}>
+                    {lt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="relative flex items-center h-8 w-48 sm:w-56 rounded-lg border border-slate-200 bg-white px-2.5 shadow-xs focus-within:border-teal-500 focus-within:ring-1 focus-within:ring-teal-500">
               <span className="shrink-0 text-slate-400 flex items-center pointer-events-none">
                 <Icon name="search" size={14} />
@@ -271,50 +311,6 @@ export default function LeaveApprovalPage() {
             >
               <Icon name="refresh" size={14} />
             </button>
-          </div>
-        </div>
-
-        {/* Bottom row: Sub-filters */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Department Filter (Only for HR Manager / Admin) */}
-          {isGlobalManager && (
-            <div className="flex items-center gap-2">
-              <label className="text-xs text-slate-500">Khoa phòng:</label>
-              <select
-                value={selectedDept}
-                onChange={(e) => setSelectedDept(e.target.value)}
-                style={{ width: 'auto', minWidth: '170px', height: '36px', minHeight: 'unset', padding: '0 28px 0 10px', fontSize: '12px' }}
-                className="rounded-lg border border-slate-200 bg-white text-xs text-slate-700 shadow-sm focus:border-teal-500 focus:outline-none cursor-pointer"
-              >
-                <option value="all">Tất cả khoa phòng</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Leave Type Filter */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-slate-500">Loại nghỉ:</label>
-            <select
-              value={selectedLeaveType}
-              onChange={(e) => setSelectedLeaveType(e.target.value)}
-              style={{ width: 'auto', minWidth: '160px', height: '36px', minHeight: 'unset', padding: '0 28px 0 10px', fontSize: '12px' }}
-              className="rounded-lg border border-slate-200 bg-white text-xs text-slate-700 shadow-sm focus:border-teal-500 focus:outline-none cursor-pointer"
-            >
-              {LEAVE_TYPES.map((lt) => (
-                <option key={lt.value} value={lt.value}>
-                  {lt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="ml-auto text-xs text-slate-500">
-            Tìm thấy <strong className="text-slate-800">{items.length}</strong> đơn nghỉ phép
           </div>
         </div>
       </div>

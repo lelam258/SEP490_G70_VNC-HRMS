@@ -55,6 +55,8 @@ public interface IPayrollPeriodRepository
     void AddPayslip(Payslip payslip);
     Task<Payslip?> FindPayslipAsync(string payMonth, Guid payslipId, CancellationToken ct);
     Task<PayslipDetailDto?> GetPayslipDetailAsync(string payMonth, Guid payslipId, CancellationToken ct);
+    /// <summary>Số thắc mắc lương của tháng chưa được xử lý xong (chưa giải quyết/từ chối).</summary>
+    Task<int> CountOpenInquiriesAsync(string payMonth, CancellationToken ct);
     Task<(bool AttendanceLocked, bool ProceduresVerified)> GetPeriodReadinessAsync(string payMonth, CancellationToken ct);
     Task<List<PayslipAllowance>> GetPayslipAllowancesAsync(Guid payslipId, CancellationToken ct);
     Task<bool> HasPayslipComplaintsAsync(string payMonth, CancellationToken ct);

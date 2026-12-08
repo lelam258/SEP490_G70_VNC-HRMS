@@ -127,6 +127,25 @@ public sealed class DepartmentRepository(AppDbContext db) : IDepartmentRepositor
             .Select(x => new FacilityOptionDto(x.Id, x.Name, x.Status))
             .ToArrayAsync(ct);
 
+    public async Task<SiteStaffCountDto[]> CountActiveStaffBySiteAsync(CancellationToken ct)
+    {
+        var sites = await db.Sites.AsNoTracking()
+            .Where(x => x.Status == "active")
+            .OrderBy(x => x.SiteCode)
+            .Select(x => new { x.SiteId, x.Name })
+            .ToArrayAsync(ct);
+        var counts = await db.Staff.AsNoTracking()
+            .Where(x => x.Status == "active")
+            .GroupBy(x => x.SiteId)
+            .Select(g => new { SiteId = g.Key, Count = g.Count() })
+            .ToArrayAsync(ct);
+        var bySite = counts.Where(x => x.SiteId.HasValue).ToDictionary(x => x.SiteId!.Value, x => x.Count);
+        var result = sites.Select(s => new SiteStaffCountDto(s.SiteId, s.Name, bySite.GetValueOrDefault(s.SiteId))).ToList();
+        var unassigned = counts.Where(x => !x.SiteId.HasValue).Sum(x => x.Count);
+        if (unassigned > 0) result.Add(new SiteStaffCountDto(null, "Chưa gán cơ sở", unassigned));
+        return result.ToArray();
+    }
+
     public async Task<DepartmentManagerOptionDto[]> ListManagerOptionsAsync(CancellationToken ct)
     {
         var raw = await (

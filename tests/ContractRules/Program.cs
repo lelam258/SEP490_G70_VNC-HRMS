@@ -69,6 +69,56 @@ Check(unpaidType.PaidLeaveDays == 0m && unpaidType.TotalWorkDays == 0m, "Leave t
 var paidType = LeaveMetrics("personal_paid", new() { ["personal_paid"] = true });
 Check(paidType.PaidLeaveDays == 1m && paidType.TotalWorkDays == 1m, "Leave type configured as paid still counts as a workday");
 
+// ---- 14+ working days without salary (unpaid leave or maternity) means no insurance that month ----
+Vnc.HRMS.Models.LeaveRequest LeaveRange(string type, int from, int to, decimal? totalDays = null) => new()
+{
+    RequestId = Guid.NewGuid(), StaffId = Guid.NewGuid(), LeaveType = type,
+    StartDate = new(2026, 10, from), EndDate = new(2026, 10, to), TotalDays = totalDays, Status = "approved"
+};
+PayrollPeriodRules.StaffAttendanceCalculationMetrics RangeMetrics(params Vnc.HRMS.Models.LeaveRequest[] leaves)
+    => PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd, [], [], leaves, new Dictionary<string, bool> { ["unpaid"] = false, ["maternity"] = false, ["personal_paid"] = true });
+// total_days là số ngày phải đi làm theo lịch trong khoảng nghỉ, đếm lúc gửi đơn
+var unpaid13 = RangeMetrics(LeaveRange("unpaid", 1, 15, 13m));
+Check(unpaid13.LeaveDaysWithoutSalary == 13m && !PayrollPeriodRules.IsInsuranceExemptMonth(unpaid13), "13 unpaid working days still pay insurance");
+var unpaid14 = RangeMetrics(LeaveRange("unpaid", 1, 16, 14m));
+Check(unpaid14.LeaveDaysWithoutSalary == 14m && PayrollPeriodRules.IsInsuranceExemptMonth(unpaid14), "14 unpaid working days skip insurance");
+var maternity14Calendar = RangeMetrics(LeaveRange("maternity", 18, 31, 12m));
+Check(maternity14Calendar.MaternityCalendarDays == 14m && !PayrollPeriodRules.IsInsuranceExemptMonth(maternity14Calendar),
+    "14 calendar days of maternity with 12 scheduled days still pay insurance");
+var mixed = RangeMetrics(LeaveRange("maternity", 19, 31, 12m), LeaveRange("unpaid", 12, 13, 2m));
+Check(mixed.LeaveDaysWithoutSalary == 14m && PayrollPeriodRules.IsInsuranceExemptMonth(mixed), "Maternity plus unpaid leave add up to 14 working days");
+var paidMaternity = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd, [], [], [LeaveRange("maternity", 1, 31)], new Dictionary<string, bool> { ["maternity"] = true });
+Check(PayrollPeriodRules.IsInsuranceExemptMonth(paidMaternity) && paidMaternity.MaternityMonthRatio == 1m, "Full-month maternity skips insurance even if the leave type is marked paid");
+var paidPersonal = RangeMetrics(LeaveRange("personal_paid", 1, 31));
+Check(!PayrollPeriodRules.IsInsuranceExemptMonth(paidPersonal), "Paid leave keeps insurance");
+
+// ---- Leave days follow the employee's published schedule (unpublished weeks count every day Mon–Sun) ----
+var nov30 = new DateOnly(2026, 11, 30); // Thứ Hai
+var weekDates = Enumerable.Range(0, 7).Select(i => nov30.AddDays(i)).ToArray();
+var publishedWeek = new HashSet<DateOnly> { nov30 };
+var monToFri = weekDates.Take(5).ToHashSet();
+Check(LeaveRules.CountLeaveDays(nov30, nov30.AddDays(6), publishedWeek, monToFri, nov30) == 5m,
+    "Published Mon–Fri schedule: leave Mon–Sun counts 5 days (Saturday not counted)");
+var sundayOnly = new HashSet<DateOnly> { nov30.AddDays(6) };
+Check(LeaveRules.CountLeaveDays(nov30.AddDays(6), nov30.AddDays(6), publishedWeek, sundayOnly, nov30) == 1m,
+    "Published Sunday shift: leave on that Sunday counts 1 day");
+Reject(() => LeaveRules.CountLeaveDays(nov30.AddDays(5), nov30.AddDays(6), publishedWeek, monToFri, nov30), 400,
+    "Published week: leave only on days without shifts is rejected");
+Check(LeaveRules.CountLeaveDays(nov30, nov30.AddDays(6), new HashSet<DateOnly>(), new HashSet<DateOnly>(), nov30) == 7m,
+    "Unpublished week counts every day Mon–Sun (7 days)");
+Check(LeaveRules.CountLeaveDays(nov30, nov30.AddDays(13), publishedWeek, monToFri, nov30) == 12m,
+    "Leave across a published and an unpublished week adds 5 + 7 days");
+Check(LeaveRules.CountWorkingDays(nov30.AddDays(6), nov30.AddDays(6), nov30) == 1m, "Without a schedule a lone Sunday counts 1 day");
+var sharesMonSun = LeaveRules.DailyShares(nov30, nov30.AddDays(6), 5m).ToArray();
+Check(sharesMonSun.Length == 7 && Math.Round(sharesMonSun.Sum(x => x.Days), 2) == 5m,
+    "Stored 5 days are spread over the 7 calendar days of the leave");
+var sharesSunday = LeaveRules.DailyShares(nov30.AddDays(6), nov30.AddDays(6), 1m).ToArray();
+Check(sharesSunday.Length == 1 && sharesSunday[0].Days == 1m, "A Sunday-only leave keeps its 1 stored day");
+var octLeave = new Vnc.HRMS.Models.LeaveRequest { RequestId = Guid.NewGuid(), StaffId = Guid.NewGuid(), LeaveType = "unpaid",
+    StartDate = new(2026, 10, 5), EndDate = new(2026, 10, 11), TotalDays = 5m, Status = "approved" };
+var octLeaveMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd, [], [], [octLeave], new Dictionary<string, bool>());
+Check(octLeaveMetrics.UnpaidLeaveDays == 5m, $"Payroll uses the stored leave days (got {octLeaveMetrics.UnpaidLeaveDays})");
+
 // ---- Expired / inactive contracts cannot receive salary or allowance changes ----
 var nov = new DateOnly(2026, 11, 28);
 Reject(() => ContractRules.EnsureCompensationEditable("active", new(2025, 7, 1), new(2026, 6, 30), nov), 400, "Expired contract blocks salary/allowance changes");
@@ -78,11 +128,37 @@ Check(true, "Contract ending today can still be edited");
 ContractRules.EnsureCompensationEditable("active", new(2026, 12, 1), null, nov);
 Check(true, "Upcoming contract can be set up before it starts");
 
+// ---- Salary changes cannot reach back into a finalized payroll month ----
+string[] lockedPayMonths = ["2026-02", "2026-03", "2026-10"];
+Reject(() => PayrollParameterRules.EnsureLockedPeriodRule(lockedPayMonths, null, new LockedPeriodState(new(2026, 3, 15), null, "active"), true), 409,
+    "New salary effective inside finalized March is rejected");
+Reject(() => PayrollParameterRules.EnsureLockedPeriodRule(lockedPayMonths, null, new LockedPeriodState(new(2026, 6, 1), null, "active"), true), 409,
+    "New salary from June is rejected because it would change finalized October");
+PayrollParameterRules.EnsureLockedPeriodRule(lockedPayMonths, null, new LockedPeriodState(new(2026, 11, 1), null, "active"), true);
+Check(true, "New salary from November (after the last finalized month) is accepted");
+
 // ---- Only finalized/locked/exported periods are locked; approved stays editable ----
 Check(PayrollPeriodRules.IsLockedStatus("finalized") && PayrollPeriodRules.IsLockedStatus(" Locked ") && PayrollPeriodRules.IsLockedStatus("exported"),
     "Finalized, locked and exported periods are locked");
 Check(!PayrollPeriodRules.IsLockedStatus("approved") && !PayrollPeriodRules.IsLockedStatus("draft") && !PayrollPeriodRules.IsLockedStatus(null),
     "Approved and draft periods stay editable");
+
+// ---- Payslips are released to staff at "approved"; inquiries only until the period is finalized ----
+Check(PayrollPeriodRules.IsReleasedStatus("approved") && PayrollPeriodRules.IsReleasedStatus("finalized") && !PayrollPeriodRules.IsReleasedStatus("draft"),
+    "Staff see payslips from approval onwards, not while draft");
+Check(PayrollPeriodRules.IsOpenForInquiry("approved") && !PayrollPeriodRules.IsOpenForInquiry("finalized")
+    && !PayrollPeriodRules.IsOpenForInquiry("locked") && !PayrollPeriodRules.IsOpenForInquiry("draft"),
+    "Inquiries open only while the period is approved and not yet finalized");
+
+// ---- Payroll periods can only be created during the month's consolidation window ----
+var nov30Today = new DateOnly(2026, 11, 30);
+PayrollPeriodRules.EnsureCanCreatePeriod(2026, 11, nov30Today);
+Check(true, "November period can be created on 30/11");
+PayrollPeriodRules.EnsureCanCreatePeriod(2026, 10, new DateOnly(2026, 11, 12));
+Check(true, "October period can still be created on 12/11 (correction deadline)");
+Reject(() => PayrollPeriodRules.EnsureCanCreatePeriod(2026, 10, nov30Today), 400, "October period is past its 12/11 deadline");
+Reject(() => PayrollPeriodRules.EnsureCanCreatePeriod(2026, 3, nov30Today), 400, "Old March period cannot be created");
+Reject(() => PayrollPeriodRules.EnsureCanCreatePeriod(2026, 12, nov30Today), 400, "December period cannot be created before 29/12");
 
 // ---- Base pay follows the salary history in force on each worked day ----
 var octDays = Enumerable.Range(1, 31).Select(d => new DateOnly(2026, 10, d)).Where(d => d.DayOfWeek != DayOfWeek.Sunday).ToList();
@@ -97,6 +173,11 @@ Check(unchanged == 10_000_000m, "Without a raise all 20 days use the same rate")
 var lateStart = PayrollPeriodRules.BasePayBySegments([Seg(16, 31, 13_000_000m)], 26m, worked, [], new Dictionary<string, bool>());
 Check(lateStart == 5_000_000m, "Days worked before the contract starts are not paid");
 Check(PayrollPeriodRules.BasePayBySegments([], 26m, worked, [], new Dictionary<string, bool>()) == 0m, "No contract in force means no base pay");
+
+// ---- Inline payslip edit: half-day work steps, whole duty counts ----
+Check(PayrollPeriodRules.IsHalfDayStep(2m) && PayrollPeriodRules.IsHalfDayStep(2.5m) && PayrollPeriodRules.IsHalfDayStep(0m), "Whole and half work days are accepted");
+Check(!PayrollPeriodRules.IsHalfDayStep(1.997m) && !PayrollPeriodRules.IsHalfDayStep(1.25m), "Fractional work days like 1.997 are rejected, not rounded to 2");
+Check(PayrollPeriodRules.IsWholeCount(3m) && !PayrollPeriodRules.IsWholeCount(1.5m), "Duty counts must be whole shifts");
 
 // ---- Access and data exposure ----
 var authorize = typeof(ContractsController).GetCustomAttribute<AuthorizeAttribute>();

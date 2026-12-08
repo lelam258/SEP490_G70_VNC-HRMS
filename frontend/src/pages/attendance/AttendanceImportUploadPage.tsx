@@ -99,7 +99,7 @@ export default function AttendanceImportUploadPage() {
     } finally { stagingRequest.current = false; setStaging(false); }
   }
 
-  return <AttendanceShell title="Nhập tệp chấm công" description="Đọc tệp để kiểm tra ngày công, nhân viên và các cặp Vào/Ra. Bạn có thể xem lỗi trước khi tạo đợt nhập."
+  return <AttendanceShell title="Nhập tệp chấm công" description={undefined}
     actions={<Link className="button" to={`/attendance/imports?month=${month}`}>Lịch sử nhập</Link>}>
     <ResourceState {...options} />
     {error && <p className="alert error" role="alert">{error}</p>}
@@ -111,12 +111,9 @@ export default function AttendanceImportUploadPage() {
         <label htmlFor="upload-device">Nguồn / máy chấm công<input id="upload-device" maxLength={100} value={deviceSource} onChange={event => { invalidateAnalysis(); setDeviceSource(event.target.value); }} placeholder="Ví dụ: Máy số 1 – Cơ sở 1" /></label>
         <label htmlFor="upload-file">Tệp Excel<input id="upload-file" type="file" accept=".xlsx,.xls" required onChange={event => { invalidateAnalysis(); setFile(event.target.files?.[0]); }} /></label>
       </div>
-      <p className="operations-note">Hỗ trợ .xls và .xlsx, tối đa 10 MB và 10.000 dòng ngày công. Hệ thống nhận diện ngày, tối đa ba cặp Vào/Ra, giờ máy báo và ký hiệu; các tổng đầu bảng không được dùng thay cho ngày công đã xác nhận.</p>
-      <p className="operations-note">Ví dụ 8/1/2026 có thể là 01/08 hoặc 08/01. Nếu tệp chỉ có ngày dễ nhầm và không đủ căn cứ nhận diện, hãy chọn đúng định dạng ngày; hệ thống giữ các ngày chưa rõ trong kết quả lỗi.</p>
       <details><summary>Chọn cột thủ công khi tệp có tiêu đề khác</summary><p className="operations-note">Để trống để nhận diện tự động. Khi chọn thủ công, khai báo Ngày công và toàn bộ cặp Vào/Ra cần đọc; mỗi trường dùng một cột riêng. Số cột tính từ 1; ví dụ A là 1, B là 2. Với tệp có khối Mã nhân viên, có thể bỏ trống cột mã.</p>
         <div className="operations-grid">{columns.map(([key, label]) => <label key={key} htmlFor={`mapping-${key}`}>{label}<input id={`mapping-${key}`} type="number" min={1} max={256} value={mapping[key] || ''} onChange={event => { invalidateAnalysis(); const value = event.target.value; setMapping(current => { const next = { ...current }; if (value) next[key] = Number(value); else delete next[key]; return next; }); }} /></label>)}</div>
       </details>
-      <p className="operations-note">Đọc và xem trước chưa tạo đợt nhập hay lưu ngày công. Tháng đã khóa vẫn xem được kết quả kiểm tra tệp.</p>
       <div className="form-actions"><Link className="button" to="/attendance/imports">Hủy</Link><button id="analyze-attendance-file" className="button primary" type="submit" disabled={analyzing || !file}>{analyzing ? 'Đang đọc và kiểm tra tệp…' : 'Đọc tệp và xem trước'}</button></div>
     </fieldset></form>
     {analyzing && <p className="directory-loading" role="status">Đang đọc và kiểm tra tệp…</p>}

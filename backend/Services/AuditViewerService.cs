@@ -227,6 +227,10 @@ public sealed class AuditViewerService(AppDbContext db, AttendanceAccess access)
         if (Regex.IsMatch(value, "password|token|otp|secret|signingkey|credential", RegexOptions.IgnoreCase)) return "[Nội dung nhạy cảm đã ẩn]";
         value = Regex.Replace(value, @"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[Email đã ẩn]");
         value = Regex.Replace(value, @"(?i)(password|token|otp|secret)\s*[:=]\s*[^\s,;]+", "$1=[Đã ẩn]");
-        return Regex.Replace(value, @"(?<!\d)\d{9,12}(?!\d)", "[Số cá nhân đã ẩn]");
+        // Không che dãy số nằm trong mã định danh (GUID), ví dụ mã cơ sở 11111111-1111-4111-8111-111111111111.
+        var guidSpans = Regex.Matches(value, @"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
+            .Select(m => (Start: m.Index, End: m.Index + m.Length)).ToArray();
+        return Regex.Replace(value, @"(?<!\d)\d{9,12}(?!\d)",
+            m => guidSpans.Any(g => m.Index >= g.Start && m.Index < g.End) ? m.Value : "[Số cá nhân đã ẩn]");
     }
 }

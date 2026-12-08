@@ -26,6 +26,7 @@ public sealed class DepartmentService(IDepartmentRepository departments, IUnitOf
 
     public Task<DepartmentDto[]> ListAsync(CancellationToken ct) => departments.ListAsync(ct);
     public Task<FacilityOptionDto[]> ListFacilitiesAsync(CancellationToken ct) => departments.ListFacilitiesAsync(ct);
+    public Task<SiteStaffCountDto[]> CountActiveStaffBySiteAsync(CancellationToken ct) => departments.CountActiveStaffBySiteAsync(ct);
     public Task<DepartmentManagerOptionDto[]> ListManagerOptionsAsync(CancellationToken ct) => departments.ListManagerOptionsAsync(ct);
 
     public async Task<DepartmentDto> GetAsync(Guid id, CancellationToken ct)

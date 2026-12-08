@@ -12,6 +12,28 @@ import type {
 } from '../types/payrollPeriod';
 
 export const payrollPeriodApi = {
+  exportMisa: async (month: string): Promise<void> => {
+    // ArrayBuffer keeps JSON validation errors readable by the shared interceptor.
+    const res = await axiosClient.get(`/payroll/periods/${month}/export-misa.xlsx`, {
+      responseType: 'arraybuffer',
+      transformResponse: [(data, headers) => {
+        if (String(headers['content-type']).includes('json') && data instanceof ArrayBuffer) {
+          return JSON.parse(new TextDecoder().decode(data));
+        }
+        return data;
+      }],
+    });
+    const url = URL.createObjectURL(new Blob([res.data], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `BangLuong_MISA_${month}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
   listPeriods: async (): Promise<PayrollPeriod[]> => {
     const res = await axiosClient.get<PayrollPeriod[]>('/payroll/periods');
     return res.data;

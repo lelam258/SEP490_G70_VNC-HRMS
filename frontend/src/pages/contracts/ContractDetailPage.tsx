@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { contractApi } from '../../services/contractApi';
 import { useAppStore } from '../../store/useAppStore';
-import { contractStatusLabels, salaryTypeLabels, type ContractDetail } from '../../types/contract';
+import { contractStatusLabels, contractTypeLabel, salaryTypeLabels, type ContractDetail } from '../../types/contract';
 import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
 import { formatDate, formatDateOnly, formatVnd } from '../../utils/format';
@@ -53,7 +53,6 @@ export default function ContractDetailPage() {
         <div>
           <span className="eyebrow">HỢP ĐỒNG LAO ĐỘNG</span>
           <h1>Chi tiết hợp đồng</h1>
-          <p className="muted">Thông tin hợp đồng, người lao động và điều khoản lương đang áp dụng.</p>
         </div>
         <button className="button primary" type="button" onClick={() => navigate(`/contracts/${c.contractId}/edit`)}>
           <Icon name="edit" size={18} /> Chỉnh sửa
@@ -63,15 +62,16 @@ export default function ContractDetailPage() {
       {notice && <Alert variant="success"><span>{notice}</span><button className="icon-button" aria-label="Đóng thông báo" onClick={() => setNotice('')}><Icon name="close" size={15} /></button></Alert>}
 
       <div className="panel account-form">
-        <div className="employee-preview" style={{ margin: '20px 27px 0', border: '1px solid #dce8e5' }}>
-          <span className="avatar" style={{ width: 50, height: 50 }}><Icon name="fileText" size={20} /></span>
-          <div style={{ flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: 16 }}>{c.contractCode || 'Chưa có số hợp đồng'}</strong>
+        {/* Tóm tắt hợp đồng gọn trong 2 dòng; dùng class riêng để badge trạng thái giữ đúng màu */}
+        <div className="contract-summary">
+          <span className="contract-summary-icon"><Icon name="fileText" size={16} /></span>
+          <div className="contract-summary-main">
+            <div className="contract-summary-line">
+              <strong>{c.contractCode || 'Chưa có số hợp đồng'}</strong>
               <span className={`directory-status ${c.displayStatus}`}><i />{contractStatusLabels[c.displayStatus]}</span>
+              <span className="contract-summary-meta">{contractTypeLabel(c.contractType)} · {formatDateOnly(c.effectiveFrom)} – {c.effectiveTo ? formatDateOnly(c.effectiveTo) : 'Không thời hạn'}</span>
             </div>
-            <span>{c.contractType} · {formatDateOnly(c.effectiveFrom)} – {c.effectiveTo ? formatDateOnly(c.effectiveTo) : 'Không thời hạn'}</span>
-            <small>{c.staffName} · {c.staffCode}</small>
+            <div className="contract-summary-staff">{c.staffName} · {c.staffCode}</div>
           </div>
         </div>
 
@@ -79,7 +79,7 @@ export default function ContractDetailPage() {
         <div className="form-section">
           <div className="form-grid" style={{ marginTop: 0 }}>
             <Field id="cd-code" label="Số hợp đồng" value={c.contractCode || '—'} />
-            <Field id="cd-type" label="Loại hợp đồng" value={c.contractType} />
+            <Field id="cd-type" label="Loại hợp đồng" value={contractTypeLabel(c.contractType)} />
           </div>
           <div className="form-grid">
             <Field id="cd-from" label="Hiệu lực từ" value={formatDateOnly(c.effectiveFrom)} />

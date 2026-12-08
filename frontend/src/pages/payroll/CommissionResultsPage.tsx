@@ -293,18 +293,13 @@ export default function CommissionResultsPage() {
   }
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 max-w-7xl mx-auto workspace-list-page">
+    <div className="space-y-4 workspace-list-page commission-results-page">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
+      <div className="commission-heading flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
             Kết quả tính Hoa hồng Thủ thuật
           </h1>
-          {!isAccountant && (
-            <p className="text-sm text-slate-500 mt-1">
-              Theo dõi bảng kết quả hoa hồng thủ thuật của nhân sự thuộc khoa bạn quản lý.
-            </p>
-          )}
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -354,8 +349,8 @@ export default function CommissionResultsPage() {
       {error && <Alert variant="error">{error}</Alert>}
 
       {isDeptHead && (
-        <div className="rounded-lg bg-sky-50/80 border border-sky-200 p-3 text-xs text-sky-800 flex items-center gap-2">
-          <Icon name="building" size={16} />
+        <div className="rounded-lg bg-sky-50/80 border border-sky-200 px-3 py-2 text-[11px] text-sky-800 flex items-center gap-2">
+          <Icon name="building" size={14} />
           <span>
             Bạn đang xem bảng hoa hồng tự động lọc cho <strong>khoa/phòng ban của bạn</strong>.
           </span>
@@ -363,7 +358,7 @@ export default function CommissionResultsPage() {
       )}
 
       {/* Filter Bar */}
-      <div className="card p-4 bg-white shadow-xs border border-slate-200 rounded-xl space-y-3">
+      <div className="commission-filter-card card p-3 bg-white shadow-xs border border-slate-200 rounded-xl space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -430,76 +425,76 @@ export default function CommissionResultsPage() {
 
       {/* KPI Cards */}
       {data?.summary && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <div className="bg-white rounded-xl border border-emerald-200 p-4 shadow-xs">
-            <span className="text-xs font-medium text-slate-500 block mb-1">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          <div className="bg-white rounded-xl border border-emerald-200 px-3 py-2.5 shadow-xs">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 block mb-0.5">
               Tổng hoa hồng kỳ {payMonth}
             </span>
-            <strong className="text-xl font-bold text-emerald-700 block">
+            <strong className="text-base font-bold tabular-nums text-emerald-700 block">
               {formatVnd(data.summary.totalCommissionAmount)}
             </strong>
-            <span className="text-[11px] text-slate-400 mt-1 block">
+            <span className="text-[10px] text-slate-400 mt-0.5 block">
               Doanh thu: {formatVnd(data.summary.totalChargedAmount)}
             </span>
           </div>
 
-          <div className="bg-white rounded-xl border border-sky-200 p-4 shadow-xs">
-            <span className="text-xs font-medium text-slate-500 block mb-1">
+          <div className="bg-white rounded-xl border border-sky-200 px-3 py-2.5 shadow-xs">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 block mb-0.5">
               Số ca thủ thuật hợp lệ
             </span>
-            <strong className="text-xl font-bold text-sky-800 block">
+            <strong className="text-base font-bold tabular-nums text-sky-800 block">
               {data.summary.totalSlips} ca
             </strong>
-            <span className="text-[11px] text-sky-600 mt-1 block">
+            <span className="text-[10px] text-sky-600 mt-0.5 block">
               Trạng thái Đã hoàn thành
             </span>
           </div>
 
-          <div className="bg-white rounded-xl border border-indigo-200 p-4 shadow-xs">
-            <span className="text-xs font-medium text-slate-500 block mb-1">
+          <div className="bg-white rounded-xl border border-indigo-200 px-3 py-2.5 shadow-xs">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 block mb-0.5">
               Nhân sự được hưởng
             </span>
-            <strong className="text-xl font-bold text-indigo-900 block">
+            <strong className="text-base font-bold tabular-nums text-indigo-900 block">
               {data.summary.totalStaff} người
             </strong>
-            <span className="text-[11px] text-indigo-600 mt-1 block">
+            <span className="text-[10px] text-indigo-600 mt-0.5 block">
               Được phân công vai trò
             </span>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-            <span className="text-xs font-medium text-slate-500 block mb-1">
+          <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 shadow-xs">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 block mb-0.5">
               Đồng bộ Bảng lương
             </span>
-            <strong className="text-xl font-bold text-slate-800 block">
+            <strong className="text-base font-bold tabular-nums text-slate-800 block">
               {data.summary.linkedPayslipCount} / {data.summary.totalStaff}
             </strong>
-            <span className="text-[11px] text-slate-500 mt-1 block">
+            <span className="text-[10px] text-slate-500 mt-0.5 block">
               Phiếu lương đã cập nhật
             </span>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-            <span className="text-xs font-medium text-slate-500 block mb-1">
+          <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 shadow-xs">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 block mb-0.5">
               Trạng thái kỳ lương
             </span>
-            <div className="mt-1">
+            <div className="mt-0.5">
               {data.summary.isPayrollLocked ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                   <Icon name="lock" size={13} />
                   Đã khóa (Locked)
                 </span>
               ) : data.summary.isStale ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-300">
                   ⚠ Cần tính lại (Stale)
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   ✓ Đang mở (Open)
                 </span>
               )}
             </div>
-            <span className="text-[11px] text-slate-400 mt-1 block">
+            <span className="text-[10px] text-slate-400 mt-0.5 block">
               {data.summary.isPayrollLocked
                 ? 'Không thể chạy lại tính toán'
                 : data.summary.isStale
@@ -560,7 +555,7 @@ export default function CommissionResultsPage() {
         />
 
         {data && data.total > 0 && (
-          <div className="p-4 border-t border-slate-200">
+          <div className="px-4 py-2 border-t border-slate-200">
             <Pagination
               page={page}
               pageSize={pageSize}

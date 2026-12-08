@@ -79,6 +79,12 @@ public sealed class MyLeaveRequestsController(
     public Task<List<LeaveRequestSummaryDto>> ListMyLeaveRequests([FromQuery] string? status, CancellationToken ct)
         => leaveService.ListMyLeaveRequestsAsync(GetCurrentUserId(), status, ct);
 
+    /// <summary>Xem trước số ngày nghỉ theo lịch đã công bố của chính nhân viên.</summary>
+    [HttpGet("working-days")]
+    public async Task<ActionResult<object>> CountWorkingDays(
+        [FromQuery] DateOnly startDate, [FromQuery] DateOnly endDate, CancellationToken ct)
+        => Ok(new { days = await leaveService.CountMyLeaveDaysAsync(GetCurrentUserId(), startDate, endDate, ct) });
+
     [HttpGet("{id:guid}")]
     public Task<LeaveRequestDetailDto> GetLeaveRequestDetail(Guid id, CancellationToken ct)
         => leaveService.GetLeaveRequestDetailAsync(GetCurrentUserId(), id, ct);

@@ -21,6 +21,16 @@ import ContractCompensationForm from '../../components/payroll/ContractCompensat
 import StaffAllowanceForm from '../../components/payroll/StaffAllowanceForm';
 import DeactivateModal from '../../components/payroll/DeactivateModal';
 import { useStandardWorkingDays } from '../../hooks/useStandardWorkingDays';
+import { contractTypeLabel } from '../../types/contract';
+
+/** Phụ cấp mới chỉ gán từ ngày sau kỳ lương đã chốt gần nhất và không trước ngày bắt đầu hợp đồng. */
+function allowanceMinDate(contract: { effectiveFrom: string; lockedThrough?: string | null }): string {
+  if (!contract.lockedThrough) return contract.effectiveFrom;
+  const d = new Date(`${contract.lockedThrough}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  const firstOpen = d.toISOString().slice(0, 10);
+  return firstOpen > contract.effectiveFrom ? firstOpen : contract.effectiveFrom;
+}
 
 export default function CompensationPage() {
   const [allContracts, setAllContracts] = useState<ContractSummary[]>([]);
@@ -274,7 +284,7 @@ export default function CompensationPage() {
       `"${c.staffName}"`,
       `"${c.departmentName || ''}"`,
       `"${c.siteName || ''}"`,
-      `"${c.contractType || ''}"`,
+      `"${contractTypeLabel(c.contractType)}"`,
       c.salaryType === 'daily' ? 'Lương ngày' : 'Lương tháng',
       c.monthlySalary ?? '',
       c.dailyRate ?? '',
@@ -489,7 +499,7 @@ export default function CompensationPage() {
                 render: c => (
                   <div>
                     <span className="font-mono text-xs font-semibold">{c.contractCode || 'Chưa có mã'}</span>
-                    <div className="text-xs text-slate-600">{c.contractType}</div>
+                    <div className="text-xs text-slate-600">{contractTypeLabel(c.contractType)}</div>
                   </div>
                 ),
               },
@@ -655,7 +665,7 @@ export default function CompensationPage() {
           title={`Thiết lập đãi ngộ - ${selectedContract.staffName} (${selectedContract.staffCode})`}
           subtitle={
             <span>
-              Hợp đồng: <strong className="text-slate-700">{selectedContract.contractCode || 'Chưa có mã'}</strong> · {selectedContract.contractType}
+              Hợp đồng: <strong className="text-slate-700">{selectedContract.contractCode || 'Chưa có mã'}</strong> · {contractTypeLabel(selectedContract.contractType)}
             </span>
           }
           busy={savingContract}
@@ -800,6 +810,7 @@ export default function CompensationPage() {
         >
           <StaffAllowanceForm
             initial={editingAllowance}
+            minDate={allowanceMinDate(selectedContract)}
             allowanceTypes={allowanceTypes}
             onSave={handleSaveStaffAllowance}
             onClose={() => setAllowanceModalOpen(false)}
@@ -829,7 +840,7 @@ export default function CompensationPage() {
           title={`Lịch sử mức lương hợp đồng`}
           subtitle={
             <span>
-              Nhân viên: <strong className="text-slate-700">{historyContract.staffName}</strong> ({historyContract.staffCode}) · Hợp đồng: <strong className="text-slate-700">{historyContract.contractCode || 'Chưa có mã'}</strong> ({historyContract.contractType})
+              Nhân viên: <strong className="text-slate-700">{historyContract.staffName}</strong> ({historyContract.staffCode}) · Hợp đồng: <strong className="text-slate-700">{historyContract.contractCode || 'Chưa có mã'}</strong> ({contractTypeLabel(historyContract.contractType)})
             </span>
           }
           busy={loadingHistory}

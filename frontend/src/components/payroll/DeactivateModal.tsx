@@ -77,7 +77,7 @@ export default function DeactivateModal({
               className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 box-border"
             />
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
-              Mặc định là ngày hôm nay. Không được chọn ngày rơi vào kỳ lương đã khóa.
+              Mặc định là ngày hôm nay. Không được chọn ngày rơi vào tháng lương đã chốt.
             </p>
           </div>
 

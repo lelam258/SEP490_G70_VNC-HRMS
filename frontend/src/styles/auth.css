@@ -1194,3 +1194,49 @@
     max-height: none;
   }
 }
+
+/* Đặt lại mật khẩu: thu gọn khoảng cách để cả form nằm gọn trong một màn hình, không phải cuộn */
+.vnc .login-panel-left .login-form {
+  margin-top: 0;
+}
+
+.vnc .login-form .auth-field label {
+  margin-bottom: 5px;
+}
+
+.vnc .login-form .field-hint {
+  margin: 4px 0 10px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.vnc .login-form .auth-field + .auth-field {
+  margin-top: 10px;
+}
+
+.vnc .login-form .alert {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.vnc .login-form .login-submit {
+  margin-top: 14px;
+  min-height: 43px;
+}
+
+.vnc .auth-secondary-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+@media (max-width: 1024px) {
+  .vnc .login-panel-left:has(.login-form) {
+    padding: 20px 24px 12px;
+  }
+}

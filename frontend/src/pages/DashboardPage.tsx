@@ -5,9 +5,15 @@ import { roleLabels, type Role } from '../types/accounts';
 import Icon from '../components/ui/Icon';
 import { payrollPeriodApi } from '../services/payrollPeriodApi';
 import { compensationApi } from '../services/compensationApi';
+import { dashboardApi, type SiteStaffCount } from '../services/dashboardApi';
 import type { PayrollPeriod } from '../types/payrollPeriod';
 import type { ContractSummary } from '../types/payroll';
 import { formatVnd } from '../utils/format';
+import { AdminAccountPanels, AdminAccountStats, useAdminAccountOverview } from '../components/dashboard/AdminAccountOverview';
+import { HrManagerLeaveReminder, HrManagerPanels, HrManagerStats, useHrManagerOverview } from '../components/dashboard/HrManagerOverview';
+import { HrStaffPanels, HrStaffStats, useHrStaffOverview } from '../components/dashboard/HrStaffOverview';
+import { EmployeePanels, EmployeeStats, useEmployeeOverview } from '../components/dashboard/EmployeeOverview';
+import { DepartmentHeadPanels, DepartmentHeadStats, useDepartmentHeadOverview } from '../components/dashboard/DepartmentHeadOverview';
 
 function formatMonthDisplay(payMonth: string): string {
   const parts = payMonth.split('-');
@@ -30,6 +36,27 @@ export default function DashboardPage() {
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [contracts, setContracts] = useState<ContractSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [siteStaff, setSiteStaff] = useState<SiteStaffCount[] | null>(null);
+  const isAdmin = user?.role === 'admin';
+  const adminOverview = useAdminAccountOverview(isAdmin);
+  const isHrManager = user?.role === 'hr_manager';
+  const hrOverview = useHrManagerOverview(isHrManager);
+  const isHrStaff = user?.role === 'hr_staff';
+  const hrStaffOverview = useHrStaffOverview(isHrStaff);
+  const isDeptHead = user?.role === 'department_head';
+  const deptHeadOverview = useDepartmentHeadOverview(isDeptHead);
+  const isEmployee = user?.role === 'employee';
+  const employeeOverview = useEmployeeOverview(isEmployee);
+
+  // Phân bổ nhân sự theo cơ sở lấy từ dữ liệu thật
+  useEffect(() => {
+    if (isAdmin || isEmployee) return;
+    let mounted = true;
+    dashboardApi.siteStaff()
+      .then(rows => { if (mounted) setSiteStaff(rows); })
+      .catch(() => { if (mounted) setSiteStaff([]); });
+    return () => { mounted = false; };
+  }, [isAdmin, isEmployee]);
 
   useEffect(() => {
     let mounted = true;
@@ -277,10 +304,24 @@ export default function DashboardPage() {
         </section>
       )}
 
+      {/* Admin: chỉ số quản lý tài khoản */}
+      {isAdmin && <AdminAccountStats data={adminOverview.data} />}
+      {/* HR Manager: chỉ số quản lý nhân sự */}
+      {isHrManager && <HrManagerStats data={hrOverview} />}
+      {/* HR Staff: chỉ số lịch & chấm công */}
+      {isHrStaff && <HrStaffStats data={hrStaffOverview} />}
+      {/* Trưởng khoa: nghỉ phép chờ duyệt, tuân thủ & phiếu thủ thuật của khoa */}
+      {isDeptHead && <DepartmentHeadStats data={deptHeadOverview} />}
+      {/* Nhân viên y tế: ca hôm nay, nghỉ phép, phiếu lương, CME của chính mình */}
+      {isEmployee && <EmployeeStats data={employeeOverview} />}
+
       {/* 3. Nội dung chính: 2 Cột Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Cột trái: Bảng Kỳ lương gần đây (chiếm 2 cột) */}
+        {/* Cột trái: Admin xem phân quyền & thay đổi tài khoản; vai trò khác xem kỳ lương và phân bổ nhân sự (chiếm 2 cột) */}
         <div className="lg:col-span-2 space-y-4">
+          {isAdmin ? <AdminAccountPanels data={adminOverview.data} error={adminOverview.error} /> : (<>
+          {/* HR Manager: hợp đồng sắp hết hạn & nhân sự cần chú ý; vai trò khác: kỳ tính lương gần đây */}
+          {isHrManager ? <HrManagerPanels data={hrOverview} /> : isHrStaff ? <HrStaffPanels data={hrStaffOverview} /> : isDeptHead ? <DepartmentHeadPanels data={deptHeadOverview} /> : isEmployee ? <EmployeePanels data={employeeOverview} /> : (
           <section className="panel bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xs overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
@@ -368,41 +409,42 @@ export default function DashboardPage() {
               </div>
             )}
           </section>
+          )}
 
-          {/* Cơ sở y tế trực thuộc */}
+          {/* Cơ sở y tế trực thuộc (nhân viên không cần xem) */}
+          {!isEmployee && (
           <section className="panel bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-2xs">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-2">
               <Icon name="building" size={16} />
               <span>Phân bổ nhân sự theo Cơ sở Y tế</span>
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3 rounded-lg border border-slate-200/80 bg-slate-50/50 flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-xs text-slate-800">Cơ sở 1 - Phòng khám Đa khoa Quốc tế</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Bác sĩ, Điều dưỡng, Khoa chẩn đoán hình ảnh</div>
-                </div>
-                <div className="text-right shrink-0 ml-3">
-                  <span className="text-sm font-bold text-sky-700">15</span>
-                  <div className="text-[10px] text-slate-500">nhân sự</div>
-                </div>
+            {siteStaff === null ? (
+              <div className="text-xs text-slate-500">Đang tải…</div>
+            ) : siteStaff.length === 0 ? (
+              <div className="text-xs text-slate-500">Chưa có dữ liệu cơ sở.</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {siteStaff.map(site => (
+                  <div key={site.siteId ?? 'unassigned'} className="p-3 rounded-lg border border-slate-200/80 bg-slate-50/50 flex items-center justify-between">
+                    <div>
+                      <div className="font-semibold text-xs text-slate-800">{site.name}</div>
+                    </div>
+                    <div className="text-right shrink-0 ml-3">
+                      <span className="text-sm font-bold text-sky-700">{site.staffCount}</span>
+                      <div className="text-[10px] text-slate-500">nhân sự</div>
+                    </div>
+                  </div>
+                ))}
               </div>
-
-              <div className="p-3 rounded-lg border border-slate-200/80 bg-slate-50/50 flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-xs text-slate-800">Cơ sở 2 - Trung tâm Kỹ thuật cao</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Khoa Xét nghiệm, Dược, Kế toán & Hành chính</div>
-                </div>
-                <div className="text-right shrink-0 ml-3">
-                  <span className="text-sm font-bold text-sky-700">10</span>
-                  <div className="text-[10px] text-slate-500">nhân sự</div>
-                </div>
-              </div>
-            </div>
+            )}
           </section>
+          )}
+          </>)}
         </div>
 
         {/* Cột phải: Lối tắt thao tác nhanh & Tiện ích (chiếm 1 cột) */}
         <div className="space-y-4">
+          {isHrManager && <HrManagerLeaveReminder data={hrOverview} />}
           {/* Quick Actions Panel */}
           <section className="panel bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-2xs">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-2">
@@ -635,6 +677,37 @@ export default function DashboardPage() {
                     </div>
                     <span className="text-slate-400 text-xs">→</span>
                   </Link>
+
+                  {isEmployee && (
+                    <>
+                      <Link
+                        to="/me/payslips"
+                        className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-100 hover:border-emerald-200 hover:bg-emerald-50/50 transition-all group block"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                          <Icon name="fileText" size={16} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-800 group-hover:text-emerald-700">Phiếu lương của tôi</div>
+                          <div className="text-[11px] text-slate-500 truncate">Xem & tải phiếu lương hàng tháng</div>
+                        </div>
+                        <span className="text-slate-400 group-hover:text-emerald-600 text-xs">→</span>
+                      </Link>
+                      <Link
+                        to="/me/payroll-inquiries/new"
+                        className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-100 hover:border-sky-200 hover:bg-sky-50/50 transition-all group block"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                          <Icon name="mail" size={16} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-800 group-hover:text-sky-700">Gửi thắc mắc lương</div>
+                          <div className="text-[11px] text-slate-500 truncate">Phản hồi sai lệch trên phiếu lương</div>
+                        </div>
+                        <span className="text-slate-400 group-hover:text-sky-600 text-xs">→</span>
+                      </Link>
+                    </>
+                  )}
                 </>
               )}
 

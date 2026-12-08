@@ -692,27 +692,23 @@ export default function MyLeaveRequestsPage() {
           title="Xác nhận thu hồi đơn nghỉ phép"
           onClose={() => setWithdrawingRequest(null)}
           busy={isWithdrawing}
+          maxWidth="460px"
+          className="leave-withdraw-dialog"
         >
-          <div style={{ padding: '1.25rem 1.5rem' }}>
+          <div className="px-5 py-4">
             {withdrawError && <Alert variant="error">{withdrawError}</Alert>}
-            <div style={{
-              display: 'flex',
-              gap: '12px',
-              alignItems: 'flex-start',
-              padding: '1rem',
-              backgroundColor: '#fffbeb',
-              border: '1px solid #fef3c7',
-              borderRadius: '8px',
-              marginBottom: '1.25rem'
-            }}>
-              <span style={{ fontSize: '20px', lineHeight: 1 }}>⚠️</span>
-              <p style={{ margin: 0, fontSize: '0.875rem', color: '#92400e', lineHeight: 1.5 }}>
-                Bạn có chắc chắn muốn thu hồi đơn nghỉ phép{' '}
-                <strong>{withdrawingRequest.leaveTypeName}</strong> (
-                {formatDateOnly(withdrawingRequest.startDate)} — {formatDateOnly(withdrawingRequest.endDate)}) không? Hành động này không thể hoàn tác.
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2.5 mb-4">
+              <span className="text-sm leading-5 shrink-0" aria-hidden="true">⚠️</span>
+              <p className="m-0 text-xs leading-5 text-amber-800">
+                Bạn có chắc chắn muốn thu hồi đơn{' '}
+                <strong>{withdrawingRequest.leaveTypeName.charAt(0).toLowerCase() + withdrawingRequest.leaveTypeName.slice(1)}</strong>{' '}
+                {withdrawingRequest.startDate === withdrawingRequest.endDate
+                  ? `ngày ${formatDateOnly(withdrawingRequest.startDate)}`
+                  : `từ ngày ${formatDateOnly(withdrawingRequest.startDate)} đến ngày ${formatDateOnly(withdrawingRequest.endDate)}`}{' '}
+                không? Sau khi thu hồi, đơn sẽ không thể khôi phục.
               </p>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
                 className="button secondary"

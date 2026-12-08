@@ -151,7 +151,7 @@ export default function MyCertificateCreateModal({ onClose, onSave, busy = false
       onClose={onClose}
       busy={busy || uploading}
     >
-      <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+      <form onSubmit={handleSubmit} className="p-6 space-y-4">
         {error && <Alert variant="error">{error}</Alert>}
 
         {/* Notice */}

@@ -49,6 +49,25 @@ public sealed class LeaveRequestService(
         return detail ?? throw new AppException(404, "Không tìm thấy đơn nghỉ phép.");
     }
 
+    public async Task<decimal> CountMyLeaveDaysAsync(Guid userId, DateOnly startDate, DateOnly endDate, CancellationToken ct)
+    {
+        var staff = await repository.FindStaffByUserIdAsync(userId, ct)
+            ?? throw new AppException(404, NotFoundStaffMessage);
+        if (!staff.DepartmentId.HasValue)
+        {
+            throw new AppException(400, "Nhân viên chưa được phân bổ khoa/phòng để duyệt đơn.");
+        }
+        return await CountLeaveDaysAsync(staff.StaffId, staff.DepartmentId.Value, startDate, endDate, ct);
+    }
+
+    /// <summary>Số ngày nghỉ theo lịch đã công bố của nhân viên; tuần chưa có lịch tạm tính T2–T7.</summary>
+    private async Task<decimal> CountLeaveDaysAsync(Guid staffId, Guid departmentId, DateOnly startDate, DateOnly endDate, CancellationToken ct)
+    {
+        LeaveRules.ValidateDates(startDate, endDate);
+        var (publishedWeeks, workDates) = await repository.GetPublishedWorkScheduleAsync(staffId, departmentId, startDate, endDate, ct);
+        return LeaveRules.CountLeaveDays(startDate, endDate, publishedWeeks, workDates);
+    }
+
     public async Task<LeaveRequestDetailDto> CreateLeaveRequestAsync(Guid userId, CreateLeaveRequestInput input, CancellationToken ct)
     {
         await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);

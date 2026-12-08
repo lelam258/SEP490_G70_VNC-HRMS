@@ -311,6 +311,8 @@ public sealed partial class PayrollPeriodService(
     {
         ValidateMonth(request.PayMonth);
         var normalizedMonth = request.PayMonth.Trim();
+        var (createYear, createMonth) = PayrollPeriodRules.ParsePayMonth(normalizedMonth);
+        PayrollPeriodRules.EnsureCanCreatePeriod(createYear, createMonth, TimeHelper.TodayInVietnam());
 
         var existing = await repository.FindByMonthAsync(normalizedMonth, ct);
         if (existing is not null)
@@ -726,8 +728,11 @@ public sealed partial class PayrollPeriodService(
             decimal grossPay = basePay + allowanceTotal + commissionTotal;
             decimal taxableGrossPay = Math.Max(0m, basePay + (allowanceTotal - maternityPay - taxExemptOtPremium) + commissionTotal);
 
-            bool belowUnpaidBhxhCap = policyService is null || att.UnpaidLeaveDays < policyBhxhUnpaidThreshold;
-            decimal insSalary = (taxableGrossPay > 0m && att.MaternityCalendarDays < 14m && belowUnpaidBhxhCap && contract is not null && insuranceEligible)
+            // Nghỉ không hưởng lương (kể cả thai sản) từ ngưỡng quy định (mặc định 14 ngày) trở lên trong tháng thì không đóng bảo hiểm.
+            bool isInsuranceExempt = policyService is not null
+                ? (att.LeaveDaysWithoutSalary >= policyBhxhUnpaidThreshold || att.MaternityCalendarDays >= policyBhxhUnpaidThreshold)
+                : PayrollPeriodRules.IsInsuranceExemptMonth(att);
+            decimal insSalary = (taxableGrossPay > 0m && !isInsuranceExempt && contract is not null && insuranceEligible)
                 ? (insuranceBasis ?? 5_061_100m)
                 : 0m;
             bool isUnion = taxableGrossPay > unionFeeFixed && staff.IsUnionMember;
@@ -995,6 +1000,13 @@ public sealed partial class PayrollPeriodService(
             throw new AppException(400, "Vui lòng xác nhận bảng lương trước khi chốt & khóa sổ chính thức.");
         }
 
+        // Chốt rồi thì nhân viên không thắc mắc được nữa, nên phải xử lý xong mọi thắc mắc của kỳ trước khi chốt.
+        var openInquiries = await repository.CountOpenInquiriesAsync(normalizedMonth, ct);
+        if (openInquiries > 0)
+        {
+            throw new AppException(400, $"Còn {openInquiries} thắc mắc lương của kỳ này chưa xử lý. Vui lòng giải quyết hoặc từ chối trước khi chốt sổ.");
+        }
+
         var (attendanceLocked, proceduresVerified) = await repository.GetPeriodReadinessAsync(normalizedMonth, ct);
         if (!attendanceLocked)
         {
@@ -1111,6 +1123,17 @@ public sealed partial class PayrollPeriodService(
             throw new AppException(400, "Số ngày công phải nằm trong khoảng 0 đến 31.");
         }
 
+        if (!PayrollPeriodRules.IsHalfDayStep(request.WorkDays))
+        {
+            throw new AppException(400, "Số ngày công chỉ nhận số nguyên hoặc nửa công (VD: 2 hoặc 2,5).");
+        }
+
+        if ((request.NoonDutyCount.HasValue && !PayrollPeriodRules.IsWholeCount(request.NoonDutyCount.Value))
+            || (request.EveningDutyCount.HasValue && !PayrollPeriodRules.IsWholeCount(request.EveningDutyCount.Value)))
+        {
+            throw new AppException(400, "Số ca trực phải là số nguyên.");
+        }
+
         if (request.OnCallDays is < 0m or > 62m)
         {
             throw new AppException(400, "Số ca trực phải nằm trong khoảng 0 đến 62.");
@@ -1193,18 +1216,34 @@ public sealed partial class PayrollPeriodService(
         decimal commissionTotal = Math.Round(request.CommissionTotal, 2, MidpointRounding.AwayFromZero);
         decimal grossPay = Math.Round(basePay + allowanceTotal + commissionTotal, 2, MidpointRounding.AwayFromZero);
 
-        decimal insSalary = grossPay > 0m
+        var existingAllowances = await repository.GetPayslipAllowancesAsync(payslip.PayslipId, ct);
+        (decimal EveningCount, decimal NoonCount, decimal EveningRate, decimal NoonRate)? explicitDuty =
+            hasExplicitDuties
+                ? (eveningDutyCount ?? 0m, noonDutyCount ?? 0m, dutyNightRate, dutyNoonRate)
+                : null;
+        var syncedAllowances = SyncAllowancesForInlineEdit(
+            payslip.PayslipId, allowanceTotal, existingAllowances, explicitDuty);
+
+        // Trợ cấp thai sản do BHXH chi trả: không tính thuế TNCN, không đóng bảo hiểm, cộng thẳng vào thực lĩnh.
+        decimal maternityPay = PayrollPeriodRules.SplitPayslipAllowances(syncedAllowances, allowanceTotal).MaternityPay;
+        decimal taxableGrossPay = Math.Max(0m, grossPay - maternityPay);
+        var inlineLeaveMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
+            new DateOnly(inlineYear, inlineMonth, 1), inlineMonthEnd, [], [],
+            ctx.ApprovedLeavesInMonth.Where(x => x.StaffId == payslip.StaffId), ctx.LeaveTypesIsPaid);
+        bool insuranceExempt = PayrollPeriodRules.IsInsuranceExemptMonth(inlineLeaveMetrics);
+
+        decimal insSalary = taxableGrossPay > 0m && !insuranceExempt
             ? (contract is not null
                 ? (insuranceEligible ? (insuranceBasis ?? 5_061_100m) : 0m)
                 : (payslip.InsuranceSalaryBase ?? 0m))
             : 0m;
 
         bool isUnionMember = staff?.IsUnionMember ?? ((payslip.OtherDeduction ?? 0m) > 0m);
-        bool isUnion = grossPay > unionFeeFixed && isUnionMember;
+        bool isUnion = taxableGrossPay > unionFeeFixed && isUnionMember;
         int dependentCount = staff?.DependentCount ?? payslip.DependentCount ?? 0;
 
         var formulaResult = PayrollFormula.Calculate(new PayrollFormulaInput(
-            TotalIncome: grossPay,
+            TotalIncome: taxableGrossPay,
             InsuranceSalary: insSalary,
             IsUnionMember: isUnion,
             DependentCount: dependentCount,
@@ -1225,13 +1264,6 @@ public sealed partial class PayrollPeriodService(
         ));
 
         var now = DateTime.UtcNow;
-        var existingAllowances = await repository.GetPayslipAllowancesAsync(payslip.PayslipId, ct);
-        (decimal EveningCount, decimal NoonCount, decimal EveningRate, decimal NoonRate)? explicitDuty =
-            hasExplicitDuties
-                ? (eveningDutyCount ?? 0m, noonDutyCount ?? 0m, dutyNightRate, dutyNoonRate)
-                : null;
-        var syncedAllowances = SyncAllowancesForInlineEdit(
-            payslip.PayslipId, allowanceTotal, existingAllowances, explicitDuty);
         var deductionLines = BuildDeductionLines(payslip.PayslipId, insSalary, ctx, formulaResult, now);
 
         var oldSnapshot = new
@@ -1262,7 +1294,7 @@ public sealed partial class PayrollPeriodService(
         payslip.TaxableIncome = formulaResult.Step4_TaxableIncome;
         payslip.TaxDeduction = Math.Round(formulaResult.Step5_PitTax, 0, MidpointRounding.AwayFromZero);
         payslip.OtherDeduction = Math.Round(formulaResult.Step2_UnionFeeDeduction, 0, MidpointRounding.AwayFromZero);
-        payslip.NetPay = formulaResult.Step6_TakeHome;
+        payslip.NetPay = formulaResult.Step6_TakeHome + maternityPay;
         payslip.Status = "draft";
         payslip.IsLocked = false;
         payslip.DeptApprovedBy = userId;
@@ -1306,9 +1338,6 @@ public sealed partial class PayrollPeriodService(
         return detail!;
     }
 
-    private static bool IsFinalizedStatus(string? status)
-        => status is not null && status.Trim().ToLowerInvariant() is "finalized" or "locked" or "paid";
-
     private static PayslipDetailDto SanitizeForEmployee(PayslipDetailDto detail)
     {
         // Ẩn ghi chú rà soát nội bộ của kế toán khi hiển thị cho nhân viên (SRS 6.13)
@@ -1347,19 +1376,19 @@ public sealed partial class PayrollPeriodService(
         var staffId = await RequireStaffIdAsync(userId, ct);
 
         var period = await repository.FindByMonthAsync(normalizedMonth, ct);
-        if (period is null || !IsFinalizedStatus(period.Status))
+        if (period is null || !PayrollPeriodRules.IsReleasedStatus(period.Status))
         {
-            // A1 - MSG10: Kỳ lương chưa được chốt
+            // A1 - MSG10: Phiếu lương chỉ phát hành cho nhân viên sau khi kế toán xác nhận bảng lương
             return new MyPayslipMonthLookupDto(
                 PayMonth: normalizedMonth,
                 Availability: "not_finalized",
-                Message: "Bảng lương kỳ này chưa được chốt, phiếu lương chưa khả dụng.",
+                Message: "Bảng lương kỳ này chưa được phát hành, phiếu lương chưa khả dụng.",
                 Payslip: null
             );
         }
 
         var ps = await repository.FindPayslipByMonthAndStaffAsync(normalizedMonth, staffId, ct);
-        if (ps is null || (ps.IsLocked != true && !IsFinalizedStatus(ps.Status)))
+        if (ps is null || (ps.IsLocked != true && !PayrollPeriodRules.IsReleasedStatus(ps.Status)))
         {
             // A2 - MSG01: Không tìm thấy phiếu lương phù hợp
             return new MyPayslipMonthLookupDto(
@@ -1406,10 +1435,10 @@ public sealed partial class PayrollPeriodService(
         }
 
         var period = await repository.FindByMonthAsync(ps.PayMonth, ct);
-        if (period is null || !IsFinalizedStatus(period.Status) || (ps.IsLocked != true && !IsFinalizedStatus(ps.Status)))
+        if (period is null || !PayrollPeriodRules.IsReleasedStatus(period.Status) || (ps.IsLocked != true && !PayrollPeriodRules.IsReleasedStatus(ps.Status)))
         {
-            // A1 - MSG10: Kỳ lương chưa được chốt
-            throw new AppException(400, "Bảng lương kỳ này chưa được chốt, phiếu lương chưa khả dụng.");
+            // A1 - MSG10: Phiếu lương chỉ phát hành cho nhân viên sau khi kế toán xác nhận bảng lương
+            throw new AppException(400, "Bảng lương kỳ này chưa được phát hành, phiếu lương chưa khả dụng.");
         }
 
         var detail = await repository.GetPayslipDetailAsync(ps.PayMonth, ps.PayslipId, ct)

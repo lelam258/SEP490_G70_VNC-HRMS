@@ -316,6 +316,8 @@ export interface ContractSummary {
   pendingSalaryChange?: ContractSalaryHistory | null;
   staffStatus?: string;
   staffDateLeft?: string | null;
+  /** Ngày cuối của kỳ lương đã chốt gần nhất; lương/phụ cấp mới chỉ áp dụng từ ngày hôm sau. */
+  lockedThrough?: string | null;
 }
 
 export interface StaffAllowance {

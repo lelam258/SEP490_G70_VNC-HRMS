@@ -5,7 +5,7 @@ import MoneyInput from '../ui/MoneyInput';
 import { fileApi } from '../../services/fileApi';
 import type { Employee } from '../../types/accounts';
 import {
-  CONTRACT_TYPES, isIndefiniteContract, salaryTypeLabels,
+  CONTRACT_TYPES, contractTypeLabel, isIndefiniteContract, salaryTypeLabels,
   type ContractDetail, type CreateContractInput, type UpdateContractInput,
 } from '../../types/contract';
 import { formatVnd } from '../../utils/format';
@@ -108,7 +108,7 @@ export default function ContractForm(props: Props) {
         <div>
           <span className="eyebrow">HỢP ĐỒNG LAO ĐỘNG</span>
           <h1>{isCreate ? 'Tạo hợp đồng' : 'Chỉnh sửa hợp đồng'}</h1>
-          <p className="muted">{isCreate ? 'Nhập thông tin theo hợp đồng lao động đã ký.' : `${contract.staffName} · ${contract.staffCode}`}</p>
+          {!isCreate && <p className="muted">{`${contract.staffName} · ${contract.staffCode}`}</p>}
         </div>
       </div>
       <div className="workspace-section-body">
@@ -142,7 +142,7 @@ export default function ContractForm(props: Props) {
               <div>
                 <label htmlFor="contract-type">Loại hợp đồng <span className="required">*</span></label>
                 <select id="contract-type" value={contractType} onChange={e => changeType(e.target.value)}>
-                  {typeOptions.map(t => <option key={t} value={t}>{t}</option>)}
+                  {typeOptions.map(t => <option key={t} value={t}>{contractTypeLabel(t)}</option>)}
                 </select>
               </div>
               {!isCreate && (
@@ -163,7 +163,7 @@ export default function ContractForm(props: Props) {
               <div>
                 <label htmlFor="contract-to">Hiệu lực đến {!indefinite && <span className="required">*</span>}</label>
                 <input id="contract-to" type="date" value={indefinite ? '' : effectiveTo} min={effectiveFrom || undefined} disabled={indefinite} onChange={e => setEffectiveTo(e.target.value)} />
-                {indefinite && <p className="field-hint">Hợp đồng không xác định thời hạn không có ngày kết thúc.</p>}
+                {indefinite && <p className="field-hint">Hợp đồng vô thời hạn không có ngày kết thúc.</p>}
               </div>
             </div>
           </div>
@@ -237,7 +237,7 @@ export default function ContractForm(props: Props) {
           <ul>
             <li><strong>Số hợp đồng</strong> là duy nhất trong hệ thống.</li>
             <li>Mỗi nhân viên chỉ có <strong>một hợp đồng đang áp dụng</strong> tại một thời điểm; thời hạn không được chồng lấn.</li>
-            <li>Hợp đồng <strong>không xác định thời hạn</strong> không có ngày kết thúc; các loại khác bắt buộc có.</li>
+            <li>Hợp đồng <strong>vô thời hạn</strong> không có ngày kết thúc; các loại khác bắt buộc có.</li>
             <li>Hợp đồng đã dùng để tính kỳ lương đã khóa không được đổi ngày bắt đầu hoặc rút ngắn qua tháng đó.</li>
           </ul>
           <div className="guide-note">Bảo hiểm, thuế, phụ cấp và điều chỉnh lương được Kế toán cấu hình ở màn Đãi ngộ hợp đồng.</div>

@@ -72,22 +72,28 @@ export default function PayrollInquiryFormPage() {
     };
   }, [queryMonth, queryPayslipId]);
 
+  // Phiếu còn nhận thắc mắc (đã phát hành, chưa chốt) và phiếu của tháng đã chốt sổ.
+  const openPayslips = useMemo(() => finalizedPayslips.filter((p) => p.inquiryOpen), [finalizedPayslips]);
   const monthPayslip = useMemo(
-    () => finalizedPayslips.find((p) => p.payMonth === payMonth) || null,
+    () => openPayslips.find((p) => p.payMonth === payMonth) || null,
+    [openPayslips, payMonth]
+  );
+  const monthClosed = useMemo(
+    () => finalizedPayslips.some((p) => p.payMonth === payMonth && !p.inquiryOpen),
     [finalizedPayslips, payMonth]
   );
 
-  // Tự động đồng bộ PayslipId khi đổi tháng (nếu tháng đó có phiếu lương đã chốt)
+  // Tự động đồng bộ PayslipId khi đổi tháng (nếu tháng đó có phiếu lương đã phát hành, chưa chốt)
   const handleMonthChange = (nextMonth: string) => {
     setPayMonth(nextMonth);
-    const found = finalizedPayslips.find((p) => p.payMonth === nextMonth);
+    const found = openPayslips.find((p) => p.payMonth === nextMonth);
     setPayslipId(found ? found.payslipId : '');
   };
 
   const handlePayslipSelect = (nextId: string) => {
     setPayslipId(nextId);
     if (nextId) {
-      const found = finalizedPayslips.find((p) => p.payslipId === nextId);
+      const found = openPayslips.find((p) => p.payslipId === nextId);
       if (found) setPayMonth(found.payMonth);
     }
   };
@@ -228,10 +234,10 @@ export default function PayrollInquiryFormPage() {
           </div>
         </div>
 
-        {/* Tham chiếu phiếu lương đã chốt (nếu có) */}
+        {/* Tham chiếu phiếu lương đã phát hành, chưa chốt (nếu có) */}
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-            Phiếu lương tham chiếu (chỉ hiển thị các kỳ đã chốt)
+            Phiếu lương tham chiếu (chỉ các kỳ đã phát hành, chưa chốt sổ)
           </label>
           <select
             disabled={loadingOptions}
@@ -241,15 +247,19 @@ export default function PayrollInquiryFormPage() {
             style={{ height: '38px', minHeight: '38px', paddingTop: 0, paddingBottom: 0, lineHeight: '36px' }}
           >
             <option value="">-- Không gắn phiếu lương cụ thể (hỏi về chấm công / thủ thuật kỳ đang mở) --</option>
-            {finalizedPayslips.map((ps) => (
+            {openPayslips.map((ps) => (
               <option key={ps.payslipId} value={ps.payslipId}>
                 {formatPayMonthLabel(ps.payMonth)} — {ps.workDays} công · Thực lĩnh {formatVnd(ps.netPay)}
               </option>
             ))}
           </select>
-          {!monthPayslip && payMonth && (
+          {monthClosed ? (
+            <p className="text-[11px] text-rose-600 mt-1 mb-0">
+              Kỳ {formatPayMonthLabel(payMonth)} đã chốt lương, không thể gửi thắc mắc.
+            </p>
+          ) : !monthPayslip && payMonth && (
             <p className="text-[11px] text-amber-700 mt-1 mb-0">
-              Kỳ {formatPayMonthLabel(payMonth)} chưa có phiếu lương chính thức được chốt; bạn vẫn có thể gửi thắc mắc về chấm công hoặc thủ thuật phát sinh trong kỳ.
+              Kỳ {formatPayMonthLabel(payMonth)} chưa phát hành phiếu lương; bạn vẫn có thể gửi thắc mắc về chấm công hoặc thủ thuật trong kỳ.
             </p>
           )}
         </div>
@@ -352,7 +362,7 @@ export default function PayrollInquiryFormPage() {
           </button>
           <button
             type="submit"
-            disabled={submitting || uploadingFile}
+            disabled={submitting || uploadingFile || monthClosed}
             className="h-9 px-4 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
           >
             {submitting ? 'Đang gửi...' : 'Gửi thắc mắc'}
