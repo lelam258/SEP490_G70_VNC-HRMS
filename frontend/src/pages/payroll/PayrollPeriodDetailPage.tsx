@@ -715,7 +715,14 @@ export default function PayrollPeriodDetailPage() {
   }, [detail]);
 
   const handleExportCsv = () => {
-    if (!filteredPayslips.length || !detail) return;
+    if (!detail) return;
+    const exportablePayslips = filteredPayslips.filter(
+      (p) => (p.netPay || 0) > 0 || (p.grossPay || 0) > 0
+    );
+    if (!exportablePayslips.length) {
+      setError('Không có nhân viên nào có lương > 0đ để xuất CSV.');
+      return;
+    }
     const header = [
       'Mã nhân viên',
       'Họ và tên',
@@ -738,7 +745,7 @@ export default function PayrollPeriodDetailPage() {
       'Ghi chú rà soát',
     ];
 
-    const rows = filteredPayslips.map((p) => [
+    const rows = exportablePayslips.map((p) => [
       `"${p.staffCode || ''}"`,
       `"${p.staffName || ''}"`,
       `"${p.departmentName || ''}"`,
@@ -1807,7 +1814,14 @@ export default function PayrollPeriodDetailPage() {
                     </div>
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Giờ trực ngoài giờ:</span>
-                      <strong className="text-slate-800 text-right">{payslipDetail.overtimeHours} giờ (× 150%)</strong>
+                      <strong className="text-slate-800 text-right">
+                        {payslipDetail.overtimeHours} giờ
+                        {payslipDetail.overtimeItems && payslipDetail.overtimeItems.length > 1
+                          ? ' (theo bậc 150%/200%/300%)'
+                          : payslipDetail.overtimeHours > 0
+                          ? ' (× 150%)'
+                          : ''}
+                      </strong>
                     </div>
                     <div className="flex justify-between items-center gap-2">
                       <span className="text-slate-500">Trạng thái rà soát:</span>
@@ -1848,16 +1862,27 @@ export default function PayrollPeriodDetailPage() {
                             <strong className="text-slate-800 tabular-nums">{formatVnd(payslipDetail.noonDutyPay)}</strong>
                           </div>
                         )}
-                        {payslipDetail.overtimePay > 0 && (
-                          <div className="flex justify-between py-1 border-b border-dashed border-slate-200">
-                            <span className="text-slate-600">Tiền trực ngoài giờ ({payslipDetail.overtimeHours}h):</span>
-                            <strong className="text-slate-800 tabular-nums">{formatVnd(payslipDetail.overtimePay)}</strong>
-                          </div>
+                        {payslipDetail.overtimeItems && payslipDetail.overtimeItems.length > 0 ? (
+                          payslipDetail.overtimeItems.map((ot) => (
+                            <div key={ot.id} className="flex justify-between py-1 border-b border-dashed border-slate-200">
+                              <span className="text-slate-600">{ot.name}:</span>
+                              <strong className="text-slate-800 tabular-nums">{formatVnd(ot.amount)}</strong>
+                            </div>
+                          ))
+                        ) : (
+                          payslipDetail.overtimePay > 0 && (
+                            <div className="flex justify-between py-1 border-b border-dashed border-slate-200">
+                              <span className="text-slate-600">Tiền trực ngoài giờ ({payslipDetail.overtimeHours}h):</span>
+                              <strong className="text-slate-800 tabular-nums">{formatVnd(payslipDetail.overtimePay)}</strong>
+                            </div>
+                          )
                         )}
                         {payslipDetail.allowances.map((a) => (
                           <div key={a.id} className="flex justify-between py-1 border-b border-dashed border-slate-200">
                             <span className="text-slate-600">
-                              {a.name.startsWith('Trợ cấp thai sản') ? `${a.name}:` : `PC ${a.name}:`}
+                              {a.name.startsWith('Trợ cấp thai sản') || a.name.startsWith('Phụ trội làm ngày')
+                                ? `${a.name}:`
+                                : `PC ${a.name}:`}
                             </span>
                             <strong className="text-slate-800 tabular-nums">{formatVnd(a.amount)}</strong>
                           </div>

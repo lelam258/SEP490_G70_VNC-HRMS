@@ -330,7 +330,17 @@ export default function LeaveRequestFormPage() {
   return (
     <div
       className="panel leave-request-form-container workspace-content-page"
-      style={{ maxWidth: '800px', margin: '0 auto', padding: '1rem 1.25rem' }}
+      style={{
+        maxWidth: '820px',
+        width: '100%',
+        margin: '0 auto',
+        padding: '1rem 1.25rem',
+        height: '100%',
+        maxHeight: 'calc(100vh - 96px)',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+      }}
     >
       <div
         style={{
@@ -339,6 +349,7 @@ export default function LeaveRequestFormPage() {
           justifyContent: 'space-between',
           borderBottom: '1px solid var(--color-border, #e5e7eb)',
           paddingBottom: '0.6rem',
+          flexShrink: 0,
         }}
       >
         <h1 style={{ fontSize: '1.1rem', fontWeight: 600, margin: 0 }}>
@@ -354,7 +365,21 @@ export default function LeaveRequestFormPage() {
         </button>
       </div>
 
-      <div className="workspace-section-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', paddingTop: '0.75rem' }}>
+      <div
+        className="workspace-section-body"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.75rem',
+          paddingTop: '0.75rem',
+          paddingRight: '6px',
+          paddingBottom: '1.5rem',
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+        }}
+      >
         {/* Live Annual Quota & Monthly OT Summary Strip */}
         {quotaSummary && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

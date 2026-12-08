@@ -708,20 +708,31 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
 
         var taxPolicy = await LoadTaxAndInsuranceParametersAsync(monthStart, monthEnd, ct);
         decimal grossPay = ps.GrossPay ?? 0m;
-        decimal taxableGrossPay = Math.Max(0m, grossPay - split.MaternityPay);
         decimal insBase = ps.InsuranceSalaryBase ?? 0m;
         bool hasInsurance = (ps.InsuranceDeduction ?? 0m) > 0m && insBase > 0m;
+        decimal effectivePersonal = (ps.PersonalDeduction ?? 0m) > 0m ? ps.PersonalDeduction!.Value : taxPolicy.PersonalDeduction;
+        int depCount = ps.DependentCount ?? staff?.DependentCount ?? 0;
+        decimal effectiveDependent = (ps.DependentDeduction ?? 0m) > 0m ? ps.DependentDeduction!.Value : depCount * taxPolicy.DependentDeduction;
+
+        decimal taxableGrossPay = Math.Max(0m, grossPay - split.MaternityPay);
+        // Nếu phiếu lương đã lưu TaxableIncome (đã trừ phần chênh OT / phụ trội CN, Lễ miễn thuế TNCN), dựng bảng chi tiết bậc thuế khớp 100% với TaxableIncome đó.
+        if (ps.TaxableIncome.HasValue && string.Equals(termsTaxMethod, "progressive", StringComparison.OrdinalIgnoreCase))
+        {
+            decimal preTaxIns = taxPolicy.DeductInsuranceBeforeTax && hasInsurance ? (ps.InsuranceDeduction ?? 0m) : 0m;
+            decimal preTaxUnion = taxPolicy.DeductUnionFeeBeforeTax && unionFeeDeduction > 0m ? unionFeeDeduction : 0m;
+            taxableGrossPay = ps.TaxableIncome.Value + effectivePersonal + effectiveDependent + preTaxIns + preTaxUnion;
+        }
 
         var formulaResult = PayrollFormula.Calculate(new PayrollFormulaInput(
             TotalIncome: taxableGrossPay,
             InsuranceSalary: hasInsurance ? insBase : 0m,
             IsUnionMember: unionFeeDeduction > 0m,
-            DependentCount: ps.DependentCount ?? staff?.DependentCount ?? 0,
+            DependentCount: depCount,
             TaxMethod: termsTaxMethod,
             OtherDeductions: 0m,
             InsuranceEmployeeRatePercent: taxPolicy.EmployeeInsuranceRatePercent,
             UnionFeeFixed: unionFeeDeduction > 0m ? unionFeeDeduction : 0m,
-            PersonalDeduction: (ps.PersonalDeduction ?? 0m) > 0m ? ps.PersonalDeduction!.Value : taxPolicy.PersonalDeduction,
+            PersonalDeduction: effectivePersonal,
             DependentDeduction: taxPolicy.DependentDeduction,
             FlatThreshold: taxPolicy.FlatThreshold,
             FlatRatePercent: taxPolicy.FlatRatePercent,
@@ -806,7 +817,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             Allowances: split.PureAllowances,
             Deductions: deductions,
             TaxBrackets: formulaResult.Step5_BracketBreakdowns.ToList(),
-            TaxCalculationNote: formulaResult.Step4_Note ?? formulaResult.Step5_Note
+            TaxCalculationNote: formulaResult.Step4_Note ?? formulaResult.Step5_Note,
+            OvertimeItems: split.OvertimeItems
         );
     }
 

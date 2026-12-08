@@ -145,7 +145,8 @@ public sealed record PayslipDetailDto(
     List<PayslipAllowanceItemDto> Allowances,
     List<PayslipDeductionItemDto> Deductions,
     List<Vnc.HRMS.Services.Rules.TaxBracketBreakdownItem> TaxBrackets,
-    string? TaxCalculationNote
+    string? TaxCalculationNote,
+    List<PayslipAllowanceItemDto>? OvertimeItems = null
 );
 
 public sealed record ReviewPayslipRequest(

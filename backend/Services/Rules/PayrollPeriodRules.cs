@@ -379,7 +379,8 @@ public static class PayrollPeriodRules
         List<PayslipAllowanceItemDto> PureAllowances,
         decimal NoonDutyCount = 0m,
         decimal EveningDutyCount = 0m,
-        decimal MaternityPay = 0m
+        decimal MaternityPay = 0m,
+        List<PayslipAllowanceItemDto>? OvertimeItems = null
     );
 
     public static decimal ParseDutyCountFromName(string lineName)
@@ -412,6 +413,7 @@ public static class PayrollPeriodRules
         decimal noonCount = 0m;
         decimal eveningCount = 0m;
         var pureItems = new List<PayslipAllowanceItemDto>();
+        var overtimeItems = new List<PayslipAllowanceItemDto>();
 
         foreach (var line in lines)
         {
@@ -427,10 +429,10 @@ public static class PayrollPeriodRules
             }
             else if (line.AllowanceId is null
                 && (line.Name.StartsWith("Tiền trực ngoài giờ", StringComparison.OrdinalIgnoreCase)
-                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase)
-                    || line.Name.StartsWith("Phụ trội làm ngày nghỉ/Lễ", StringComparison.OrdinalIgnoreCase)))
+                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase)))
             {
                 overtimePay += line.Amount;
+                overtimeItems.Add(new PayslipAllowanceItemDto(line.Id, line.AllowanceId, line.Name, line.Amount));
             }
             else
             {
@@ -449,7 +451,7 @@ public static class PayrollPeriodRules
             : Math.Max(0m, storedAllowanceTotal - onCallPay - overtimePay);
 
         return new AllowanceSplitResult(
-            noonPay, eveningPay, overtimePay, onCallPay, pureTotal, pureItems, noonCount, eveningCount, maternityPay);
+            noonPay, eveningPay, overtimePay, onCallPay, pureTotal, pureItems, noonCount, eveningCount, maternityPay, overtimeItems);
     }
 
     /// <summary>Đơn giá một ngày công của một đoạn lương (lương ngày, hoặc lương tháng chia ngày công chuẩn).</summary>

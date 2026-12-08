@@ -140,6 +140,7 @@ export interface PayslipDetail {
   deductions: PayslipDeductionItem[];
   taxBrackets: TaxBracketBreakdownItem[];
   taxCalculationNote: string | null;
+  overtimeItems?: PayslipAllowanceItem[];
 }
 
 export interface ReviewPayslipInput {

@@ -42,7 +42,7 @@ export default function ScheduleTimetable({ date, rows, head, canEdit, now, busy
         <button type="button" disabled={pending} onClick={() => onDateChange(moveDate(monday, 7))}>Tuần sau<Icon name="arrow" size={15} /></button>
       </div>
     </div>
-    <div className="schedule-timetable-legend"><span><i className="draft" />Nháp</span><span><i className="published" />Đã chốt</span><span><i className="cancelled" />Đã hủy</span><span><i className="on-leave" />Nghỉ phép</span><small>{head && onCreateSlot ? 'Bấm + để phân công · Bấm tên để xem chi tiết' : onInspect ? 'Bấm tên để xem chi tiết' : 'Giờ hiển thị theo ngày làm việc'}</small></div>
+    <div className="schedule-timetable-legend"><span><i className="draft" />Nháp</span><span><i className="published" />Đã chốt</span><span><i className="present" />Có mặt</span><span><i className="cancelled" />Đã hủy</span><span><i className="on-leave" />Nghỉ phép</span><small>{head && onCreateSlot ? 'Bấm + để phân công · Bấm tên để xem chi tiết' : onInspect ? 'Bấm tên để xem chi tiết' : 'Giờ hiển thị theo ngày làm việc'}</small></div>
     <div className="schedule-timetable-scroll workspace-table-viewport" role="region" aria-label="Thời khóa biểu làm việc từ thứ Hai đến Chủ nhật" tabIndex={0}>
       <table className="schedule-week-table">
         <caption className="sr-only">Lịch tuần từ {formatDate(monday, true)} đến {formatDate(days[6].date, true)}. Cột là ngày, hàng là ca làm việc.</caption>
@@ -56,11 +56,12 @@ export default function ScheduleTimetable({ date, rows, head, canEdit, now, busy
                 const assignment = row.assignment;
                 const status = assignment.cancelled ? 'cancelled' : row.published ? 'published' : 'draft';
                 const onLeave = !!row.onLeave && !assignment.cancelled;
+                const present = !!row.attended && !assignment.cancelled;
                 const duty = ['noon', 'evening'].includes(assignment.shift);
                 const editable = canEdit && !row.published && canChangeShift(assignment.date, assignment.shift, now);
                 const recordable = row.published && duty && new Date(`${assignment.date}T${row.start}:00+07:00`).getTime() <= now;
                 const hasActions = (editable && !assignment.patientConfirmed && !assignment.actualEndAt) || (recordable && (!assignment.patientConfirmed || !assignment.actualEndAt));
-                return <article key={assignment.id} className={`schedule-event ${status}${onLeave ? ' on-leave' : ''}`}>
+                return <article key={assignment.id} className={`schedule-event ${status}${onLeave ? ' on-leave' : ''}${present && !onLeave ? ' is-present' : ''}`}>
                   <div className="schedule-event-top">
                     {onInspect ? <button type="button" className="schedule-event-name" disabled={busy} onClick={() => onInspect(row)} aria-label={`Xem lịch của ${row.fullName}, ${shift.name}, ngày ${formatDate(day.date, true)}`}>{row.fullName}</button> : <strong className="schedule-event-name">{row.fullName}</strong>}
                     {head && !assignment.cancelled && hasActions && <details className="schedule-event-menu"><summary aria-label={`Thao tác với lịch của ${row.fullName}`} title="Thao tác"><span aria-hidden="true">•••</span></summary><div className="schedule-event-actions">
@@ -73,7 +74,7 @@ export default function ScheduleTimetable({ date, rows, head, canEdit, now, busy
                   </div>
                   <p className="schedule-event-time"><Icon name="clock" size={12} />{row.start}–{row.end}</p>
                   <p className="schedule-event-place" title={`${row.facility} · ${row.coverage}`}>{row.facility} · {row.coverage}</p>
-                  <div className="schedule-event-footer"><span className="schedule-event-status">{assignment.cancelled ? 'Đã hủy' : row.published ? 'Đã chốt' : 'Nháp'}</span>{onLeave && <span className="schedule-event-leave" title="Nhân viên có đơn nghỉ phép đã duyệt trong ngày này">Nghỉ phép</span>}{duty && row.dutyCredit && !assignment.cancelled && <span className="schedule-event-credit confirmed" title="Đã ghi nhận công trực"><Icon name="check" size={11} />Có công</span>}</div>
+                  <div className="schedule-event-footer"><span className="schedule-event-status">{assignment.cancelled ? 'Đã hủy' : row.published ? 'Đã chốt' : 'Nháp'}</span>{present && <span className="schedule-event-present" title={row.attendanceConfirmed ? 'Đã xác nhận chấm công' : 'Đã ghi nhận chấm công'}><Icon name="check" size={10} />Có mặt</span>}{onLeave && <span className="schedule-event-leave" title="Nhân viên có đơn nghỉ phép đã duyệt trong ca này">Nghỉ phép</span>}{duty && row.dutyCredit && !assignment.cancelled && <span className="schedule-event-credit confirmed" title="Đã ghi nhận công trực"><Icon name="check" size={11} />Có công</span>}</div>
                   {!onInspect && assignment.actualEndAt && <p className="schedule-event-actual">Kết thúc {new Date(assignment.actualEndAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' })}</p>}
                 </article>;
               })}</div>}

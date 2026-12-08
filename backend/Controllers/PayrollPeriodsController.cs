@@ -44,8 +44,11 @@ public sealed class PayrollPeriodsController(IPayrollPeriodService periodService
             ?? throw new AppException(404, "Không tìm thấy kỳ lương.");
         if (!PayrollPeriodRules.IsLockedStatus(period.Status))
             throw new AppException(400, "Chỉ xuất Excel MISA cho kỳ lương đã chốt và khóa sổ.");
-        var payslips = await db.Payslips.AsNoTracking().Where(p => p.PayMonth == month).OrderBy(p => p.StaffId).ToListAsync(ct);
-        if (payslips.Count == 0) throw new AppException(400, "Kỳ lương chưa có phiếu lương.");
+        var payslips = await db.Payslips.AsNoTracking()
+            .Where(p => p.PayMonth == month && ((p.NetPay ?? 0m) > 0m || (p.GrossPay ?? 0m) > 0m))
+            .OrderBy(p => p.StaffId)
+            .ToListAsync(ct);
+        if (payslips.Count == 0) throw new AppException(400, "Kỳ lương không có nhân viên nào phát sinh lương > 0đ để xuất Excel MISA.");
         var ids = payslips.Select(p => p.StaffId).ToArray();
         var staff = await db.Staff.AsNoTracking().Where(p => ids.Contains(p.StaffId)).ToDictionaryAsync(p => p.StaffId, ct);
         var positions = await db.Positions.AsNoTracking().ToDictionaryAsync(p => p.PositionId, p => p.Name, ct);

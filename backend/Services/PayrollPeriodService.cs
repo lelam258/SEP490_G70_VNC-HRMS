@@ -547,8 +547,8 @@ public sealed partial class PayrollPeriodService(
             decimal eveningPay = Math.Round(att.EveningDutyCount * dutyNightRate, 2, MidpointRounding.AwayFromZero);
 
             decimal overtimePay = 0m;
-            decimal restHolidayPremiumPay = 0m;
-            decimal restHolidayDaytimeHours = 0m;
+            var otTierLines = new List<(string Label, decimal Amount)>();
+            var restHolidayPremiumLines = new List<(string Label, decimal Amount)>();
             decimal taxExemptOtPremium = 0m;
             if (dailyRate > 0m)
             {
@@ -564,12 +564,18 @@ public sealed partial class PayrollPeriodService(
                             monthHolidays);
 
                         decimal effectiveWeekdayPct = Math.Max(otMultiplierPercent, policyOtWeekdayPct);
-                        decimal rawOtPay =
-                            otBreakdown.WeekdayHours * hourlyRate * (effectiveWeekdayPct / 100m) +
-                            otBreakdown.WeekendHours * hourlyRate * (policyOtWeekendPct / 100m) +
-                            otBreakdown.HolidayHours * hourlyRate * (policyOtHolidayPct / 100m);
+                        decimal weekdayPay = Math.Round(otBreakdown.WeekdayHours * hourlyRate * (effectiveWeekdayPct / 100m), 2, MidpointRounding.AwayFromZero);
+                        decimal weekendPay = Math.Round(otBreakdown.WeekendHours * hourlyRate * (policyOtWeekendPct / 100m), 2, MidpointRounding.AwayFromZero);
+                        decimal holidayPay = Math.Round(otBreakdown.HolidayHours * hourlyRate * (policyOtHolidayPct / 100m), 2, MidpointRounding.AwayFromZero);
 
-                        overtimePay = Math.Round(rawOtPay, 2, MidpointRounding.AwayFromZero);
+                        if (otBreakdown.WeekdayHours > 0m && weekdayPay > 0m)
+                            otTierLines.Add(($"Tiền trực ngoài giờ — Ngày thường ({otBreakdown.WeekdayHours:0.##}h × {effectiveWeekdayPct:0.#}%)", weekdayPay));
+                        if (otBreakdown.WeekendHours > 0m && weekendPay > 0m)
+                            otTierLines.Add(($"Tiền trực ngoài giờ — Chủ nhật ({otBreakdown.WeekendHours:0.##}h × {policyOtWeekendPct:0.#}%)", weekendPay));
+                        if (otBreakdown.HolidayHours > 0m && holidayPay > 0m)
+                            otTierLines.Add(($"Tiền trực ngoài giờ — Ngày Lễ ({otBreakdown.HolidayHours:0.##}h × {policyOtHolidayPct:0.#}%)", holidayPay));
+
+                        overtimePay = weekdayPay + weekendPay + holidayPay;
                         decimal base100Portion = Math.Round(otBreakdown.TotalHours * hourlyRate, 2, MidpointRounding.AwayFromZero);
                         // Phần tiền lương làm thêm giờ trả cao hơn mức ngày thường được miễn thuế TNCN (Điều 4 Luật Thuế TNCN)
                         taxExemptOtPremium += Math.Max(0m, overtimePay - base100Portion);
@@ -590,13 +596,15 @@ public sealed partial class PayrollPeriodService(
                     {
                         decimal sundayExtraPct = Math.Max(0m, policyOtWeekendPct - 100m);
                         decimal holidayExtraPct = Math.Max(0m, policyOtHolidayPct - 100m);
-                        restHolidayDaytimeHours = restHolidayDaytime.TotalHours;
-                        restHolidayPremiumPay = Math.Round(
-                            (restHolidayDaytime.SundayHours * (sundayExtraPct / 100m)
-                             + restHolidayDaytime.HolidayHours * (holidayExtraPct / 100m)) * hourlyRate,
-                            2,
-                            MidpointRounding.AwayFromZero);
-                        taxExemptOtPremium += restHolidayPremiumPay;
+                        decimal sundayPrem = Math.Round(restHolidayDaytime.SundayHours * (sundayExtraPct / 100m) * hourlyRate, 2, MidpointRounding.AwayFromZero);
+                        decimal holidayPrem = Math.Round(restHolidayDaytime.HolidayHours * (holidayExtraPct / 100m) * hourlyRate, 2, MidpointRounding.AwayFromZero);
+
+                        if (restHolidayDaytime.SundayHours > 0m && sundayPrem > 0m)
+                            restHolidayPremiumLines.Add(($"Phụ trội làm ngày Chủ nhật ({restHolidayDaytime.SundayHours:0.##}h × +{sundayExtraPct:0.#}% — miễn thuế)", sundayPrem));
+                        if (restHolidayDaytime.HolidayHours > 0m && holidayPrem > 0m)
+                            restHolidayPremiumLines.Add(($"Phụ trội làm Ngày Lễ ({restHolidayDaytime.HolidayHours:0.##}h × +{holidayExtraPct:0.#}% — miễn thuế)", holidayPrem));
+
+                        taxExemptOtPremium += sundayPrem + holidayPrem;
                     }
                 }
             }
@@ -679,7 +687,21 @@ public sealed partial class PayrollPeriodService(
                     Amount = noonPay
                 });
             }
-            if (overtimePay > 0m)
+            if (otTierLines.Count > 0)
+            {
+                foreach (var (label, amt) in otTierLines)
+                {
+                    allowanceLines.Add(new PayslipAllowance
+                    {
+                        Id = Guid.NewGuid(),
+                        PayslipId = payslip.PayslipId,
+                        AllowanceId = null,
+                        Name = label,
+                        Amount = amt
+                    });
+                }
+            }
+            else if (overtimePay > 0m)
             {
                 allowanceLines.Add(new PayslipAllowance
                 {
@@ -690,15 +712,15 @@ public sealed partial class PayrollPeriodService(
                     Amount = overtimePay
                 });
             }
-            if (restHolidayPremiumPay > 0m)
+            foreach (var (label, amt) in restHolidayPremiumLines)
             {
                 allowanceLines.Add(new PayslipAllowance
                 {
                     Id = Guid.NewGuid(),
                     PayslipId = payslip.PayslipId,
                     AllowanceId = null,
-                    Name = $"Phụ trội làm ngày nghỉ/Lễ ({restHolidayDaytimeHours:0.##} giờ)",
-                    Amount = restHolidayPremiumPay
+                    Name = label,
+                    Amount = amt
                 });
             }
 

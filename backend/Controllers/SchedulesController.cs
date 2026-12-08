@@ -109,8 +109,9 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
         return rows.ToArray();
     }
 
-    private static object Display(ScheduleRosterRow row, bool onLeave = false) => new {
+    private static object Display(ScheduleRosterRow row, bool onLeave = false, bool attended = false, bool attendanceConfirmed = false) => new {
         assignment = row.Assignment, version = ScheduleRules.AssignmentVersion(row.Assignment), row.Published, onLeave,
+        attended, attendanceConfirmed,
         row.FullName, facility = row.Facility, row.FacilityId, coverage = row.Coverage, row.DepartmentId,
         start = ScheduleRules.Hours(row.Assignment.Date, row.Assignment.Shift).Start.ToString("HH:mm"),
         end = ScheduleRules.Hours(row.Assignment.Date, row.Assignment.Shift).End.ToString("HH:mm"),
@@ -218,23 +219,107 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
         var monday = ScheduleRules.Monday(date);
         var rows = (await ReadRoster(monday, ct)).Where(x => (!staffId.HasValue || x.Assignment.StaffId == staffId)
                 && (!departmentId.HasValue || x.DepartmentId == departmentId) && (!facilityId.HasValue || x.FacilityId == facilityId)).ToArray();
+        var staffIds = rows.Select(x => x.Assignment.StaffId).Distinct().ToArray();
+        var sunday = monday.AddDays(6);
         // Đơn nghỉ được duyệt sau khi xếp lịch: không tự hủy ca (giữ bản lịch đã chốt, rút đơn thì ca hiện lại), chỉ đánh dấu để hiển thị.
-        var onLeave = await LeaveDays(rows.Select(x => x.Assignment.StaffId).Distinct().ToArray(), monday, monday.AddDays(6), ct);
+        var onLeave = await LeaveShifts(staffIds, monday, sunday, ct);
+        var attended = await AttendedShifts(staffIds, monday, sunday, ct);
         return rows.OrderBy(x => x.Assignment.Date).ThenBy(x => x.Assignment.Shift).ThenBy(x => x.FullName)
-            .Select(x => Display(x, onLeave.Contains((x.Assignment.StaffId, x.Assignment.Date)))).ToArray();
+            .Select(x =>
+            {
+                var shiftKey = (x.Assignment.Shift ?? "").Trim().ToLowerInvariant();
+                var key = (x.Assignment.StaffId, x.Assignment.Date, shiftKey);
+                var hasAtt = attended.TryGetValue(key, out var isConfirmed);
+                return Display(x, onLeave.Contains(key), hasAtt, hasAtt && isConfirmed);
+            }).ToArray();
     }
 
-    /// <summary>Các cặp (nhân viên, ngày) nằm trong đơn nghỉ phép đã duyệt trong khoảng ngày.</summary>
-    private async Task<HashSet<(Guid StaffId, DateOnly Date)>> LeaveDays(Guid[] staffIds, DateOnly from, DateOnly to, CancellationToken ct)
+    /// <summary>Các bộ (nhân viên, ngày, ca) nằm trong đơn nghỉ phép đã duyệt trong khoảng ngày (tôn trọng nghỉ nửa ngày Sáng/Chiều).</summary>
+    private async Task<HashSet<(Guid StaffId, DateOnly Date, string Shift)>> LeaveShifts(Guid[] staffIds, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        var result = new HashSet<(Guid, DateOnly)>();
+        var result = new HashSet<(Guid, DateOnly, string)>();
         if (staffIds.Length == 0) return result;
         var leaves = await db.LeaveRequests.AsNoTracking()
             .Where(x => staffIds.Contains(x.StaffId) && x.Status == "approved" && x.StartDate <= to && x.EndDate >= from)
-            .Select(x => new { x.StaffId, x.StartDate, x.EndDate }).ToArrayAsync(ct);
+            .Select(x => new { x.StaffId, x.StartDate, x.EndDate, x.HalfDaySession }).ToArrayAsync(ct);
         foreach (var leave in leaves)
+        {
+            var sess = (leave.HalfDaySession ?? "full").Trim().ToLowerInvariant();
             for (var d = leave.StartDate < from ? from : leave.StartDate; d <= leave.EndDate && d <= to; d = d.AddDays(1))
-                result.Add((leave.StaffId, d));
+            {
+                if (sess == "morning")
+                {
+                    result.Add((leave.StaffId, d, "morning"));
+                }
+                else if (sess == "afternoon")
+                {
+                    result.Add((leave.StaffId, d, "afternoon"));
+                    result.Add((leave.StaffId, d, "evening"));
+                }
+                else
+                {
+                    result.Add((leave.StaffId, d, "morning"));
+                    result.Add((leave.StaffId, d, "noon"));
+                    result.Add((leave.StaffId, d, "afternoon"));
+                    result.Add((leave.StaffId, d, "evening"));
+                }
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Các bộ (nhân viên, ngày, ca) đã có dữ liệu chấm công / trực (value = true nếu đã xác nhận).</summary>
+    private async Task<Dictionary<(Guid StaffId, DateOnly Date, string Shift), bool>> AttendedShifts(Guid[] staffIds, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var result = new Dictionary<(Guid, DateOnly, string), bool>();
+        if (staffIds.Length == 0) return result;
+
+        void Mark(Guid sid, DateOnly d, string shift, bool confirmed)
+        {
+            var key = (sid, d, shift);
+            if (!result.TryGetValue(key, out var existing) || (!existing && confirmed))
+                result[key] = confirmed;
+        }
+
+        var records = await db.AttendanceRecords.AsNoTracking()
+            .Where(r => staffIds.Contains(r.StaffId) && r.WorkDate >= from && r.WorkDate <= to
+                        && (r.CheckIn != null || (r.ActualHours != null && r.ActualHours > 0m)))
+            .Select(r => new { r.StaffId, r.WorkDate, r.ShiftType, r.CheckIn, r.ActualHours, r.ValidationStatus })
+            .ToArrayAsync(ct);
+
+        foreach (var r in records)
+        {
+            var confirmed = string.Equals(r.ValidationStatus, "confirmed", StringComparison.OrdinalIgnoreCase);
+            var st = (r.ShiftType ?? "main").Trim().ToLowerInvariant();
+            if (st is "noon" or "evening")
+            {
+                Mark(r.StaffId, r.WorkDate, st, confirmed);
+            }
+            else
+            {
+                if (r.ActualHours is > 0m and <= 4.5m && r.CheckIn.HasValue)
+                {
+                    Mark(r.StaffId, r.WorkDate, r.CheckIn.Value.Hour < 12 ? "morning" : "afternoon", confirmed);
+                }
+                else
+                {
+                    Mark(r.StaffId, r.WorkDate, "morning", confirmed);
+                    Mark(r.StaffId, r.WorkDate, "afternoon", confirmed);
+                }
+            }
+        }
+
+        var onCalls = await db.OnCallShifts.AsNoTracking()
+            .Where(o => staffIds.Contains(o.StaffId) && o.ShiftDate >= from && o.ShiftDate <= to && o.Status == "confirmed")
+            .Select(o => new { o.StaffId, o.ShiftDate, o.ShiftCategory })
+            .ToArrayAsync(ct);
+        foreach (var o in onCalls)
+        {
+            var cat = (o.ShiftCategory ?? "").Trim().ToLowerInvariant();
+            if (cat is "noon" or "evening")
+                Mark(o.StaffId, o.ShiftDate, cat, true);
+        }
+
         return result;
     }
 

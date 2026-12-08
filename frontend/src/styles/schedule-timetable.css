@@ -39,6 +39,7 @@
 .vnc .schedule-timetable .schedule-timetable-legend i { width: 6px; height: 6px; border-radius: 2px; }
 .vnc .schedule-timetable .schedule-timetable-legend .draft { background: #d6ae62; }
 .vnc .schedule-timetable .schedule-timetable-legend .published { background: #369884; }
+.vnc .schedule-timetable .schedule-timetable-legend .present { background: #0284c7; }
 .vnc .schedule-timetable .schedule-timetable-legend .cancelled { background: #b9c4ca; }
 .vnc .schedule-timetable .schedule-timetable-legend .on-leave { background: #9b87c9; }
 .vnc .schedule-timetable .schedule-timetable-legend > small { margin-left: auto; font-size: 10px; color: #95a5ac; }
@@ -126,6 +127,7 @@
 .vnc .schedule-timetable .schedule-event.on-leave .schedule-event-name,
 .vnc .schedule-timetable .schedule-event.on-leave .schedule-event-time { color: #8a7bb0; }
 .vnc .schedule-timetable .schedule-event-leave { padding: 1px 5px; border-radius: 3px; background: #ece6f7; color: #6f5aa8; font-size: 9px; font-weight: 600; }
+.vnc .schedule-timetable .schedule-event-present { display: inline-flex; align-items: center; gap: 2px; padding: 1px 5px; border-radius: 3px; background: #e0f2fe; color: #0369a1; font-size: 9px; font-weight: 600; }
 .vnc .schedule-timetable .schedule-event-credit { display: inline-flex; align-items: center; gap: 2px; margin: 0; color: #3a9376; font-size: 9px; }
 .vnc .schedule-timetable .schedule-event-actual { margin-top: 5px; font-size: 10px; color: #8b9ba4; }
 .vnc .schedule-timetable .schedule-event-menu { position: absolute; right: -3px; top: -3px; margin: 0; padding: 0; border: 0; }
