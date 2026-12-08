@@ -2,7 +2,10 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Vnc.HRMS.Common.Exceptions;
+using Vnc.HRMS.Common.Utils;
+using Vnc.HRMS.DTOs.LaborPolicy;
 using Vnc.HRMS.DTOs.SelfService;
+using Vnc.HRMS.Repositories.Interfaces;
 using Vnc.HRMS.Services.Interfaces;
 
 namespace Vnc.HRMS.Controllers;
@@ -10,7 +13,10 @@ namespace Vnc.HRMS.Controllers;
 [ApiController]
 [Authorize(Policy = "SelfService")]
 [Route("api/me/leave-requests")]
-public sealed class MyLeaveRequestsController(ILeaveRequestService leaveService) : ControllerBase
+public sealed class MyLeaveRequestsController(
+    ILeaveRequestService leaveService,
+    ILaborPolicyService policyService,
+    ISelfServiceRepository selfServiceRepo) : ControllerBase
 {
     private Guid GetCurrentUserId()
     {
@@ -24,7 +30,50 @@ public sealed class MyLeaveRequestsController(ILeaveRequestService leaveService)
 
     [HttpGet("types")]
     public async Task<ActionResult<IReadOnlyList<LeaveTypeDto>>> GetLeaveTypes(CancellationToken ct)
-        => Ok(await leaveService.GetLeaveTypesAsync(ct));
+    {
+        await policyService.EnsureSeededAsync(ct);
+        return Ok(await leaveService.GetLeaveTypesAsync(ct));
+    }
+
+    [HttpGet("policy-rules")]
+    public async Task<IReadOnlyList<LeavePolicyRuleDto>> GetApplicablePolicyRules([FromQuery] DateOnly? asOfDate, CancellationToken ct)
+    {
+        var staff = await selfServiceRepo.FindStaffByUserIdAsync(GetCurrentUserId(), ct);
+        return await policyService.GetApplicableLeaveRulesAsync(asOfDate ?? TimeHelper.TodayInVietnam(), staff?.Gender, ct);
+    }
+
+    [HttpGet("quota-summary")]
+    public async Task<StaffLeaveQuotaSummaryDto> GetMyQuotaSummary([FromQuery] int? year, CancellationToken ct)
+    {
+        var staff = await selfServiceRepo.FindStaffByUserIdAsync(GetCurrentUserId(), ct)
+            ?? throw new AppException(404, "Tài khoản chưa liên kết hồ sơ nhân viên.");
+        return await policyService.GetStaffQuotaSummaryAsync(staff.StaffId, year ?? TimeHelper.TodayInVietnam().Year, ct);
+    }
+
+    [HttpGet("preview-impact")]
+    public async Task<LeaveConflictPreviewDto> PreviewImpact(
+        [FromQuery] string leaveType,
+        [FromQuery] Guid? policyRuleId,
+        [FromQuery] DateOnly startDate,
+        [FromQuery] DateOnly endDate,
+        [FromQuery] string? halfDaySession,
+        [FromQuery] DateOnly? eventDate,
+        [FromQuery] Guid? excludeRequestId,
+        CancellationToken ct)
+    {
+        var staff = await selfServiceRepo.FindStaffByUserIdAsync(GetCurrentUserId(), ct)
+            ?? throw new AppException(404, "Tài khoản chưa liên kết hồ sơ nhân viên.");
+        return await policyService.PreviewLeaveImpactAsync(
+            staff.StaffId,
+            leaveType,
+            policyRuleId,
+            startDate,
+            endDate,
+            halfDaySession,
+            eventDate,
+            excludeRequestId,
+            ct);
+    }
 
     [HttpGet]
     public Task<List<LeaveRequestSummaryDto>> ListMyLeaveRequests([FromQuery] string? status, CancellationToken ct)

@@ -33,6 +33,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Times
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
     public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
+    public DbSet<LeavePolicyRule> LeavePolicyRules => Set<LeavePolicyRule>();
+    public DbSet<LaborPolicyConfig> LaborPolicyConfigs => Set<LaborPolicyConfig>();
+    public DbSet<PublicHoliday> PublicHolidays => Set<PublicHoliday>();
+    public DbSet<StaffAnnualLeaveLedger> StaffAnnualLeaveLedgers => Set<StaffAnnualLeaveLedger>();
     public DbSet<WorkScheduleTemplate> WorkScheduleTemplates => Set<WorkScheduleTemplate>();
     public DbSet<MonthlyTimesheet> MonthlyTimesheets => Set<MonthlyTimesheet>();
     public DbSet<ProcedureService> ProcedureServices => Set<ProcedureService>();

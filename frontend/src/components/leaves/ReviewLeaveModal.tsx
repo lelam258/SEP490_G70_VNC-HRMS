@@ -14,6 +14,8 @@ export default function ReviewLeaveModal({ requestId, onClose, onSuccess }: Revi
   const { session } = useAuthStore();
   const userRole = session?.user?.role;
   const canDecide = userRole === 'department_head' || userRole === 'admin';
+  const canAdjustApproved =
+    userRole === 'department_head' || userRole === 'hr_manager' || userRole === 'admin';
 
   const [detail, setDetail] = useState<LeaveApprovalDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -24,6 +26,13 @@ export default function ReviewLeaveModal({ requestId, onClose, onSuccess }: Revi
   const [showRejectForm, setShowRejectForm] = useState(false);
   const [rejectedReason, setRejectedReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
+
+  // Cancel / Shorten approved leave state
+  const [showAdjustForm, setShowAdjustForm] = useState(false);
+  const [adjustAction, setAdjustAction] = useState<'shorten' | 'cancel'>('shorten');
+  const [newEndDate, setNewEndDate] = useState('');
+  const [adjustReason, setAdjustReason] = useState('');
+  const [adjustError, setAdjustError] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -63,6 +72,33 @@ export default function ReviewLeaveModal({ requestId, onClose, onSuccess }: Revi
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Phê duyệt thất bại. Vui lòng thử lại.';
       setError(msg);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleAdjustApproved = async () => {
+    if (!detail) return;
+    const trimmed = adjustReason.trim();
+    if (trimmed.length < 5) {
+      setAdjustError('Vui lòng nhập lý do hủy / rút ngắn đơn (tối thiểu 5 ký tự).');
+      return;
+    }
+    if (adjustAction === 'shorten' && (!newEndDate || newEndDate < detail.startDate || newEndDate >= detail.endDate)) {
+      setAdjustError(`Ngày kết thúc mới phải từ ${detail.startDate} đến trước ${detail.endDate}.`);
+      return;
+    }
+    try {
+      setActionLoading(true);
+      setAdjustError(null);
+      const updated = await leaveApprovalApi.adjustApproved(detail.requestId, {
+        action: adjustAction,
+        newEndDate: adjustAction === 'shorten' ? newEndDate : null,
+        reason: trimmed,
+      });
+      onSuccess(updated);
+    } catch (err: unknown) {
+      setAdjustError(err instanceof Error ? err.message : 'Không thể điều chỉnh đơn đã duyệt.');
     } finally {
       setActionLoading(false);
     }
@@ -284,6 +320,101 @@ export default function ReviewLeaveModal({ requestId, onClose, onSuccess }: Revi
                 </div>
               )}
 
+              {/* Cancel / Shorten Approved Leave Form */}
+              {showAdjustForm && detail && detail.status === 'approved' && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-900">
+                      Hủy hoặc Rút ngắn đơn nghỉ đã duyệt (khi nhân viên đi làm sớm hơn dự kiến)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAdjustForm(false);
+                        setAdjustError(null);
+                      }}
+                      className="text-xs text-slate-500 hover:text-slate-700"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3 text-xs">
+                    {detail.startDate < detail.endDate && (
+                      <label className="flex items-center gap-1.5 font-medium text-slate-800">
+                        <input
+                          type="radio"
+                          name="adjustAction"
+                          checked={adjustAction === 'shorten'}
+                          onChange={() => setAdjustAction('shorten')}
+                        />
+                        Rút ngắn ngày kết thúc (nghỉ ít ngày hơn)
+                      </label>
+                    )}
+                    <label className="flex items-center gap-1.5 font-medium text-rose-700">
+                      <input
+                        type="radio"
+                        name="adjustAction"
+                        checked={adjustAction === 'cancel'}
+                        onChange={() => setAdjustAction('cancel')}
+                      />
+                      Hủy toàn bộ đơn đã duyệt (hoàn lại quỹ phép)
+                    </label>
+                  </div>
+
+                  {adjustAction === 'shorten' && detail.startDate < detail.endDate && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Ngày kết thúc mới (từ {detail.startDate} đến trước {detail.endDate}) *
+                      </label>
+                      <input
+                        type="date"
+                        value={newEndDate}
+                        min={detail.startDate}
+                        max={detail.endDate}
+                        onChange={(e) => setNewEndDate(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                  )}
+
+                  <textarea
+                    rows={2}
+                    value={adjustReason}
+                    onChange={(e) => {
+                      setAdjustReason(e.target.value);
+                      if (adjustError) setAdjustError(null);
+                    }}
+                    placeholder="VD: Nhân viên khỏi ốm quay lại làm sớm / Lao động nữ đi làm sớm từ tháng thứ 4..."
+                    className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-800"
+                  />
+                  {adjustError && <p className="text-xs text-rose-600 font-medium">{adjustError}</p>}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => setShowAdjustForm(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+                    >
+                      Quay lại
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => void handleAdjustApproved()}
+                      className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      {actionLoading
+                        ? 'Đang xử lý...'
+                        : adjustAction === 'cancel'
+                        ? 'Xác nhận hủy đơn'
+                        : 'Xác nhận rút ngắn'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Reject Reason Form (if toggled) */}
               {showRejectForm && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4 space-y-3">
@@ -348,6 +479,21 @@ export default function ReviewLeaveModal({ requestId, onClose, onSuccess }: Revi
           >
             Đóng
           </button>
+
+          {detail && detail.status === 'approved' && !showAdjustForm && canAdjustApproved && (
+            <button
+              type="button"
+              disabled={actionLoading}
+              onClick={() => {
+                setAdjustAction(detail.startDate < detail.endDate ? 'shorten' : 'cancel');
+                setNewEndDate(detail.startDate);
+                setShowAdjustForm(true);
+              }}
+              className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition shadow-sm disabled:opacity-50"
+            >
+              Hủy / Rút ngắn đơn đã duyệt
+            </button>
+          )}
 
           {detail && detail.status === 'pending' && !showRejectForm && canDecide && (
             <div className="flex items-center gap-2">

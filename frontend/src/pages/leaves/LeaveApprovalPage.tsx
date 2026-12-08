@@ -8,9 +8,11 @@ import Icon from '../../components/ui/Icon';
 
 const LEAVE_TYPES = [
   { value: 'all', label: 'Tất cả loại nghỉ' },
-  { value: 'unpaid', label: 'Nghỉ việc riêng' },
-  { value: 'sick', label: 'Nghỉ ốm đau' },
-  { value: 'maternity', label: 'Nghỉ thai sản' },
+  { value: 'annual', label: 'Nghỉ phép năm' },
+  { value: 'personal_paid', label: 'Nghỉ chế độ có lương (Hiếu/Hỉ/Nghỉ bù)' },
+  { value: 'sick', label: 'Nghỉ ốm đau & con ốm (BHXH)' },
+  { value: 'maternity', label: 'Nghỉ thai sản (BHXH)' },
+  { value: 'unpaid', label: 'Nghỉ không lương' },
 ];
 
 export default function LeaveApprovalPage() {

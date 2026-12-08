@@ -84,6 +84,8 @@ export default function AppLayout() {
     ? 'Chứng chỉ của tôi'
     : location.pathname.startsWith('/me/cme-records')
     ? 'Hồ sơ CME của tôi'
+    : location.pathname.startsWith('/admin/labor-policies')
+    ? 'Chính sách Nghỉ phép & Làm thêm giờ'
     : location.pathname.startsWith('/leave-approvals')
     ? 'Duyệt đơn nghỉ phép'
     : location.pathname.startsWith('/me/leave-requests')
@@ -214,6 +216,12 @@ export default function AppLayout() {
               <NavLink to="/compliance" className={navClass}>
                 <Icon name="shield" />
                 Tuân thủ Chứng chỉ & CME
+              </NavLink>
+            )}
+            {['admin', 'hr_manager'].includes(user.role) && (
+              <NavLink to="/admin/labor-policies" className={navClass}>
+                <Icon name="sliders" />
+                Chính sách Nghỉ & OT
               </NavLink>
             )}
             {['department_head', 'hr_manager', 'admin'].includes(user.role) && (

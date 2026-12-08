@@ -48,7 +48,7 @@ async Task Reject(Func<AppDbContext, Task> action, int status, string name)
     throw new Exception("Expected rejection: " + name);
 }
 AuditLogHelper Audit(AppDbContext db) => new(db, new HttpContextAccessor());
-DepartmentService Departments(AppDbContext db) => new(new DepartmentRepository(db), new UnitOfWork(db));
+DepartmentService Departments(AppDbContext db) => new(new DepartmentRepository(db), new UnitOfWork(db), db);
 EmployeeService Employees(AppDbContext db) => new(new EmployeeRepository(db), new DepartmentRepository(db),
     new UserRepository(db), new PasswordHasher<User>(), new UnitOfWork(db));
 CmeRecordService Cme(AppDbContext db) => new(db, new UnitOfWork(db));

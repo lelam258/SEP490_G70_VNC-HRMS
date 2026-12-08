@@ -28,5 +28,12 @@ public interface ILeaveApprovalService
         Guid requestId,
         RejectLeaveRequestDto input,
         CancellationToken ct);
+
+    Task<LeaveApprovalDetailDto> AdjustApprovedAsync(
+        Guid currentUserId,
+        string currentUserRole,
+        Guid requestId,
+        AdjustApprovedLeaveRequestDto input,
+        CancellationToken ct);
 }
 

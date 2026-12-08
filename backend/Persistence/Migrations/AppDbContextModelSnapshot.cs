@@ -1765,6 +1765,237 @@ namespace Vnc.HRMS.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.LaborPolicyConfig", b =>
+                {
+                    b.Property<Guid>("ConfigId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("config_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(600)
+                        .HasColumnType("nvarchar(600)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)")
+                        .HasColumnName("display_name");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_to");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LegalReference")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("legal_reference");
+
+                    b.Property<decimal>("NumericValue")
+                        .HasColumnType("decimal(10,2)")
+                        .HasColumnName("numeric_value");
+
+                    b.Property<string>("PolicyKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("policy_key");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(25)
+                        .HasColumnType("nvarchar(25)")
+                        .HasDefaultValue("days")
+                        .HasColumnName("unit");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("ConfigId");
+
+                    b.HasIndex("PolicyKey", "EffectiveFrom")
+                        .HasDatabaseName("IX_labor_policy_configs_key_effective");
+
+                    b.ToTable("labor_policy_configs", "dbo");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.LeavePolicyRule", b =>
+                {
+                    b.Property<Guid>("RuleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("rule_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<bool>("AllowHalfDay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("allow_half_day");
+
+                    b.Property<int>("AllowRetroactiveDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("allow_retroactive_days");
+
+                    b.Property<string>("ApplicableGender")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(15)
+                        .HasColumnType("nvarchar(15)")
+                        .HasDefaultValue("all")
+                        .HasColumnName("applicable_gender");
+
+                    b.Property<decimal>("BenefitRatePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(5,2)")
+                        .HasDefaultValue(100m)
+                        .HasColumnName("benefit_rate_percent");
+
+                    b.Property<int?>("ClaimWindowDays")
+                        .HasColumnType("int")
+                        .HasColumnName("claim_window_days");
+
+                    b.Property<string>("CountingMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(25)
+                        .HasColumnType("nvarchar(25)")
+                        .HasDefaultValue("working_days")
+                        .HasColumnName("counting_mode");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(600)
+                        .HasColumnType("nvarchar(600)")
+                        .HasColumnName("description");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("display_order");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_to");
+
+                    b.Property<string>("EventDateLabel")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("event_date_label");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LeaveTypeCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("leave_type_code");
+
+                    b.Property<string>("LegalReference")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("legal_reference");
+
+                    b.Property<decimal?>("MaxDaysPerRequest")
+                        .HasColumnType("decimal(5,1)")
+                        .HasColumnName("max_days_per_request");
+
+                    b.Property<decimal?>("MaxDaysPerYear")
+                        .HasColumnType("decimal(5,1)")
+                        .HasColumnName("max_days_per_year");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PayerType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("employer")
+                        .HasColumnName("payer_type");
+
+                    b.Property<bool>("RequireAttachment")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("require_attachment");
+
+                    b.Property<string>("SubCode")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("sub_code");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("RuleId");
+
+                    b.HasIndex("SubCode", "EffectiveFrom")
+                        .HasDatabaseName("IX_leave_policy_rules_sub_code_effective");
+
+                    b.ToTable("leave_policy_rules", "dbo");
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.LeaveRequest", b =>
                 {
                     b.Property<Guid>("RequestId")
@@ -1799,10 +2030,33 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("end_date");
 
+                    b.Property<DateOnly?>("EventDate")
+                        .HasColumnType("date")
+                        .HasColumnName("event_date");
+
+                    b.Property<string>("HalfDaySession")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("full")
+                        .HasColumnName("half_day_session");
+
                     b.Property<string>("LeaveType")
                         .IsRequired()
                         .HasColumnType("nvarchar(50)")
                         .HasColumnName("leave_type");
+
+                    b.Property<string>("PayerTypeSnapshot")
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("payer_type_snapshot");
+
+                    b.Property<Guid?>("PolicyRuleId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("policy_rule_id");
+
+                    b.Property<string>("PolicySubCode")
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("policy_sub_code");
 
                     b.Property<string>("Reason")
                         .HasColumnType("nvarchar(max)")
@@ -1839,6 +2093,8 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.HasKey("RequestId");
 
                     b.HasIndex("DepartmentId");
+
+                    b.HasIndex("PolicyRuleId");
 
                     b.HasIndex("StaffId");
 
@@ -2276,6 +2532,14 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
                         .HasColumnName("dept_code");
+
+                    b.Property<string>("HazardLevel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("normal_12")
+                        .HasColumnName("hazard_level");
 
                     b.Property<Guid?>("ManagerId")
                         .HasColumnType("uniqueidentifier")
@@ -3309,6 +3573,66 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.ToTable("procedure_slips", "dbo");
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.PublicHoliday", b =>
+                {
+                    b.Property<Guid>("HolidayId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("holiday_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<DateOnly>("HolidayDate")
+                        .HasColumnType("date")
+                        .HasColumnName("holiday_date");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsCompensatoryDay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_compensatory_day");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int")
+                        .HasColumnName("year");
+
+                    b.HasKey("HolidayId");
+
+                    b.HasIndex("HolidayDate")
+                        .IsUnique()
+                        .HasDatabaseName("IX_public_holidays_date");
+
+                    b.ToTable("public_holidays", "dbo");
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.ScheduleAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3602,6 +3926,69 @@ namespace Vnc.HRMS.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_staff_allowances_2", "[amount_value] >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.StaffAnnualLeaveLedger", b =>
+                {
+                    b.Property<Guid>("LedgerId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("ledger_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<decimal>("CarryOverDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(5,1)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("carry_over_days");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("HazardLevelOverride")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("hazard_level_override");
+
+                    b.Property<decimal>("ManualAdjustmentDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(5,1)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("manual_adjustment_days");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("staff_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int")
+                        .HasColumnName("year");
+
+                    b.HasKey("LedgerId");
+
+                    b.HasIndex("StaffId", "Year")
+                        .IsUnique()
+                        .HasDatabaseName("IX_staff_annual_leave_ledgers_staff_year");
+
+                    b.ToTable("staff_annual_leave_ledgers", "dbo");
                 });
 
             modelBuilder.Entity("Vnc.HRMS.Models.StaffCommissionOverride", b =>
@@ -4154,6 +4541,11 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Vnc.HRMS.Models.LeavePolicyRule", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyRuleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
                         .WithMany()
                         .HasForeignKey("StaffId")
@@ -4448,6 +4840,15 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("StaffId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.StaffAnnualLeaveLedger", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

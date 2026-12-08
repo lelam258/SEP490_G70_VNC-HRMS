@@ -10,11 +10,12 @@ using Vnc.HRMS.Models;
 using Vnc.HRMS.Persistence;
 using Vnc.HRMS.Repositories;
 using Vnc.HRMS.Services;
+using Vnc.HRMS.Services.Interfaces;
 
 namespace Vnc.HRMS.Controllers;
 
 [ApiController, Authorize, Route("api/schedules")]
-public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvider = null) : ControllerBase
+public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvider = null, ILaborPolicyService? policyService = null) : ControllerBase
 {
     private const string ManagerRole = "hr_staff";
     private DateTimeOffset Now => (timeProvider ?? TimeProvider.System).GetUtcNow();
@@ -283,8 +284,68 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
         if (staff.DateLeft.HasValue && staff.DateLeft.Value < request.Date) throw new AppException(400, "Ngày phân công nằm sau ngày nghỉ việc.");
         if (!await db.Departments.AnyAsync(x => x.DepartmentId == department && x.Status == "active", ct))
             throw new AppException(400, "Khoa/phòng của nhân viên đã ngừng hoạt động.");
-        if (await db.LeaveRequests.AnyAsync(x => x.StaffId == staff.StaffId && x.Status == "approved" && x.StartDate <= request.Date && x.EndDate >= request.Date, ct))
-            throw new AppException(400, "Nhân viên đã có nghỉ phép được duyệt.");
+        var approvedLeavesOnDate = await db.LeaveRequests.AsNoTracking()
+            .Where(x => x.StaffId == staff.StaffId && x.Status == "approved" && x.StartDate <= request.Date && x.EndDate >= request.Date)
+            .Select(x => x.HalfDaySession)
+            .ToListAsync(ct);
+        bool blockedByLeave = approvedLeavesOnDate.Any(sess =>
+        {
+            var s = string.IsNullOrWhiteSpace(sess) ? "full" : sess.Trim().ToLowerInvariant();
+            if (s == "full") return true;
+            if (s == "morning") return string.Equals(request.Shift, "morning", StringComparison.OrdinalIgnoreCase);
+            if (s == "afternoon") return request.Shift.Equals("afternoon", StringComparison.OrdinalIgnoreCase)
+                                         || request.Shift.Equals("evening", StringComparison.OrdinalIgnoreCase);
+            return true;
+        });
+        if (blockedByLeave)
+            throw new AppException(400, "Nhân viên đã có nghỉ phép được duyệt trùng với ca làm việc này.");
+        if (policyService is not null && string.Equals(request.Shift, "evening", StringComparison.OrdinalIgnoreCase))
+        {
+            var maternityBlock = await policyService.GetPregnancyOrInfantProtectionReasonAsync(staff.StaffId, request.Date, ct);
+            if (!string.IsNullOrWhiteSpace(maternityBlock))
+                throw new AppException(400, maternityBlock);
+        }
+
+        // Điều 105 BLLĐ 2019: Kiểm tra trần thời giờ làm việc bình thường trong tuần (mặc định 48h/tuần) cho ca hành chính (Sáng/Chiều)
+        if (policyService is not null && !ScheduleRules.IsDuty(request.Shift))
+        {
+            var weekEnd = monday.AddDays(6);
+            var existingWeekShifts = await db.ScheduleAssignments.AsNoTracking()
+                .Where(a => !a.Cancelled
+                            && a.Id != (id ?? Guid.Empty)
+                            && a.StaffId == staff.StaffId
+                            && a.Date >= monday
+                            && a.Date <= weekEnd
+                            && (a.Shift == "morning" || a.Shift == "afternoon"))
+                .Select(a => new { a.Date, a.Shift })
+                .ToListAsync(ct);
+
+            decimal existingRegularHours = 0m;
+            foreach (var s in existingWeekShifts)
+            {
+                var (st, en) = ScheduleRules.Hours(s.Date, s.Shift);
+                existingRegularHours += (decimal)(en - st).TotalHours;
+            }
+            var (newSt, newEn) = ScheduleRules.Hours(request.Date, request.Shift);
+            var newShiftHours = (decimal)(newEn - newSt).TotalHours;
+            var maxWeeklyHours = await policyService.GetConfigValueAsync("max_hours_per_week", request.Date, 48m, ct);
+            if (existingRegularHours + newShiftHours > maxWeeklyHours)
+            {
+                throw new AppException(
+                    400,
+                    $"Tổng thời giờ làm việc bình thường trong tuần ({monday:dd/MM}–{weekEnd:dd/MM}) của {staff.FullName} sẽ đạt {existingRegularHours + newShiftHours:0.#} giờ, vượt trần {maxWeeklyHours:0.#} giờ/tuần (Điều 105 Bộ luật Lao động 2019).");
+            }
+
+            // Điều 111 BLLĐ 2019: Người lao động được nghỉ hằng tuần ít nhất 24 giờ liên tục (không xếp ca hành chính kín 7/7 ngày)
+            var distinctRegularDays = existingWeekShifts.Select(s => s.Date).ToHashSet();
+            distinctRegularDays.Add(request.Date);
+            if (distinctRegularDays.Count >= 7)
+            {
+                throw new AppException(
+                    400,
+                    $"Không thể xếp ca hành chính phủ kín cả 7/7 ngày trong tuần ({monday:dd/MM}–{weekEnd:dd/MM}) cho {staff.FullName}. Người lao động phải có ít nhất 01 ngày nghỉ hằng tuần (Điều 111 Bộ luật Lao động 2019).");
+            }
+        }
 
         var departmentFacilities = await DepartmentFacilityPolicies(ct);
         var assignedFacilities = departmentFacilities.GetValueOrDefault(department);

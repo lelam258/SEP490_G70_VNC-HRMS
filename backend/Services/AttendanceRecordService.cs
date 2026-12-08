@@ -15,7 +15,8 @@ public sealed class AttendanceRecordService(
     AppDbContext db,
     AttendanceAccess access,
     AttendanceImportService imports,
-    IAuditLogHelper? audit = null)
+    IAuditLogHelper? audit = null,
+    ILaborPolicyService? policyService = null)
 {
     public async Task<object> Options(ClaimsPrincipal user, CancellationToken ct)
     {
@@ -386,12 +387,13 @@ public sealed class AttendanceRecordService(
         var plans = (await imports.PublishedPlans(record.WorkDate, record.WorkDate, ct)).Where(x => x.StaffId == record.StaffId).ToArray();
         var planIds = plans.Select(x => x.Id).ToArray();
         var liveAssignments = await db.ScheduleAssignments.AsNoTracking().Where(x => planIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var leaves = await db.LeaveRequests.AsNoTracking()
+        var leaveRows = await db.LeaveRequests.AsNoTracking()
             .Where(x => x.StaffId == record.StaffId && x.Status == "approved" && x.StartDate <= record.WorkDate && x.EndDate >= record.WorkDate)
-            .Select(x => x.RequestId).ToArrayAsync(ct);
+            .Select(x => new { x.RequestId, x.HalfDaySession }).ToArrayAsync(ct);
+        var leaves = leaveRows.Select(x => x.RequestId).ToArray();
         var onCalls = await db.OnCallShifts.AsNoTracking()
             .Where(x => x.StaffId == record.StaffId && x.ShiftDate == record.WorkDate && x.Status != "cancelled" && x.Status != "rejected")
-            .Select(x => new { x.ShiftId, x.Status, x.SupervisorEvidence }).ToArrayAsync(ct);
+            .Select(x => new { x.ShiftId, x.ShiftCategory, x.Status, x.SupervisorEvidence }).ToArrayAsync(ct);
 
         var currentVersion = ComputeRecordVersion(record, plans, liveAssignments.Values, leaves, onCalls.Select(x => (x.ShiftId, x.Status, x.SupervisorEvidence)));
         if (string.IsNullOrWhiteSpace(request.Version) || !string.Equals(currentVersion, request.Version, StringComparison.Ordinal))
@@ -643,12 +645,13 @@ public sealed class AttendanceRecordService(
         var plans = (await imports.PublishedPlans(record.WorkDate, record.WorkDate, ct)).Where(x => x.StaffId == record.StaffId).ToArray();
         var planIds = plans.Select(x => x.Id).ToArray();
         var liveAssignments = await db.ScheduleAssignments.AsNoTracking().Where(x => planIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var leaves = await db.LeaveRequests.AsNoTracking()
+        var leaveRows = await db.LeaveRequests.AsNoTracking()
             .Where(x => x.StaffId == record.StaffId && x.Status == "approved" && x.StartDate <= record.WorkDate && x.EndDate >= record.WorkDate)
-            .Select(x => x.RequestId).ToArrayAsync(ct);
+            .Select(x => new { x.RequestId, x.HalfDaySession }).ToArrayAsync(ct);
+        var leaves = leaveRows.Select(x => x.RequestId).ToArray();
         var onCalls = await db.OnCallShifts.AsNoTracking()
             .Where(x => x.StaffId == record.StaffId && x.ShiftDate == record.WorkDate && x.Status != "cancelled" && x.Status != "rejected")
-            .Select(x => new { x.ShiftId, x.Status, x.SupervisorEvidence }).ToArrayAsync(ct);
+            .Select(x => new { x.ShiftId, x.ShiftCategory, x.Status, x.SupervisorEvidence }).ToArrayAsync(ct);
 
         var currentVersion = ComputeRecordVersion(record, plans, liveAssignments.Values, leaves, onCalls.Select(x => (x.ShiftId, x.Status, x.SupervisorEvidence)));
         if (string.IsNullOrWhiteSpace(request.Version) || !string.Equals(currentVersion, request.Version, StringComparison.Ordinal))
@@ -699,6 +702,27 @@ public sealed class AttendanceRecordService(
             record.ActualHours = sourceRow is not null
                 ? AttendanceRules.ImportWorkHours(pairs, record.WorkDate, record.ShiftType, sourceRow.ReportedHours).Hours
                 : AttendanceRules.WorkHours(pairs, record.WorkDate, record.ShiftType);
+
+            // Điều 137 Khoản 2 & 4 BLLĐ 2019: Cộng +1.0h (tối đa 8h) cho mẹ nuôi con <12 tháng hoặc thai phụ tháng 7+ ở khoa nặng nhọc/độc hại.
+            // Không cộng vào ngày đã có đơn nghỉ nửa ngày hoặc ca làm nửa ngày (<= 4.5h) để tránh đẩy 0.5 công lên 1.0 công.
+            bool hasHalfDayLeaveToday = leaveRows.Any(l => l.HalfDaySession is "morning" or "afternoon");
+            if (policyService is not null
+                && !hasHalfDayLeaveToday
+                && string.Equals(record.ShiftType, "main", StringComparison.OrdinalIgnoreCase)
+                && record.ActualHours is > 4.5m and < 8.0m)
+            {
+                var article137Tag = await policyService.GetArticle137HourReductionTagAsync(record.StaffId, record.WorkDate, ct);
+                if (!string.IsNullOrWhiteSpace(article137Tag))
+                {
+                    record.ActualHours = Math.Min(8.0m, record.ActualHours.Value + 1.0m);
+                    if (record.ReconcileNote is null || !record.ReconcileNote.Contains(article137Tag, StringComparison.Ordinal))
+                    {
+                        record.ReconcileNote = string.IsNullOrWhiteSpace(record.ReconcileNote)
+                            ? article137Tag
+                            : $"{record.ReconcileNote} | {article137Tag}";
+                    }
+                }
+            }
         }
         catch (AppException ex) { throw new AppException(400, $"Cặp giờ Vào/Ra không hợp lệ — {ex.Message}"); }
 
@@ -728,6 +752,75 @@ public sealed class AttendanceRecordService(
                     || onCalls.Any(x => !string.IsNullOrWhiteSpace(x.SupervisorEvidence));
                 if (!hasSupervisorConfirm)
                     throw new AppException(400, "Ca trực tối kết thúc sớm thiếu xác nhận của quản lý trực. Vui lòng bổ sung xác nhận quản lý trước khi xác nhận.");
+            }
+        }
+
+        // Check maternity/infant protection (Article 137) + statutory monthly & yearly OT caps (Article 107)
+        if (policyService is not null)
+        {
+            if (record.ShiftType == "evening")
+            {
+                var matReason = await policyService.GetPregnancyOrInfantProtectionReasonAsync(record.StaffId, record.WorkDate, ct);
+                if (!string.IsNullOrWhiteSpace(matReason) && string.IsNullOrWhiteSpace(supervisorText))
+                    throw new AppException(400, $"{matReason} Nếu là tình huống đặc biệt có sự đồng ý của NLĐ, vui lòng ghi rõ vào Căn cứ xác nhận quản lý.");
+            }
+
+            if (record.ShiftType is "main" or "overtime" || string.IsNullOrEmpty(record.ShiftType))
+            {
+                bool hasEveningDutyToday = plans.Any(p => p.Shift == "evening")
+                    || duplicateConfirmed.Any(r => r.ShiftType == "evening")
+                    || onCalls.Any(o => string.Equals(o.ShiftCategory, "evening", StringComparison.OrdinalIgnoreCase));
+                var addedOt = OvertimeRules.Hours(record.WorkDate, pairs, hasEveningDutyToday);
+                if (addedOt > 0m)
+                {
+                    var matReason = await policyService.GetPregnancyOrInfantProtectionReasonAsync(record.StaffId, record.WorkDate, ct);
+                    if (!string.IsNullOrWhiteSpace(matReason) && string.IsNullOrWhiteSpace(supervisorText))
+                        throw new AppException(400, $"{matReason} Vui lòng ghi rõ căn cứ xác nhận quản lý nếu phát sinh ngoài dự kiến.");
+
+                    var yStart = new DateOnly(record.WorkDate.Year, 1, 1);
+                    var yEnd = new DateOnly(record.WorkDate.Year, 12, 31);
+                    var mStart = new DateOnly(record.WorkDate.Year, record.WorkDate.Month, 1);
+                    var mEnd = mStart.AddMonths(1).AddDays(-1);
+
+                    var yearConfirmed = await db.AttendanceRecords.AsNoTracking()
+                        .Where(r => r.StaffId == record.StaffId && r.WorkDate >= yStart && r.WorkDate <= yEnd && r.ValidationStatus == "confirmed")
+                        .ToListAsync(ct);
+                    var yearDuties = await db.OnCallShifts.AsNoTracking()
+                        .Where(o => o.StaffId == record.StaffId && o.ShiftDate >= yStart && o.ShiftDate <= yEnd)
+                        .ToListAsync(ct);
+                    var yearNightPlans = (await imports.PublishedPlans(yStart, yEnd, ct))
+                        .Where(p => p.StaffId == record.StaffId && p.Shift == "evening")
+                        .Select(p => p.Date)
+                        .ToHashSet();
+
+                    var monthConfirmed = yearConfirmed.Where(r => r.WorkDate >= mStart && r.WorkDate <= mEnd);
+                    var monthDuties = yearDuties.Where(o => o.ShiftDate >= mStart && o.ShiftDate <= mEnd);
+                    var monthNightPlans = yearNightPlans.Where(d => d >= mStart && d <= mEnd);
+
+                    var existingMonthOt = OvertimeRules.ConfirmedHours(monthConfirmed, monthDuties, monthNightPlans);
+                    var existingYearOt = OvertimeRules.ConfirmedHours(yearConfirmed, yearDuties, yearNightPlans);
+                    var monthlyCap = await policyService.GetConfigValueAsync("ot_cap_monthly_hours", record.WorkDate, 40m, ct);
+                    var yearlyCap = await policyService.GetConfigValueAsync("ot_cap_yearly_hours", record.WorkDate, 200m, ct);
+                    var strictMode = await policyService.GetConfigValueAsync("ot_strict_monthly_block", record.WorkDate, 1m, ct);
+
+                    bool hasEmergencyJustification = !string.IsNullOrWhiteSpace(supervisorText)
+                        && (strictMode == 0m
+                            || supervisorText.Contains("cấp cứu", StringComparison.OrdinalIgnoreCase)
+                            || supervisorText.Contains("Điều 108", StringComparison.OrdinalIgnoreCase)
+                            || supervisorText.Contains("khẩn cấp", StringComparison.OrdinalIgnoreCase));
+
+                    if (existingMonthOt + addedOt > monthlyCap && !hasEmergencyJustification)
+                    {
+                        throw new AppException(400, strictMode >= 1m
+                            ? $"Tổng giờ làm thêm trong tháng sẽ vượt trần pháp luật ({existingMonthOt + addedOt:0.##}/{monthlyCap:0.#} giờ/tháng — Điều 107 BLLĐ 2019). Chỉ cho phép xác nhận nếu thuộc trường hợp cấp cứu y tế khẩn cấp (nhập rõ từ khóa 'cấp cứu' hoặc 'Điều 108' vào Căn cứ xác nhận quản lý)."
+                            : $"Tổng giờ làm thêm trong tháng vượt ngưỡng {monthlyCap:0.#} giờ ({existingMonthOt + addedOt:0.##} giờ). Vui lòng nhập lý do giải trình vào Căn cứ xác nhận quản lý.");
+                    }
+
+                    if (existingYearOt + addedOt > yearlyCap && !hasEmergencyJustification)
+                    {
+                        throw new AppException(400, $"Tổng giờ làm thêm lũy kế trong năm {record.WorkDate.Year} sẽ vượt trần chuẩn ({existingYearOt + addedOt:0.##}/{yearlyCap:0.#} giờ/năm — Điều 107 BLLĐ 2019). Nếu thuộc diện đặc thù chuyên môn cao / cấp cứu Điều 108, vui lòng ghi rõ căn cứ xác nhận quản lý.");
+                    }
+                }
             }
         }
 

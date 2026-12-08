@@ -70,3 +70,9 @@ public sealed record RejectLeaveRequestDto(
     string RejectedReason
 );
 
+public sealed record AdjustApprovedLeaveRequestDto(
+    string Action,
+    DateOnly? NewEndDate,
+    string Reason
+);
+

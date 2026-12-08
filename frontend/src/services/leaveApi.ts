@@ -10,6 +10,15 @@ import type {
 function toFormData(input: CreateLeaveRequestInput): FormData {
   const formData = new FormData();
   formData.append('leaveType', input.leaveType);
+  if (input.policyRuleId) {
+    formData.append('policyRuleId', input.policyRuleId);
+  }
+  if (input.halfDaySession) {
+    formData.append('halfDaySession', input.halfDaySession);
+  }
+  if (input.eventDate) {
+    formData.append('eventDate', input.eventDate);
+  }
   formData.append('startDate', input.startDate);
   formData.append('endDate', input.endDate);
   formData.append('reason', input.reason);

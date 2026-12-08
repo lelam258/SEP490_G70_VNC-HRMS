@@ -5,6 +5,8 @@ import DataTable, { type Column } from '../../components/ui/DataTable';
 import Icon from '../../components/ui/Icon';
 import Modal from '../../components/ui/Modal';
 import { leaveApi } from '../../services/leaveApi';
+import { laborPolicyApi } from '../../services/laborPolicyApi';
+import type { StaffLeaveQuotaSummaryDto } from '../../types/laborPolicy';
 import type { LeaveRequestDetail, LeaveRequestSummary } from '../../types/leave';
 import { formatDateOnly } from '../../utils/format';
 import { formatVietnamDateTime } from '../../utils/leaveRules';
@@ -28,6 +30,7 @@ export default function MyLeaveRequestsPage() {
   const location = useLocation();
 
   const [requests, setRequests] = useState<LeaveRequestSummary[]>([]);
+  const [quotaSummary, setQuotaSummary] = useState<StaffLeaveQuotaSummaryDto | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -62,6 +65,13 @@ export default function MyLeaveRequestsPage() {
   useEffect(() => {
     void loadRequests();
   }, [loadRequests]);
+
+  useEffect(() => {
+    laborPolicyApi
+      .getMyQuotaSummary()
+      .then((q) => setQuotaSummary(q))
+      .catch(() => {});
+  }, []);
 
   const isFilterActive = Boolean(searchTerm.trim() || fromDate || toDate || statusFilter !== 'all');
 
@@ -120,8 +130,27 @@ export default function MyLeaveRequestsPage() {
   const columns: Column<LeaveRequestSummary>[] = [
     {
       key: 'leaveTypeName',
-      label: 'Loại nghỉ',
-      render: (r: LeaveRequestSummary) => <strong style={{ color: '#294656' }}>{r.leaveTypeName}</strong>,
+      label: 'Loại nghỉ / Chế độ',
+      render: (r: LeaveRequestSummary) => (
+        <div>
+          <strong style={{ color: '#294656' }}>{r.leaveTypeName}</strong>
+          {r.policyRuleName && (
+            <div style={{ fontSize: '11.5px', color: '#0f766e', marginTop: '2px' }}>
+              {r.policyRuleName}
+            </div>
+          )}
+          {r.halfDaySession === 'morning' && (
+            <span className="badge badge-secondary" style={{ fontSize: '10px', marginTop: '2px' }}>
+              Buổi sáng (0.5)
+            </span>
+          )}
+          {r.halfDaySession === 'afternoon' && (
+            <span className="badge badge-secondary" style={{ fontSize: '10px', marginTop: '2px' }}>
+              Buổi chiều (0.5)
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       key: 'dates',
@@ -299,6 +328,39 @@ export default function MyLeaveRequestsPage() {
             <Icon name="plus" size={14} /> Tạo đơn nghỉ phép
           </button>
         </div>
+
+        {quotaSummary && (
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 text-xs">
+              <div className="text-slate-600 font-medium">Quỹ phép năm {quotaSummary.year}</div>
+              <div className="mt-0.5 text-base font-bold text-teal-900">
+                Còn {Math.max(0, quotaSummary.remainingDays)} / {quotaSummary.totalEntitlementDays} ngày
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Chuẩn: {quotaSummary.proratedBaseDays} · Thâm niên: +{quotaSummary.seniorityBonusDays}
+                {quotaSummary.carryOverDays > 0 ? ` · Bảo lưu: +${quotaSummary.carryOverDays}` : ''}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+              <div className="text-slate-600 font-medium">Phép năm đã dùng / chờ duyệt</div>
+              <div className="mt-0.5 text-base font-bold text-slate-900">
+                {quotaSummary.usedApprovedDays} đã duyệt · {quotaSummary.pendingDays} chờ duyệt
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Tự động trừ Chủ nhật & ngày Lễ, Tết
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+              <div className="text-slate-600 font-medium">Giờ làm thêm (OT) lũy kế</div>
+              <div className="mt-0.5 text-base font-bold text-slate-900">
+                Tháng: {quotaSummary.monthlyOvertimeHours} / {quotaSummary.monthlyOvertimeCapHours}h
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Năm {quotaSummary.year}: {quotaSummary.yearlyOvertimeHours} / {quotaSummary.yearlyOvertimeCapHours}h (Điều 107 BLLĐ)
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Filter Toolbar */}
         <div className="leave-filter-container">

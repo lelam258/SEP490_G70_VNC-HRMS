@@ -28,5 +28,16 @@ export const leaveApprovalApi = {
     const res = await axiosClient.post<LeaveApprovalDetail>(`/leave-approvals/${id}/reject`, input);
     return res.data;
   },
+
+  adjustApproved: async (
+    id: string,
+    input: { action: 'cancel' | 'shorten'; newEndDate?: string | null; reason: string }
+  ): Promise<LeaveApprovalDetail> => {
+    const res = await axiosClient.post<LeaveApprovalDetail>(
+      `/leave-approvals/${id}/adjust-approved`,
+      input
+    );
+    return res.data;
+  },
 };
 

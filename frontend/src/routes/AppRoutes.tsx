@@ -52,6 +52,7 @@ import ProtectedRoute from './ProtectedRoute';
 import SchedulesPage from '../pages/SchedulesPage';
 import RoleManagementPage from '../pages/accounts/RoleManagementPage';
 import AuditLogPage from '../pages/accounts/AuditLogPage';
+import LaborPolicyPage from '../pages/admin/LaborPolicyPage';
 import AttendanceRecordListPage from '../pages/attendance/AttendanceRecordListPage';
 import AttendanceRecordDetailPage from '../pages/attendance/AttendanceRecordDetailPage';
 import ManualAttendanceFormPage from '../pages/attendance/ManualAttendanceFormPage';
@@ -109,6 +110,9 @@ export default function AppRoutes() {
           </Route>
           <Route element={<ProtectedRoute roles={['hr_manager', 'department_head', 'admin']} />}>
             <Route path="/compliance" element={<ComplianceDashboardPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={['admin', 'hr_manager']} />}>
+            <Route path="/admin/labor-policies" element={<LaborPolicyPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={['hr_manager']} />}>
             <Route path="/employees" element={<EmployeeListPage />} />

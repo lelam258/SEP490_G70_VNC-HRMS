@@ -15,7 +15,8 @@ namespace Vnc.HRMS.Services;
 public sealed partial class PayrollPeriodService(
     IPayrollPeriodRepository repository,
     IUnitOfWork unitOfWork,
-    IAuditLogHelper auditHelper) : IPayrollPeriodService
+    IAuditLogHelper auditHelper,
+    ILaborPolicyService? policyService = null) : IPayrollPeriodService
 {
     private static readonly Regex MonthRegex = MonthRegexPattern();
 
@@ -170,7 +171,8 @@ public sealed partial class PayrollPeriodService(
                 && (line.Name.StartsWith("Tiền trực tối", StringComparison.OrdinalIgnoreCase)
                     || line.Name.StartsWith("Tiền trực trưa", StringComparison.OrdinalIgnoreCase)
                     || line.Name.StartsWith("Tiền trực ngoài giờ", StringComparison.OrdinalIgnoreCase)
-                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase)))
+                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase)
+                    || line.Name.StartsWith("Phụ trội làm ngày nghỉ/Lễ", StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
         List<PayslipAllowance> dutyLines;
@@ -206,7 +208,8 @@ public sealed partial class PayrollPeriodService(
 
             dutyLines.AddRange(allOldDutyLines
                 .Where(line => line.Name.StartsWith("Tiền trực ngoài giờ", StringComparison.OrdinalIgnoreCase)
-                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase))
+                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase)
+                    || line.Name.StartsWith("Phụ trội làm ngày nghỉ/Lễ", StringComparison.OrdinalIgnoreCase))
                 .Select(x => new PayslipAllowance
                 {
                     Id = Guid.NewGuid(),
@@ -464,6 +467,22 @@ public sealed partial class PayrollPeriodService(
         var leavesByStaff = ctx.ApprovedLeavesInMonth.ToLookup(x => x.StaffId);
         var now = DateTime.UtcNow;
 
+        IReadOnlySet<DateOnly>? monthHolidays = null;
+        decimal policyOtWeekdayPct = 150m;
+        decimal policyOtWeekendPct = 200m;
+        decimal policyOtHolidayPct = 300m;
+        decimal policyBhxhUnpaidThreshold = 14m;
+
+        if (policyService is not null)
+        {
+            await policyService.EnsureSeededAsync(ct);
+            monthHolidays = await policyService.GetHolidayDatesInRangeAsync(monthStart, monthEnd, ct);
+            policyOtWeekdayPct = await policyService.GetConfigValueAsync("ot_rate_weekday_percent", monthEnd, 150m, ct);
+            policyOtWeekendPct = await policyService.GetConfigValueAsync("ot_rate_weekend_percent", monthEnd, 200m, ct);
+            policyOtHolidayPct = await policyService.GetConfigValueAsync("ot_rate_holiday_percent", monthEnd, 300m, ct);
+            policyBhxhUnpaidThreshold = await policyService.GetConfigValueAsync("bhxh_unpaid_days_threshold", monthEnd, 14m, ct);
+        }
+
         foreach (var staff in ctx.ActiveCs1Staff)
         {
             var att = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
@@ -473,7 +492,8 @@ public sealed partial class PayrollPeriodService(
                 onCallsByStaff[staff.StaffId],
                 leavesByStaff[staff.StaffId],
                 ctx.LeaveTypesIsPaid,
-                ctx.ScheduledNightDatesByStaff?[staff.StaffId]);
+                ctx.ScheduledNightDatesByStaff?[staff.StaffId],
+                monthHolidays);
 
             ctx.ActiveContractsByStaff.TryGetValue(staff.StaffId, out var contract);
             Position? position = null;
@@ -519,13 +539,65 @@ public sealed partial class PayrollPeriodService(
                 ? PayrollPeriodRules.DailyRateOf(salarySegments[^1], clinicStdDays)
                 : 0m;
             decimal basePay = PayrollPeriodRules.BasePayBySegments(
-                salarySegments, clinicStdDays, attendanceByStaff[staff.StaffId], leavesByStaff[staff.StaffId], ctx.LeaveTypesIsPaid);
+                salarySegments, clinicStdDays, attendanceByStaff[staff.StaffId], leavesByStaff[staff.StaffId], ctx.LeaveTypesIsPaid, monthHolidays);
 
             decimal noonPay = Math.Round(att.NoonDutyCount * dutyNoonRate, 2, MidpointRounding.AwayFromZero);
             decimal eveningPay = Math.Round(att.EveningDutyCount * dutyNightRate, 2, MidpointRounding.AwayFromZero);
-            decimal overtimePay = (dailyRate > 0m && att.OvertimeHours > 0m)
-                ? Math.Round(att.OvertimeHours * (dailyRate / 8m) * (otMultiplierPercent / 100m), 2, MidpointRounding.AwayFromZero)
-                : 0m;
+
+            decimal overtimePay = 0m;
+            decimal restHolidayPremiumPay = 0m;
+            decimal restHolidayDaytimeHours = 0m;
+            decimal taxExemptOtPremium = 0m;
+            if (dailyRate > 0m)
+            {
+                decimal hourlyRate = dailyRate / 8m;
+                if (att.OvertimeHours > 0m)
+                {
+                    if (policyService is not null)
+                    {
+                        var otBreakdown = OvertimeRules.ConfirmedBreakdown(
+                            attendanceByStaff[staff.StaffId],
+                            onCallsByStaff[staff.StaffId],
+                            ctx.ScheduledNightDatesByStaff?[staff.StaffId],
+                            monthHolidays);
+
+                        decimal effectiveWeekdayPct = Math.Max(otMultiplierPercent, policyOtWeekdayPct);
+                        decimal rawOtPay =
+                            otBreakdown.WeekdayHours * hourlyRate * (effectiveWeekdayPct / 100m) +
+                            otBreakdown.WeekendHours * hourlyRate * (policyOtWeekendPct / 100m) +
+                            otBreakdown.HolidayHours * hourlyRate * (policyOtHolidayPct / 100m);
+
+                        overtimePay = Math.Round(rawOtPay, 2, MidpointRounding.AwayFromZero);
+                        decimal base100Portion = Math.Round(otBreakdown.TotalHours * hourlyRate, 2, MidpointRounding.AwayFromZero);
+                        // Phần tiền lương làm thêm giờ trả cao hơn mức ngày thường được miễn thuế TNCN (Điều 4 Luật Thuế TNCN)
+                        taxExemptOtPremium += Math.Max(0m, overtimePay - base100Portion);
+                    }
+                    else
+                    {
+                        overtimePay = Math.Round(att.OvertimeHours * hourlyRate * (otMultiplierPercent / 100m), 2, MidpointRounding.AwayFromZero);
+                    }
+                }
+
+                // Điều 98 BLLĐ 2019: Phụ trội giờ làm việc ban ngày rơi vào Chủ nhật (+100%) / Ngày Lễ (+200%), miễn thuế TNCN
+                if (policyService is not null)
+                {
+                    var restHolidayDaytime = OvertimeRules.ConfirmedDaytimeRestOrHolidayHours(
+                        attendanceByStaff[staff.StaffId],
+                        monthHolidays);
+                    if (restHolidayDaytime.TotalHours > 0m)
+                    {
+                        decimal sundayExtraPct = Math.Max(0m, policyOtWeekendPct - 100m);
+                        decimal holidayExtraPct = Math.Max(0m, policyOtHolidayPct - 100m);
+                        restHolidayDaytimeHours = restHolidayDaytime.TotalHours;
+                        restHolidayPremiumPay = Math.Round(
+                            (restHolidayDaytime.SundayHours * (sundayExtraPct / 100m)
+                             + restHolidayDaytime.HolidayHours * (holidayExtraPct / 100m)) * hourlyRate,
+                            2,
+                            MidpointRounding.AwayFromZero);
+                        taxExemptOtPremium += restHolidayPremiumPay;
+                    }
+                }
+            }
 
             bool isNew = !ctx.ExistingPayslipsByStaff.TryGetValue(staff.StaffId, out var payslip);
             if (isNew || payslip is null)
@@ -616,6 +688,17 @@ public sealed partial class PayrollPeriodService(
                     Amount = overtimePay
                 });
             }
+            if (restHolidayPremiumPay > 0m)
+            {
+                allowanceLines.Add(new PayslipAllowance
+                {
+                    Id = Guid.NewGuid(),
+                    PayslipId = payslip.PayslipId,
+                    AllowanceId = null,
+                    Name = $"Phụ trội làm ngày nghỉ/Lễ ({restHolidayDaytimeHours:0.##} giờ)",
+                    Amount = restHolidayPremiumPay
+                });
+            }
 
             decimal maternityPay = 0m;
             if (att.MaternityMonthRatio > 0m && contract is not null && insuranceEligible)
@@ -641,9 +724,10 @@ public sealed partial class PayrollPeriodService(
                 ctx.ProcedureCommissionsByStaff[staff.StaffId].Where(x => x.IsVerified).Sum(x => x.CommissionAmount),
                 2, MidpointRounding.AwayFromZero);
             decimal grossPay = basePay + allowanceTotal + commissionTotal;
-            decimal taxableGrossPay = Math.Max(0m, basePay + (allowanceTotal - maternityPay) + commissionTotal);
+            decimal taxableGrossPay = Math.Max(0m, basePay + (allowanceTotal - maternityPay - taxExemptOtPremium) + commissionTotal);
 
-            decimal insSalary = (taxableGrossPay > 0m && att.MaternityCalendarDays < 14m && contract is not null && insuranceEligible)
+            bool belowUnpaidBhxhCap = policyService is null || att.UnpaidLeaveDays < policyBhxhUnpaidThreshold;
+            decimal insSalary = (taxableGrossPay > 0m && att.MaternityCalendarDays < 14m && belowUnpaidBhxhCap && contract is not null && insuranceEligible)
                 ? (insuranceBasis ?? 5_061_100m)
                 : 0m;
             bool isUnion = taxableGrossPay > unionFeeFixed && staff.IsUnionMember;
@@ -689,7 +773,7 @@ public sealed partial class PayrollPeriodService(
             payslip.TaxableIncome = formulaResult.Step4_TaxableIncome;
             payslip.TaxDeduction = Math.Round(formulaResult.Step5_PitTax, 0, MidpointRounding.AwayFromZero);
             payslip.OtherDeduction = Math.Round(formulaResult.Step2_UnionFeeDeduction, 0, MidpointRounding.AwayFromZero);
-            payslip.NetPay = formulaResult.Step6_TakeHome + maternityPay;
+            payslip.NetPay = formulaResult.Step6_TakeHome + maternityPay + taxExemptOtPremium;
             payslip.Status = "draft";
             payslip.IsLocked = false;
             payslip.LockedAt = null;

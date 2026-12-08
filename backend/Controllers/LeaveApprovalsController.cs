@@ -78,5 +78,20 @@ public sealed class LeaveApprovalsController(ILeaveApprovalService leaveApproval
         var result = await leaveApprovalService.RejectAsync(userId, role, id, input, ct);
         return Ok(result);
     }
+
+    /// <summary>
+    /// Hủy hoặc rút ngắn đơn nghỉ phép đã phê duyệt (khi nhân viên đi làm sớm hơn dự kiến và kỳ lương chưa khóa).
+    /// </summary>
+    [HttpPost("{id:guid}/adjust-approved")]
+    [Authorize(Roles = $"{AccountRoles.DepartmentManager},{AccountRoles.HrManager},{AccountRoles.Administrator}")]
+    public async Task<ActionResult<LeaveApprovalDetailDto>> AdjustApproved(
+        Guid id,
+        [FromBody] AdjustApprovedLeaveRequestDto input,
+        CancellationToken ct)
+    {
+        var (userId, role) = GetCurrentUser();
+        var result = await leaveApprovalService.AdjustApprovedAsync(userId, role, id, input, ct);
+        return Ok(result);
+    }
 }
 

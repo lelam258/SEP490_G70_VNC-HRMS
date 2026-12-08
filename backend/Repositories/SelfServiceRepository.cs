@@ -116,18 +116,36 @@ public sealed class SelfServiceRepository(AppDbContext db) : ISelfServiceReposit
         var leaveTypeMap = await db.LeaveTypes.AsNoTracking()
             .ToDictionaryAsync(t => t.Code, t => t.Name, StringComparer.OrdinalIgnoreCase, ct);
 
-        return list.Select(x => new LeaveRequestSummaryDto(
-            x.RequestId,
-            x.LeaveType,
-            leaveTypeMap.TryGetValue(x.LeaveType, out var typeName) ? typeName : GetLeaveTypeName(x.LeaveType),
-            x.StartDate,
-            x.EndDate,
-            x.TotalDays ?? 0,
-            x.Reason,
-            x.AttachmentUrl,
-            x.Status ?? "pending",
-            x.CreatedAt
-        )).ToList();
+        var ruleIds = list.Where(x => x.PolicyRuleId.HasValue).Select(x => x.PolicyRuleId!.Value).Distinct().ToList();
+        var ruleNameMap = ruleIds.Count > 0
+            ? await db.LeavePolicyRules.AsNoTracking()
+                .Where(r => ruleIds.Contains(r.RuleId))
+                .ToDictionaryAsync(r => r.RuleId, r => r.Name, ct)
+            : new Dictionary<Guid, string>();
+
+        return list.Select(x =>
+        {
+            var baseName = leaveTypeMap.TryGetValue(x.LeaveType, out var typeName) ? typeName : GetLeaveTypeName(x.LeaveType);
+            var ruleName = x.PolicyRuleId.HasValue && ruleNameMap.TryGetValue(x.PolicyRuleId.Value, out var rn) ? rn : null;
+            return new LeaveRequestSummaryDto(
+                x.RequestId,
+                x.LeaveType,
+                baseName,
+                x.StartDate,
+                x.EndDate,
+                x.TotalDays ?? 0,
+                x.Reason,
+                x.AttachmentUrl,
+                x.Status ?? "pending",
+                x.CreatedAt,
+                x.PolicyRuleId,
+                x.PolicySubCode,
+                ruleName,
+                x.HalfDaySession,
+                x.EventDate,
+                x.PayerTypeSnapshot
+            );
+        }).ToList();
     }
 
     public Task<LeaveRequest?> FindLeaveRequestByIdAsync(Guid requestId, CancellationToken ct)
@@ -140,6 +158,9 @@ public sealed class SelfServiceRepository(AppDbContext db) : ISelfServiceReposit
 
         var leaveTypeEntity = await db.LeaveTypes.AsNoTracking().FirstOrDefaultAsync(t => t.Code == lr.LeaveType, ct);
         var leaveTypeName = leaveTypeEntity?.Name ?? GetLeaveTypeName(lr.LeaveType);
+        var ruleName = lr.PolicyRuleId.HasValue
+            ? await db.LeavePolicyRules.AsNoTracking().Where(r => r.RuleId == lr.PolicyRuleId.Value).Select(r => r.Name).FirstOrDefaultAsync(ct)
+            : null;
 
         string? approverName = null;
         if (lr.ApprovedBy.HasValue)
@@ -167,7 +188,13 @@ public sealed class SelfServiceRepository(AppDbContext db) : ISelfServiceReposit
             lr.ApprovedAt,
             lr.RejectedReason,
             lr.CreatedAt,
-            lr.UpdatedAt
+            lr.UpdatedAt,
+            lr.PolicyRuleId,
+            lr.PolicySubCode,
+            ruleName,
+            lr.HalfDaySession,
+            lr.EventDate,
+            lr.PayerTypeSnapshot
         );
     }
 

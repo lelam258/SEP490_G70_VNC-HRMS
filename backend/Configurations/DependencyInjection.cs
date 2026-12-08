@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<ICompensationService, CompensationService>();
         services.AddScoped<IContractService, ContractService>();
         services.AddScoped<ISelfServiceProfileService, SelfServiceProfileService>();
+        services.AddScoped<ILaborPolicyService, LaborPolicyService>();
         services.AddScoped<ILeaveRequestService, LeaveRequestService>();
         services.AddScoped<ILeaveApprovalService, LeaveApprovalService>();
         services.AddScoped<IPayrollPeriodService, PayrollPeriodService>();

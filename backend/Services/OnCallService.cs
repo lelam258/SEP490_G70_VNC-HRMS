@@ -115,7 +115,18 @@ public sealed class OnCallService(AppDbContext db, AttendanceAccess access, Atte
             || staff.DateJoined > request.Date || (staff.DateLeft.HasValue && staff.DateLeft < request.Date))
             throw new AppException(400, "Khoa/phòng hoặc thời gian công tác của nhân viên không hợp lệ.");
         if (!await db.ScheduleFacilities.AnyAsync(x => x.Id == request.FacilityId && x.Status == "active", ct)) throw new AppException(400, "Cơ sở không hoạt động.");
-        if (await db.LeaveRequests.AnyAsync(x => x.StaffId == staff.StaffId && x.Status == "approved" && x.StartDate <= request.Date && x.EndDate >= request.Date, ct))
+        var approvedLeaveSessions = await db.LeaveRequests.AsNoTracking()
+            .Where(x => x.StaffId == staff.StaffId && x.Status == "approved" && x.StartDate <= request.Date && x.EndDate >= request.Date)
+            .Select(x => x.HalfDaySession)
+            .ToListAsync(ct);
+        bool blockedByLeave = approvedLeaveSessions.Any(sess =>
+        {
+            var s = string.IsNullOrWhiteSpace(sess) ? "full" : sess.Trim().ToLowerInvariant();
+            if (s == "full") return true;
+            if (s == "afternoon") return string.Equals(request.Category, "evening", StringComparison.OrdinalIgnoreCase);
+            return false; // Nghỉ nửa buổi sáng không chặn trực trưa/tối
+        });
+        if (blockedByLeave)
             throw new AppException(400, "Ca trực trùng với nghỉ phép đã được duyệt.");
         if (await db.OnCallShifts.AnyAsync(x => x.ShiftId != (id ?? Guid.Empty) && x.StaffId == staff.StaffId && x.ShiftDate == request.Date
             && x.Status != "cancelled" && x.Status != "rejected" && (x.ShiftCategory == request.Category || (x.ShiftStart < end && x.ShiftEnd > start)), ct))

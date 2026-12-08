@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vnc.HRMS.Common.Exceptions;
+using Vnc.HRMS.Common.Utils;
 using Vnc.HRMS.DTOs.SelfService;
 using Vnc.HRMS.Models;
 using Vnc.HRMS.Repositories.Interfaces;
@@ -16,7 +17,8 @@ public sealed class LeaveRequestService(
     IUnitOfWork unitOfWork,
     IFileService fileService,
     IAuditLogHelper auditHelper,
-    Vnc.HRMS.Persistence.AppDbContext? db = null) : ILeaveRequestService
+    Vnc.HRMS.Persistence.AppDbContext? db = null,
+    ILaborPolicyService? policyService = null) : ILeaveRequestService
 {
     private const string NotFoundStaffMessage = "Tài khoản chưa liên kết hồ sơ nhân viên. Vui lòng liên hệ bộ phận nhân sự.";
     private const string Msg14 = "Tệp đính kèm không hợp lệ. Vui lòng chọn tệp PDF, JPG hoặc PNG và dung lượng không vượt quá 10 MB.";
@@ -67,31 +69,47 @@ public sealed class LeaveRequestService(
             throw new AppException(400, "Khoa/phòng của nhân viên đã ngừng hoạt động.");
         EmployeeRules.EnsureWorkingPeriod(input.StartDate, input.EndDate, staff.DateJoined, staff.DateLeft);
 
+        if (policyService is not null)
+        {
+            await policyService.EnsureSeededAsync(ct);
+        }
+
         if (!await repository.IsValidLeaveTypeAsync(input.LeaveType, ct))
         {
             throw new AppException(400, "Loại nghỉ phép không hợp lệ.");
         }
 
-        var totalDays = LeaveRules.CountWorkingDays(input.StartDate, input.EndDate);
         var reason = LeaveRules.ValidateAndNormalizeReason(input.Reason);
-
-        var hasOverlap = await repository.HasOverlappingLeaveAsync(staff.StaffId, input.StartDate, input.EndDate, null, ct);
-        if (hasOverlap)
-        {
-            throw new AppException(409, "Bạn đã có đơn nghỉ phép trong khoảng thời gian này.");
-        }
-
         var attachmentUrl = await UploadAttachmentAsync(input.Attachment, ct);
+
+        var resolved = await ValidateAndComputePolicyAsync(
+            staff.StaffId,
+            input.LeaveType,
+            input.PolicyRuleId,
+            input.StartDate,
+            input.EndDate,
+            input.HalfDaySession,
+            input.EventDate,
+            hasAttachment: !string.IsNullOrWhiteSpace(attachmentUrl),
+            excludeRequestId: null,
+            ct);
+
+        await EnsureNoOverlappingLeaveSessionAsync(staff.StaffId, input.StartDate, input.EndDate, resolved.HalfDaySession, null, ct);
 
         var leaveRequest = new LeaveRequest
         {
             RequestId = Guid.NewGuid(),
             StaffId = staff.StaffId,
             DepartmentId = staff.DepartmentId.Value,
-            LeaveType = input.LeaveType.Trim().ToLowerInvariant(),
+            LeaveType = resolved.LeaveTypeCode,
+            PolicyRuleId = resolved.RuleId,
+            PolicySubCode = resolved.SubCode,
+            HalfDaySession = resolved.HalfDaySession,
+            EventDate = input.EventDate,
+            PayerTypeSnapshot = resolved.PayerType,
             StartDate = input.StartDate,
             EndDate = input.EndDate,
-            TotalDays = totalDays,
+            TotalDays = resolved.TotalDays,
             Reason = reason,
             AttachmentUrl = attachmentUrl,
             Status = "pending",
@@ -188,13 +206,16 @@ public sealed class LeaveRequestService(
             throw new AppException(400, "Nhân viên cần được phân bổ khoa/phòng đang hoạt động để sửa đơn nghỉ phép.");
         EmployeeRules.EnsureWorkingPeriod(input.StartDate, input.EndDate, staff.DateJoined, staff.DateLeft);
 
+        if (policyService is not null)
+        {
+            await policyService.EnsureSeededAsync(ct);
+        }
+
         // Same field rules as creating a request.
         if (!await repository.IsValidLeaveTypeAsync(input.LeaveType, ct))
         {
             throw new AppException(400, "Loại nghỉ phép không hợp lệ.");
         }
-        var leaveType = input.LeaveType.Trim().ToLowerInvariant();
-        var totalDays = LeaveRules.CountWorkingDays(input.StartDate, input.EndDate);
         var reason = LeaveRules.ValidateAndNormalizeReason(input.Reason);
 
         var leaveRequest = await repository.FindLeaveRequestByIdAsync(requestId, ct);
@@ -208,19 +229,30 @@ public sealed class LeaveRequestService(
             throw new AppException(409, "Chỉ có thể sửa đơn ở trạng thái chờ duyệt.");
         }
 
-        var hasOverlap = await repository.HasOverlappingLeaveAsync(staff.StaffId, input.StartDate, input.EndDate, requestId, ct);
-        if (hasOverlap)
-        {
-            throw new AppException(409, "Bạn đã có đơn nghỉ phép trong khoảng thời gian này.");
-        }
-
         var attachmentUrl = input.Attachment is { Length: > 0 }
             ? await UploadAttachmentAsync(input.Attachment, ct)
             : input.RemoveAttachment ? null : leaveRequest.AttachmentUrl;
 
+        var resolved = await ValidateAndComputePolicyAsync(
+            staff.StaffId,
+            input.LeaveType,
+            input.PolicyRuleId,
+            input.StartDate,
+            input.EndDate,
+            input.HalfDaySession,
+            input.EventDate,
+            hasAttachment: !string.IsNullOrWhiteSpace(attachmentUrl),
+            excludeRequestId: requestId,
+            ct);
+
+        await EnsureNoOverlappingLeaveSessionAsync(staff.StaffId, input.StartDate, input.EndDate, resolved.HalfDaySession, requestId, ct);
+
         var oldSnapshot = new
         {
             leaveRequest.LeaveType,
+            leaveRequest.PolicyRuleId,
+            leaveRequest.HalfDaySession,
+            leaveRequest.EventDate,
             leaveRequest.StartDate,
             leaveRequest.EndDate,
             leaveRequest.TotalDays,
@@ -228,19 +260,27 @@ public sealed class LeaveRequestService(
             leaveRequest.AttachmentUrl
         };
 
-        var changed = leaveRequest.LeaveType != leaveType
+        var changed = leaveRequest.LeaveType != resolved.LeaveTypeCode
+            || leaveRequest.PolicyRuleId != resolved.RuleId
+            || leaveRequest.HalfDaySession != resolved.HalfDaySession
+            || leaveRequest.EventDate != input.EventDate
             || leaveRequest.StartDate != input.StartDate
             || leaveRequest.EndDate != input.EndDate
-            || leaveRequest.TotalDays != totalDays
+            || leaveRequest.TotalDays != resolved.TotalDays
             || leaveRequest.Reason != reason
             || leaveRequest.AttachmentUrl != attachmentUrl;
 
         if (changed)
         {
-            leaveRequest.LeaveType = leaveType;
+            leaveRequest.LeaveType = resolved.LeaveTypeCode;
+            leaveRequest.PolicyRuleId = resolved.RuleId;
+            leaveRequest.PolicySubCode = resolved.SubCode;
+            leaveRequest.HalfDaySession = resolved.HalfDaySession;
+            leaveRequest.EventDate = input.EventDate;
+            leaveRequest.PayerTypeSnapshot = resolved.PayerType;
             leaveRequest.StartDate = input.StartDate;
             leaveRequest.EndDate = input.EndDate;
-            leaveRequest.TotalDays = totalDays;
+            leaveRequest.TotalDays = resolved.TotalDays;
             leaveRequest.Reason = reason;
             leaveRequest.AttachmentUrl = attachmentUrl;
             leaveRequest.UpdatedAt = DateTime.UtcNow;
@@ -318,6 +358,281 @@ public sealed class LeaveRequestService(
         catch (AppException)
         {
             throw new AppException(400, Msg14);
+        }
+    }
+
+    private sealed record ResolvedLeavePolicy(
+        string LeaveTypeCode,
+        Guid? RuleId,
+        string? SubCode,
+        string HalfDaySession,
+        string PayerType,
+        decimal TotalDays);
+
+    private async Task<ResolvedLeavePolicy> ValidateAndComputePolicyAsync(
+        Guid staffId,
+        string rawLeaveType,
+        Guid? policyRuleId,
+        DateOnly startDate,
+        DateOnly endDate,
+        string? rawHalfDaySession,
+        DateOnly? eventDate,
+        bool hasAttachment,
+        Guid? excludeRequestId,
+        CancellationToken ct)
+    {
+        var leaveType = rawLeaveType.Trim().ToLowerInvariant();
+        var normSession = string.IsNullOrWhiteSpace(rawHalfDaySession) ? "full" : rawHalfDaySession.Trim().ToLowerInvariant();
+        if (normSession is not ("full" or "morning" or "afternoon"))
+        {
+            throw new AppException(400, "Ca nghỉ nửa ngày không hợp lệ (full | morning | afternoon).");
+        }
+
+        if (endDate < startDate)
+        {
+            throw new AppException(400, "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.");
+        }
+
+        if (normSession != "full" && startDate != endDate)
+        {
+            throw new AppException(400, "Nghỉ nửa ngày (Sáng/Chiều) chỉ áp dụng khi xin nghỉ trong cùng 01 ngày.");
+        }
+
+        // Fallback when running in isolated unit tests without ILaborPolicyService
+        if (db is null || policyService is null)
+        {
+            var fallbackDays = LeaveRules.CountWorkingDays(startDate, endDate);
+            if (normSession != "full") fallbackDays = 0.5m;
+            return new ResolvedLeavePolicy(leaveType, null, null, normSession, leaveType is "annual" or "personal_paid" ? "employer" : "unpaid", fallbackDays);
+        }
+
+        // Check payroll period lock for both start and end months
+        var startMonth = startDate.ToString("yyyy-MM");
+        var endMonth = endDate.ToString("yyyy-MM");
+        var locked = await db.PayrollLocks.AsNoTracking()
+            .AnyAsync(l => (l.PayMonth == startMonth || l.PayMonth == endMonth)
+                           && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported"), ct);
+        if (locked)
+        {
+            throw new AppException(409, "Kỳ lương của khoảng thời gian xin nghỉ đã chốt khóa sổ, không thể tạo hoặc chỉnh sửa đơn nghỉ.");
+        }
+
+        var staffRow = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.StaffId == staffId, ct);
+        var staffNormGender = LaborPolicyService.NormalizeStaffGender(staffRow?.Gender);
+
+        LeavePolicyRule? rule = null;
+        if (policyRuleId.HasValue)
+        {
+            rule = await db.LeavePolicyRules.AsNoTracking()
+                .FirstOrDefaultAsync(r => r.RuleId == policyRuleId.Value, ct)
+                ?? throw new AppException(400, "Chế độ nghỉ phép đã chọn không tồn tại.");
+
+            if (!rule.IsActive || rule.EffectiveFrom > startDate || (rule.EffectiveTo.HasValue && rule.EffectiveTo.Value < startDate))
+            {
+                throw new AppException(400, $"Chế độ '{rule.Name}' không có hiệu lực tại ngày {startDate:dd/MM/yyyy}. Vui lòng chọn lại chế độ đang áp dụng.");
+            }
+            if (staffNormGender is not null
+                && !string.Equals(rule.ApplicableGender, "all", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(rule.ApplicableGender, staffNormGender, StringComparison.OrdinalIgnoreCase))
+            {
+                var targetGenderText = string.Equals(rule.ApplicableGender, "male", StringComparison.OrdinalIgnoreCase) ? "Nam" : "Nữ";
+                throw new AppException(400, $"Chế độ '{rule.Name}' chỉ áp dụng cho nhân sự giới tính {targetGenderText}.");
+            }
+            leaveType = rule.LeaveTypeCode.ToLowerInvariant();
+        }
+        else
+        {
+            var applicable = await policyService.GetApplicableLeaveRulesAsync(startDate, staffRow?.Gender, ct);
+            var matched = applicable.FirstOrDefault(r => string.Equals(r.LeaveTypeCode, leaveType, StringComparison.OrdinalIgnoreCase));
+            if (matched is not null)
+            {
+                rule = await db.LeavePolicyRules.AsNoTracking().FirstOrDefaultAsync(r => r.RuleId == matched.RuleId, ct);
+            }
+        }
+
+        var todayVn = TimeHelper.TodayInVietnam();
+        int allowRetroDays = rule?.AllowRetroactiveDays ?? 0;
+        var earliestAllowedStart = todayVn.AddDays(-Math.Max(0, allowRetroDays));
+        if (startDate < earliestAllowedStart)
+        {
+            if (allowRetroDays <= 0)
+                throw new AppException(400, "Ngày bắt đầu nghỉ không được ở trong quá khứ.");
+            throw new AppException(400, $"Chế độ '{rule!.Name}' chỉ cho phép nộp bổ sung lùi tối đa {allowRetroDays} ngày (từ {earliestAllowedStart:dd/MM/yyyy}).");
+        }
+
+        if (normSession != "full" && rule is not null && !rule.AllowHalfDay)
+        {
+            throw new AppException(400, $"Chế độ '{rule.Name}' không áp dụng hình thức nghỉ nửa ngày.");
+        }
+
+        if (rule?.RequireAttachment == true && !hasAttachment)
+        {
+            throw new AppException(400, $"Chế độ '{rule.Name}' bắt buộc đính kèm giấy tờ chứng minh hợp lệ (VD: Giấy chứng sinh, Giấy nghỉ hưởng BHXH, Giấy kết hôn/chứng tử).");
+        }
+
+        if (rule?.ClaimWindowDays.HasValue == true)
+        {
+            if (!eventDate.HasValue)
+            {
+                throw new AppException(400, $"Vui lòng nhập '{rule.EventDateLabel ?? "Ngày sự kiện"}' để kiểm tra thời hạn hưởng chế độ ({rule.ClaimWindowDays.Value} ngày).");
+            }
+            var latestWindowEnd = eventDate.Value.AddDays(rule.ClaimWindowDays.Value);
+            if (startDate < eventDate.Value || endDate > latestWindowEnd)
+            {
+                throw new AppException(400, $"Theo {rule.LegalReference ?? "quy định"}, thời gian nghỉ phải nằm trong vòng {rule.ClaimWindowDays.Value} ngày kể từ ngày sự kiện ({eventDate.Value:dd/MM/yyyy} – {latestWindowEnd:dd/MM/yyyy}).");
+            }
+        }
+
+        var countingMode = rule?.CountingMode ?? (leaveType == "maternity" ? "calendar_days" : "working_days");
+        var holidaySet = await policyService.GetHolidayDatesInRangeAsync(startDate, endDate, ct);
+        var (totalDays, _, _) = LaborPolicyService.CountLeaveDaysWithPolicy(startDate, endDate, countingMode, normSession, holidaySet);
+
+        if (totalDays <= 0m)
+        {
+            throw new AppException(400, "Khoảng thời gian đã chọn trùng toàn bộ vào Chủ nhật / Ngày nghỉ Lễ, Tết (không có ngày tính nghỉ).");
+        }
+
+        if (rule?.MaxDaysPerRequest.HasValue == true && totalDays > rule.MaxDaysPerRequest.Value)
+        {
+            throw new AppException(400, $"Số ngày nghỉ ({totalDays:0.#} ngày) vượt mức tối đa {rule.MaxDaysPerRequest.Value:0.#} ngày/lần của chế độ '{rule.Name}' ({rule.LegalReference}).");
+        }
+
+        if (string.Equals(rule?.SubCode, "compensatory_duty", StringComparison.OrdinalIgnoreCase))
+        {
+            var (availComp, confirmedDuties, usedComp) = await policyService.GetCompensatoryBalanceAsync(staffId, startDate, excludeRequestId, ct);
+            if (totalDays > availComp)
+            {
+                throw new AppException(400, $"Số ngày xin nghỉ bù ({totalDays:0.#} ngày) vượt số ca trực đã xác nhận khả dụng trong 60 ngày gần đây ({availComp:0.#} ngày; có {confirmedDuties} ca trực xác nhận, đã dùng/chờ duyệt {usedComp:0.#} ngày).");
+            }
+        }
+
+        if (rule?.MaxDaysPerYear.HasValue == true)
+        {
+            for (int y = startDate.Year; y <= endDate.Year; y++)
+            {
+                var yStart = new DateOnly(y, 1, 1);
+                var yEnd = new DateOnly(y, 12, 31);
+                var segStart = startDate > yStart ? startDate : yStart;
+                var segEnd = endDate < yEnd ? endDate : yEnd;
+                var segDays = (startDate.Year == endDate.Year)
+                    ? totalDays
+                    : LaborPolicyService.CountLeaveDaysWithPolicy(segStart, segEnd, countingMode, normSession, holidaySet).Days;
+                if (segDays <= 0m) continue;
+
+                var effectiveMaxPerYear = await policyService.ResolveEffectiveMaxDaysPerYearAsync(staffId, rule.SubCode, rule.MaxDaysPerYear, y, ct)
+                    ?? rule.MaxDaysPerYear.Value;
+                var yearHols = await policyService.GetHolidayDatesInRangeAsync(yStart, yEnd, ct);
+                var existingSameSub = await db.LeaveRequests.AsNoTracking()
+                    .Where(l => l.StaffId == staffId
+                                && (excludeRequestId == null || l.RequestId != excludeRequestId.Value)
+                                && l.PolicySubCode == rule.SubCode
+                                && (l.Status == "approved" || l.Status == "pending")
+                                && l.StartDate <= yEnd && l.EndDate >= yStart)
+                    .ToListAsync(ct);
+
+                decimal usedSameSub = 0m;
+                foreach (var ex in existingSameSub)
+                {
+                    if (ex.StartDate >= yStart && ex.EndDate <= yEnd && ex.TotalDays.HasValue)
+                        usedSameSub += ex.TotalDays.Value;
+                    else
+                    {
+                        var es = ex.StartDate < yStart ? yStart : ex.StartDate;
+                        var ee = ex.EndDate > yEnd ? yEnd : ex.EndDate;
+                        usedSameSub += LaborPolicyService.CountLeaveDaysWithPolicy(es, ee, countingMode, ex.HalfDaySession, yearHols).Days;
+                    }
+                }
+
+                if (usedSameSub + segDays > effectiveMaxPerYear)
+                {
+                    throw new AppException(400, $"Tổng số ngày nghỉ '{rule.Name}' trong năm {y} ({usedSameSub + segDays:0.#} ngày) vượt trần {effectiveMaxPerYear:0.#} ngày/năm ({rule.LegalReference}).");
+                }
+            }
+        }
+
+        if (leaveType == "annual")
+        {
+            LeaveRequest? prevSelf = excludeRequestId.HasValue
+                ? await db.LeaveRequests.AsNoTracking().FirstOrDefaultAsync(x => x.RequestId == excludeRequestId.Value, ct)
+                : null;
+
+            for (int y = startDate.Year; y <= endDate.Year; y++)
+            {
+                var yStart = new DateOnly(y, 1, 1);
+                var yEnd = new DateOnly(y, 12, 31);
+                var segStart = startDate > yStart ? startDate : yStart;
+                var segEnd = endDate < yEnd ? endDate : yEnd;
+                var segDays = (startDate.Year == endDate.Year)
+                    ? totalDays
+                    : LaborPolicyService.CountLeaveDaysWithPolicy(segStart, segEnd, "working_days", normSession, holidaySet).Days;
+
+                if (segDays <= 0m) continue;
+
+                var quota = await policyService.GetStaffQuotaSummaryAsync(staffId, y, ct);
+                decimal existingSelfDaysInYear = 0m;
+                if (prevSelf is not null && prevSelf.LeaveType == "annual" && prevSelf.Status is "pending" or "approved"
+                    && prevSelf.StartDate <= yEnd && prevSelf.EndDate >= yStart)
+                {
+                    if (prevSelf.StartDate >= yStart && prevSelf.EndDate <= yEnd && prevSelf.TotalDays.HasValue)
+                    {
+                        existingSelfDaysInYear = prevSelf.TotalDays.Value;
+                    }
+                    else
+                    {
+                        var ps = prevSelf.StartDate < yStart ? yStart : prevSelf.StartDate;
+                        var pe = prevSelf.EndDate > yEnd ? yEnd : prevSelf.EndDate;
+                        existingSelfDaysInYear = LaborPolicyService.CountLeaveDaysWithPolicy(ps, pe, "working_days", prevSelf.HalfDaySession, holidaySet).Days;
+                    }
+                }
+
+                var available = quota.RemainingDays + existingSelfDaysInYear;
+                if (segDays > available)
+                {
+                    throw new AppException(400, $"Số ngày xin nghỉ phép năm {y} ({segDays:0.#} ngày) vượt quỹ phép năm còn lại ({Math.Max(0m, available):0.#} / {quota.TotalEntitlementDays:0.#} ngày). Vui lòng giảm số ngày hoặc tách phần vượt sang Nghỉ không lương.");
+                }
+            }
+        }
+
+        var payer = rule?.PayerType ?? (leaveType is "annual" or "personal_paid" ? "employer" : leaveType is "sick" or "maternity" ? "social_insurance" : "unpaid");
+        return new ResolvedLeavePolicy(leaveType, rule?.RuleId, rule?.SubCode, normSession, payer, totalDays);
+    }
+
+    private async Task EnsureNoOverlappingLeaveSessionAsync(
+        Guid staffId,
+        DateOnly startDate,
+        DateOnly endDate,
+        string halfDaySession,
+        Guid? excludeRequestId,
+        CancellationToken ct)
+    {
+        if (db is null)
+        {
+            if (await repository.HasOverlappingLeaveAsync(staffId, startDate, endDate, excludeRequestId, ct))
+                throw new AppException(409, "Bạn đã có đơn nghỉ phép trong khoảng thời gian này.");
+            return;
+        }
+
+        var overlappingRows = await db.LeaveRequests.AsNoTracking()
+            .Where(x => x.StaffId == staffId
+                        && (excludeRequestId == null || x.RequestId != excludeRequestId.Value)
+                        && (x.Status == "pending" || x.Status == "approved")
+                        && startDate <= x.EndDate
+                        && endDate >= x.StartDate)
+            .ToListAsync(ct);
+
+        foreach (var ex in overlappingRows)
+        {
+            var exSess = string.IsNullOrWhiteSpace(ex.HalfDaySession) ? "full" : ex.HalfDaySession.ToLowerInvariant();
+            bool complementaryHalfDays =
+                startDate == endDate
+                && ex.StartDate == ex.EndDate
+                && startDate == ex.StartDate
+                && ((halfDaySession == "morning" && exSess == "afternoon") || (halfDaySession == "afternoon" && exSess == "morning"));
+
+            if (!complementaryHalfDays)
+            {
+                throw new AppException(409, "Bạn đã có đơn nghỉ phép trùng ngày / buổi trong khoảng thời gian này.");
+            }
         }
     }
 

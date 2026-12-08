@@ -156,7 +156,8 @@ public static class PayrollPeriodRules
         IEnumerable<OnCallShift> onCallShifts,
         IEnumerable<LeaveRequest> approvedLeaves,
         IReadOnlyDictionary<string, bool> leaveTypesIsPaid,
-        IEnumerable<DateOnly>? scheduledNightDates = null)
+        IEnumerable<DateOnly>? scheduledNightDates = null,
+        IReadOnlySet<DateOnly>? holidayDates = null)
     {
         var recList = records as IReadOnlyList<AttendanceRecord> ?? records.ToArray();
         var shiftList = onCallShifts as IReadOnlyList<OnCallShift> ?? onCallShifts.ToArray();
@@ -166,61 +167,122 @@ public static class PayrollPeriodRules
             .ToArray();
 
         decimal mainWorkDays = 0m;
-        var mainDates = new HashSet<DateOnly>();
+        var mainDayCredits = new Dictionary<DateOnly, decimal>();
 
         foreach (var dayGroup in confirmedMain.GroupBy(r => r.WorkDate))
         {
-            mainDates.Add(dayGroup.Key);
             var dayHours = dayGroup.Sum(x => x.ActualHours ?? 8m);
-            mainWorkDays += (dayHours > 0m && dayHours <= 4.5m) ? 0.5m : 1.0m;
+            var credit = (dayHours > 0m && dayHours <= 4.5m) ? 0.5m : 1.0m;
+            mainDayCredits[dayGroup.Key] = credit;
+            mainWorkDays += credit;
         }
 
-        var leaveDates = new HashSet<DateOnly>();
-        var maternityDates = new HashSet<DateOnly>();
+        var leaveDayCredits = new Dictionary<DateOnly, decimal>();
+        var leaveSessions = new HashSet<(DateOnly Date, string Session)>();
+        var maternityCalendarDates = new HashSet<DateOnly>();
+        var maternityWorkingSessions = new HashSet<(DateOnly Date, string Session)>();
+        decimal maternityWorkingDays = 0m;
         decimal paidLeaveDays = 0m;
         decimal unpaidLeaveDays = 0m;
-        foreach (var lv in approvedLeaves)
+        var approvedLeaveList = approvedLeaves as IReadOnlyList<LeaveRequest> ?? approvedLeaves.ToArray();
+        static bool IsEmployerPaidLeave(LeaveRequest lv, IReadOnlyDictionary<string, bool> leaveTypesIsPaidMap)
+            => !string.IsNullOrWhiteSpace(lv.PayerTypeSnapshot)
+                ? string.Equals(lv.PayerTypeSnapshot, "employer", StringComparison.OrdinalIgnoreCase)
+                : (leaveTypesIsPaidMap.TryGetValue(lv.LeaveType, out var paidFlag) && paidFlag);
+
+        foreach (var lv in approvedLeaveList)
         {
             var isMaternity = string.Equals(lv.LeaveType, "maternity", StringComparison.OrdinalIgnoreCase);
-            // Phòng khám không trả lương ngày nghỉ: chỉ loại nghỉ được cấu hình is_paid = 1 mới tính công.
-            // Mã loại nghỉ không có trong danh mục cũng coi là không lương.
-            var isPaid = leaveTypesIsPaid.TryGetValue(lv.LeaveType, out var paidFlag) && paidFlag;
+            var isWorkingDayMaternity = isMaternity
+                && !string.IsNullOrWhiteSpace(lv.PolicySubCode)
+                && (lv.PolicySubCode.StartsWith("paternity_", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(lv.PolicySubCode, "prenatal_checkup", StringComparison.OrdinalIgnoreCase));
+            // Ưu tiên PayerTypeSnapshot của đơn (khi tạo theo Policy Engine); fallback về leave_types.is_paid cho đơn cũ.
+            var isPaid = IsEmployerPaidLeave(lv, leaveTypesIsPaid);
             var from = lv.StartDate < monthStart ? monthStart : lv.StartDate;
             var to = lv.EndDate > monthEnd ? monthEnd : lv.EndDate;
-            var singleHalfDay = lv.StartDate == lv.EndDate
-                && lv.TotalDays.HasValue && lv.TotalDays.Value > 0m && lv.TotalDays.Value < 1m
-                ? lv.TotalDays.Value
-                : 1.0m;
+            var isHalfDay = lv.StartDate == lv.EndDate
+                && ((lv.TotalDays.HasValue && lv.TotalDays.Value > 0m && lv.TotalDays.Value < 1m)
+                    || lv.HalfDaySession is "morning" or "afternoon");
+            var singleHalfDay = isHalfDay ? 0.5m : 1.0m;
+            var sessionKey = isHalfDay
+                ? (lv.HalfDaySession is "morning" or "afternoon" ? lv.HalfDaySession : "half")
+                : "full";
 
             for (var d = from; d <= to; d = d.AddDays(1))
             {
+                bool isSunday = d.DayOfWeek == DayOfWeek.Sunday;
+                bool isHoliday = holidayDates is not null && holidayDates.Contains(d);
+
                 if (isMaternity)
                 {
-                    maternityDates.Add(d);
+                    if (isWorkingDayMaternity)
+                    {
+                        if (!isSunday && !isHoliday && maternityWorkingSessions.Add((d, sessionKey)))
+                        {
+                            maternityWorkingDays += singleHalfDay;
+                        }
+                    }
+                    else
+                    {
+                        maternityCalendarDates.Add(d);
+                    }
                 }
 
-                if (d.DayOfWeek == DayOfWeek.Sunday) continue;
-                if (!leaveDates.Add(d)) continue;
+                if (isSunday || isHoliday) continue;
+                // Tránh cộng trùng cùng buổi/cả ngày, nhưng cho phép 2 đơn nửa ngày (Sáng + Chiều) trong cùng 1 ngày
+                if (!leaveSessions.Add((d, sessionKey))) continue;
+                if (sessionKey == "full" && (leaveSessions.Contains((d, "morning")) || leaveSessions.Contains((d, "afternoon"))))
+                {
+                    // Phần buổi còn lại sẽ được giới hạn bởi remainingCapacity bên dưới
+                }
+
+                var mainCredit = mainDayCredits.TryGetValue(d, out var mc) ? mc : 0m;
+                var existingLeaveCredit = leaveDayCredits.TryGetValue(d, out var lc) ? lc : 0m;
+                var remainingCapacity = Math.Max(0m, 1.0m - mainCredit - existingLeaveCredit);
+                var effectiveLeave = Math.Min(singleHalfDay, remainingCapacity);
+                if (effectiveLeave <= 0m) continue;
+
+                leaveDayCredits[d] = existingLeaveCredit + effectiveLeave;
 
                 if (isPaid)
                 {
-                    if (!mainDates.Contains(d))
-                    {
-                        paidLeaveDays += singleHalfDay;
-                    }
+                    paidLeaveDays += effectiveLeave;
                 }
                 else
                 {
-                    unpaidLeaveDays += singleHalfDay;
+                    unpaidLeaveDays += effectiveLeave;
                 }
             }
         }
 
+        // Điều 112 BLLĐ 2019: Nghỉ Lễ, Tết hưởng nguyên lương (1.0 công/ngày) nếu nhân sự có phát sinh công/phép có lương trong kỳ,
+        // không chấm công vào ngày Lễ đó và không đang trong kỳ nghỉ dài ngày không lương / thai sản bao phủ ngày Lễ.
+        if (holidayDates is not null && holidayDates.Count > 0 && (mainWorkDays > 0m || paidLeaveDays > 0m))
+        {
+            foreach (var h in holidayDates)
+            {
+                if (h < monthStart || h > monthEnd) continue;
+                if (h.DayOfWeek == DayOfWeek.Sunday) continue;
+                if (mainDayCredits.ContainsKey(h)) continue;
+                if (maternityCalendarDates.Contains(h)) continue;
+
+                bool coveredByUnpaidLeave = approvedLeaveList.Any(l =>
+                    l.StartDate <= h && l.EndDate >= h && !IsEmployerPaidLeave(l, leaveTypesIsPaid));
+                if (coveredByUnpaidLeave) continue;
+
+                paidLeaveDays += 1.0m;
+            }
+        }
+
         int daysInMonth = DateTime.DaysInMonth(monthStart.Year, monthStart.Month);
-        decimal maternityCalendarDays = maternityDates.Count;
-        decimal maternityMonthRatio = maternityCalendarDays <= 0m
+        decimal maternityCalendarDays = maternityCalendarDates.Count + maternityWorkingDays;
+        decimal calendarRatio = maternityCalendarDates.Count <= 0
             ? 0m
-            : (maternityCalendarDays >= daysInMonth ? 1m : maternityCalendarDays / daysInMonth);
+            : (maternityCalendarDates.Count >= daysInMonth ? 1m : (decimal)maternityCalendarDates.Count / daysInMonth);
+        // Luật BHXH 2024: Nghỉ khám thai & nam nghỉ vợ sinh tính mức hưởng 1 ngày = 100% lương BHXH / 24 ngày
+        decimal workingMaternityRatio = maternityWorkingDays <= 0m ? 0m : Math.Min(1m, maternityWorkingDays / 24m);
+        decimal maternityMonthRatio = Math.Min(1m, calendarRatio + workingMaternityRatio);
 
         var noonDates = recList
             .Where(r => r.ValidationStatus == "confirmed" && r.ShiftType == "noon")
@@ -314,7 +376,8 @@ public static class PayrollPeriodRules
             }
             else if (line.AllowanceId is null
                 && (line.Name.StartsWith("Tiền trực ngoài giờ", StringComparison.OrdinalIgnoreCase)
-                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase)))
+                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase)
+                    || line.Name.StartsWith("Phụ trội làm ngày nghỉ/Lễ", StringComparison.OrdinalIgnoreCase)))
             {
                 overtimePay += line.Amount;
             }
@@ -355,7 +418,8 @@ public static class PayrollPeriodRules
         decimal clinicStandardDays,
         IEnumerable<AttendanceRecord> records,
         IEnumerable<LeaveRequest> approvedLeaves,
-        IReadOnlyDictionary<string, bool> leaveTypesIsPaid)
+        IReadOnlyDictionary<string, bool> leaveTypesIsPaid,
+        IReadOnlySet<DateOnly>? holidayDates = null)
     {
         var recordList = records as IReadOnlyList<AttendanceRecord> ?? records.ToArray();
         var leaveList = approvedLeaves as IReadOnlyList<LeaveRequest> ?? approvedLeaves.ToArray();
@@ -365,7 +429,7 @@ public static class PayrollPeriodRules
             var workDays = ComputeStaffAttendanceMetrics(
                 segment.From, segment.To,
                 recordList.Where(r => r.WorkDate >= segment.From && r.WorkDate <= segment.To),
-                [], leaveList, leaveTypesIsPaid).TotalWorkDays;
+                [], leaveList, leaveTypesIsPaid, holidayDates: holidayDates).TotalWorkDays;
             total += DailyRateOf(segment, clinicStandardDays) * workDays;
         }
         return Math.Round(total, 2, MidpointRounding.AwayFromZero);

@@ -369,15 +369,30 @@ public sealed partial class ProcedureSlipService(
 
         var staffIds = staffRows.Select(s => s.StaffId).ToList();
 
-        // 1. Check approved leave & maternity on procedureDate
-        var leaveStaffIds = await db.LeaveRequests.AsNoTracking()
+        // 1. Check approved leave & maternity on procedureDate (respecting half-day morning/afternoon leave)
+        var leaveRowsOnDate = await db.LeaveRequests.AsNoTracking()
             .Where(l => staffIds.Contains(l.StaffId) &&
                         l.Status == "approved" &&
                         l.StartDate <= procedureDate &&
                         l.EndDate >= procedureDate)
+            .Select(l => new { l.StaffId, l.HalfDaySession })
+            .ToListAsync(ct);
+
+        bool hasReqStart = TryParseTimePoint(startTime, out var reqStartForLeave);
+        bool hasReqEnd = TryParseTimePoint(endTime, out var reqEndForLeave);
+        var leaveStaffIds = leaveRowsOnDate
+            .Where(l =>
+            {
+                var sess = string.IsNullOrWhiteSpace(l.HalfDaySession) ? "full" : l.HalfDaySession.Trim().ToLowerInvariant();
+                if (sess == "full") return true;
+                if (!hasReqStart || !hasReqEnd) return false; // Half-day leave: only block if requested slot overlaps that half
+                if (sess == "morning") return reqStartForLeave < new TimeOnly(12, 0);
+                if (sess == "afternoon") return reqEndForLeave > new TimeOnly(13, 0);
+                return true;
+            })
             .Select(l => l.StaffId)
             .Distinct()
-            .ToListAsync(ct);
+            .ToList();
 
         var maternityStaffIds = await db.MaternityCases.AsNoTracking()
             .Where(m => staffIds.Contains(m.StaffId) &&
