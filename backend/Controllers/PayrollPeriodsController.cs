@@ -4,6 +4,10 @@ using Microsoft.AspNetCore.Mvc;
 using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.DTOs.Payroll;
 using Vnc.HRMS.Services.Interfaces;
+using Microsoft.EntityFrameworkCore;
+using Vnc.HRMS.Persistence;
+using Vnc.HRMS.Services;
+using Vnc.HRMS.Services.Rules;
 
 namespace Vnc.HRMS.Controllers;
 
@@ -29,6 +33,50 @@ public sealed class PayrollPeriodsController(IPayrollPeriodService periodService
     [HttpGet("{month}")]
     public Task<PayrollPeriodDetailDto> GetPeriodDetail(string month, CancellationToken ct)
         => periodService.GetPeriodDetailAsync(month, ct);
+
+    [HttpGet("{month}/export-misa.xlsx")]
+    public async Task<IActionResult> ExportMisa(string month, [FromServices] AppDbContext db,
+        [FromServices] IAuditLogHelper audit, CancellationToken ct)
+    {
+        // Read a consistent snapshot even if another accountant reopens the period.
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        var period = await db.PayrollLocks.AsNoTracking().SingleOrDefaultAsync(p => p.PayMonth == month, ct)
+            ?? throw new AppException(404, "Không tìm thấy kỳ lương.");
+        if (!PayrollPeriodRules.IsLockedStatus(period.Status))
+            throw new AppException(400, "Chỉ xuất Excel MISA cho kỳ lương đã chốt và khóa sổ.");
+        var payslips = await db.Payslips.AsNoTracking().Where(p => p.PayMonth == month).OrderBy(p => p.StaffId).ToListAsync(ct);
+        if (payslips.Count == 0) throw new AppException(400, "Kỳ lương chưa có phiếu lương.");
+        var ids = payslips.Select(p => p.StaffId).ToArray();
+        var staff = await db.Staff.AsNoTracking().Where(p => ids.Contains(p.StaffId)).ToDictionaryAsync(p => p.StaffId, ct);
+        var positions = await db.Positions.AsNoTracking().ToDictionaryAsync(p => p.PositionId, p => p.Name, ct);
+        var slipIds = payslips.Select(p => p.PayslipId).ToArray();
+        var deductions = (await db.PayslipDeductions.AsNoTracking().Where(d => slipIds.Contains(d.PayslipId)).ToListAsync(ct))
+            .ToLookup(d => d.PayslipId);
+        var allowances = (await db.PayslipAllowances.AsNoTracking().Where(a => slipIds.Contains(a.PayslipId)).ToListAsync(ct))
+            .ToLookup(a => a.PayslipId);
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rows = new List<object?[]>();
+        foreach (var p in payslips)
+        {
+            if (!staff.TryGetValue(p.StaffId, out var employee) || string.IsNullOrWhiteSpace(employee.StaffCode))
+                throw new AppException(400, $"Phiếu lương {p.PayslipId} thiếu mã nhân viên.");
+            var code = employee.StaffCode.Trim();
+            if (!codes.Add(code)) throw new AppException(400, $"Mã nhân viên bị trùng: {code}.");
+            var position = employee.PositionId is Guid id ? positions.GetValueOrDefault(id) : null;
+            var split = PayrollPeriodRules.SplitPayslipAllowances(allowances[p.PayslipId], p.AllowanceTotal ?? 0m);
+            rows.Add(PayrollMisaExport.Map(p, code, position, deductions[p.PayslipId].ToArray(), split.MaternityPay));
+        }
+        var bytes = PayrollMisaExport.Write(month, rows);
+        audit.Log("export_misa", "PayrollLock", period.LockId, null, new {
+            payMonth = month, employeeCount = payslips.Count,
+            totalGross = payslips.Sum(p => p.GrossPay ?? 0m), totalNet = payslips.Sum(p => p.NetPay ?? 0m),
+            templateVersion = "amis-fixed-23-v2",
+            sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"BangLuong_MISA_{month}.xlsx");
+    }
 
     [HttpPost]
     public async Task<ActionResult<PayrollPeriodDto>> CreatePeriod(

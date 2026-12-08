@@ -1,1 +1,10 @@
-<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- C# Dev Kit's project-data build task requires the .NET 10 MSBuild runtime. -->
+    <EnableProjectDataOnBuild Condition="$([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0'))">false</EnableProjectDataOnBuild>
+  </PropertyGroup>
+</Project>
