@@ -37,9 +37,11 @@ export default function ResetPasswordPage() {
       {(error || secondsLeft <= 0) && <Alert>{error || 'OTP đã hết hạn. Vui lòng yêu cầu mã mới.'}</Alert>}
       {(notice || challenge.message) && <Alert variant="success">{notice || challenge.message}</Alert>}
       <button className="button primary login-submit" disabled={busy || secondsLeft <= 0}>{saving ? 'Đang lưu…' : 'Lưu mật khẩu mới'}</button>
+      <div className="auth-secondary-actions">
       <button className="text-button auth-request-new" type="button" disabled={busy || resendSecondsLeft > 0} onClick={async () => { if (await send(challenge.email)) setOtp(''); }}>
         {sending ? 'Đang gửi…' : resendSecondsLeft > 0 ? `Gửi lại OTP sau ${resendSecondsLeft}s` : 'Gửi lại OTP'}</button>
       <Link className="text-button" to="/forgot-password">Đổi email nhận OTP</Link>
+      </div>
     </form>
   </AuthLayout>;
 }

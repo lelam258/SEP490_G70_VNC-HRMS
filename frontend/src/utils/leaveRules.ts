@@ -42,36 +42,28 @@ export function formatVietnamDateTime(isoString: string | null | undefined): str
 }
 
 /**
- * Calculates working days between startDate and endDate (inclusive),
- * excluding Sundays (VNC Clinic works Monday - Saturday).
- * Throws an error if count is 0 or range is invalid.
+ * Kiểm tra khoảng ngày nghỉ: ngày kết thúc không trước ngày bắt đầu, ngày bắt đầu không ở quá khứ (giờ Việt Nam).
  */
-export function calculateWorkingDays(startDateStr: string, endDateStr: string, todayStr?: string): number {
-  if (!startDateStr || !endDateStr) return 0;
+export function validateLeaveDates(startDateStr: string, endDateStr: string, todayStr?: string): void {
   if (endDateStr < startDateStr) {
     throw new Error('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.');
   }
-
   const effectiveToday = todayStr || getTodayInVietnam();
   if (startDateStr < effectiveToday) {
     throw new Error('Ngày bắt đầu nghỉ không được ở trong quá khứ.');
   }
+}
+
+/**
+ * Số ngày nghỉ tạm tính cho tuần chưa có lịch công bố: phòng khám làm cả tuần nên mọi ngày T2–CN đều tính.
+ * Số ngày chính thức do backend đếm theo lịch đã công bố của nhân viên (GET /me/leave-requests/working-days).
+ */
+export function calculateWorkingDays(startDateStr: string, endDateStr: string, todayStr?: string): number {
+  if (!startDateStr || !endDateStr) return 0;
+  validateLeaveDates(startDateStr, endDateStr, todayStr);
 
   const start = new Date(startDateStr + 'T00:00:00');
   const end = new Date(endDateStr + 'T00:00:00');
 
-  let days = 0;
-  const current = new Date(start);
-  while (current <= end) {
-    if (current.getDay() !== 0) { // 0 is Sunday
-      days += 1;
-    }
-    current.setDate(current.getDate() + 1);
-  }
-
-  if (days <= 0) {
-    throw new Error('Khoảng thời gian đã chọn không có ngày làm việc.');
-  }
-
-  return days;
+  return Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
 }

@@ -18,9 +18,10 @@ public static class PayrollParameterRules
     public static readonly IReadOnlyList<string> InsuranceTypes = ["social", "health", "unemployment", "accident"];
     public static readonly IReadOnlyList<string> InsurancePayers = ["employee", "employer"];
 
-    public static readonly IReadOnlyList<string> RateConfigCodes =
+    public static readonly IReadOnlyList<string> SystemRateConfigCodes =
         ["duty_night", "duty_noon", "duty_extra_hour_multiplier", "union_fee", "standard_working_days"];
-    public static readonly IReadOnlyList<string> RateConfigUnits = ["vnd", "percent", "days"];
+    public static readonly IReadOnlyList<string> RateConfigCodes = SystemRateConfigCodes;
+    public static readonly IReadOnlyList<string> RateConfigUnits = ["vnd", "percent", "days", "multiplier", "number", "fixed"];
 
     // 5 roles per clinic operation policy (indicating, performing, assisting, lab, typist)
     public static readonly IReadOnlyList<string> CommissionRoles = ["indicating", "performing", "assisting", "lab", "typist"];
@@ -52,6 +53,22 @@ public static class PayrollParameterRules
         var code = value.Trim().ToUpperInvariant();
         if (code.Length > maxLength) throw new AppException(400, $"Mã tối đa {maxLength} ký tự.");
         return code;
+    }
+
+    public static string NormalizeRateConfigCode(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) throw new AppException(400, "Mã tham số lương là bắt buộc.");
+        var code = value.Trim().ToLowerInvariant();
+        if (code.Length > 50) throw new AppException(400, "Mã tham số lương tối đa 50 ký tự.");
+        return code;
+    }
+
+    public static string NormalizeRateConfigUnit(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "vnd";
+        var unit = value.Trim().ToLowerInvariant();
+        if (unit.Length > 20) throw new AppException(400, "Đơn vị tính tối đa 20 ký tự.");
+        return unit;
     }
 
     public static string RequireText(string? value, string field, int maxLength)
@@ -95,6 +112,23 @@ public static class PayrollParameterRules
     {
         if (valueType == "fixed" || valueType == "per_hour") EnsureMoney(value, field);
         else EnsurePercent(value, field);
+    }
+
+    public const decimal MaxRateConfigPercent = 500m;
+
+    /// <summary>
+    /// Đơn giá/tham số khác dạng % là hệ số nhân (VD trực ngoài giờ 150% lương giờ) nên được vượt 100%, tối đa 500%.
+    /// Đơn vị tiền và ngày công dùng giới hạn tiền như trước.
+    /// </summary>
+    public static void EnsureRateConfigValue(string unit, decimal value, string field)
+    {
+        if (unit != "percent")
+        {
+            EnsureMoney(value, field);
+            return;
+        }
+        if (value is < 0 or > MaxRateConfigPercent)
+            throw new AppException(400, $"{field} phải nằm trong khoảng 0–{MaxRateConfigPercent:0}%.");
     }
 
     public static void EnsureEffectiveRange(DateOnly from, DateOnly? to)
@@ -182,10 +216,10 @@ public static class PayrollParameterRules
         var latest = covered[^1];
         if (valuesChanged || updated.From != original.From) throw LockedError(latest);
         if (original.Status == Inactive && updated.Status == Active)
-            throw new AppException(409, $"Không thể kích hoạt lại bản ghi đã phủ kỳ lương đã khóa ({latest}). Hãy tạo bản ghi mới với ngày hiệu lực mới.");
+            throw new AppException(409, $"Tháng {MonthLabel(latest)} đã chốt lương, không thể kích hoạt lại. Hãy tạo bản ghi mới từ {FirstDayAfter(latest):dd/MM/yyyy}.");
         var lastDay = MonthStart(latest)!.Value.AddMonths(1).AddDays(-1);
         if (updated.To is not null && updated.To < lastDay)
-            throw new AppException(409, $"Ngày kết thúc hiệu lực không được trước {lastDay:dd/MM/yyyy} vì kỳ lương {latest} đã khóa.");
+            throw new AppException(409, $"Tháng {MonthLabel(latest)} đã chốt lương, ngày kết thúc phải từ {lastDay:dd/MM/yyyy}.");
     }
 
     public static (DateOnly EffectiveFrom, DateOnly? EffectiveTo, string Status) ComputeDeactivation(
@@ -209,14 +243,22 @@ public static class PayrollParameterRules
         var covered = LockedMonthsCovered(lockedMonths, effTo, effTo);
         if (covered.Count > 0)
         {
-            throw new AppException(409, $"Ngày kết thúc hiệu lực rơi vào kỳ lương đã khóa ({covered[0]}).");
+            throw new AppException(409, $"Tháng {MonthLabel(covered[0])} đã chốt lương, hãy chọn ngày kết thúc từ {FirstDayAfter(covered[0]):dd/MM/yyyy}.");
         }
 
         return (currentFrom, effTo, Inactive);
     }
 
     private static AppException LockedError(string month)
-        => new(409, $"Khoảng hiệu lực giao với kỳ lương đã khóa ({month}). Hãy tạo bản ghi mới với ngày hiệu lực mới.");
+        => new(409, $"Tháng {MonthLabel(month)} đã chốt lương, không thể thay đổi. Hãy tạo bản ghi mới từ {FirstDayAfter(month):dd/MM/yyyy}.");
+
+    /// <summary>Tháng lương dạng "MM/yyyy" để hiển thị cho người dùng (từ "yyyy-MM").</summary>
+    private static string MonthLabel(string payMonth)
+        => MonthStart(payMonth) is { } start ? $"{start:MM/yyyy}" : payMonth;
+
+    /// <summary>Ngày đầu tiên sau tháng lương đã chốt.</summary>
+    private static DateOnly? FirstDayAfter(string payMonth)
+        => MonthStart(payMonth)?.AddMonths(1);
 }
 
 /// <summary>Effective period and status of a record, as used by the locked-period rule.</summary>
