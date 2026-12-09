@@ -7,6 +7,10 @@ public sealed record LeaveTypeDto(string Code, string Name, string? Description 
 public sealed record CreateLeaveRequestInput
 {
     public string LeaveType { get; init; } = string.Empty;
+    public Guid? PolicyRuleId { get; init; }
+    /// <summary>full | morning | afternoon</summary>
+    public string? HalfDaySession { get; init; }
+    public DateOnly? EventDate { get; init; }
     public DateOnly StartDate { get; init; }
     public DateOnly EndDate { get; init; }
     public string Reason { get; init; } = string.Empty;
@@ -16,6 +20,10 @@ public sealed record CreateLeaveRequestInput
 public sealed record UpdateLeaveRequestInput
 {
     public string LeaveType { get; init; } = string.Empty;
+    public Guid? PolicyRuleId { get; init; }
+    /// <summary>full | morning | afternoon</summary>
+    public string? HalfDaySession { get; init; }
+    public DateOnly? EventDate { get; init; }
     public DateOnly StartDate { get; init; }
     public DateOnly EndDate { get; init; }
     public string Reason { get; init; } = string.Empty;
@@ -35,7 +43,13 @@ public sealed record LeaveRequestSummaryDto(
     string? Reason,
     string? AttachmentUrl,
     string Status,
-    DateTime? CreatedAt
+    DateTime? CreatedAt,
+    Guid? PolicyRuleId = null,
+    string? PolicySubCode = null,
+    string? PolicyRuleName = null,
+    string? HalfDaySession = null,
+    DateOnly? EventDate = null,
+    string? PayerTypeSnapshot = null
 );
 
 public sealed record LeaveRequestDetailDto(
@@ -52,5 +66,11 @@ public sealed record LeaveRequestDetailDto(
     DateTime? ApprovedAt,
     string? RejectedReason,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt
+    DateTime? UpdatedAt,
+    Guid? PolicyRuleId = null,
+    string? PolicySubCode = null,
+    string? PolicyRuleName = null,
+    string? HalfDaySession = null,
+    DateOnly? EventDate = null,
+    string? PayerTypeSnapshot = null
 );

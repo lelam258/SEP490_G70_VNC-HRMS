@@ -7,5 +7,6 @@ public sealed class ProcedureService
     public string ServiceName { get; set; } = string.Empty;
     public string? Category { get; set; }
     public decimal? BasePrice { get; set; }
+    public string ExecutionMode { get; set; } = "manual";
     public string? Status { get; set; }
 }

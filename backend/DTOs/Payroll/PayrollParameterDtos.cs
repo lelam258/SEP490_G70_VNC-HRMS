@@ -95,6 +95,11 @@ public sealed record UpdateTaxPolicyFlagsRequest(
     bool? DeductOtherBeforeTax,
     string? FlatTaxBase);
 
+public sealed record UpdateTaxDeductionsRequest(
+    decimal PersonalDeduction,
+    decimal DependentDeduction,
+    decimal TaxFlatThreshold);
+
 /// <summary>Request to preview PIT & Take-Home 6-step calculation.</summary>
 public sealed record TaxCalculationPreviewRequest(
     decimal TotalIncome,
@@ -164,7 +169,19 @@ public sealed record SaveCommissionRuleRequest(
     DateOnly? EffectiveTo,
     string? Status);
 
-public sealed record ProcedureServiceOptionDto(Guid Id, string Code, string Name, string? Category, decimal? BasePrice);
+public sealed record ProcedureServiceOptionDto(
+    Guid Id,
+    string Code,
+    string Name,
+    string? Category,
+    decimal? BasePrice,
+    string ExecutionMode)
+{
+    public ProcedureServiceOptionDto(Guid Id, string Code, string Name, string? Category, decimal? BasePrice)
+        : this(Id, Code, Name, Category, BasePrice, "manual")
+    {
+    }
+}
 
 public sealed record PositionOptionDto(Guid Id, string Name, string? ScopeTag);
 

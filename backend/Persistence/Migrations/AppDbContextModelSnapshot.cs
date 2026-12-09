@@ -110,6 +110,14 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("column_mapping");
 
+                    b.Property<string>("ContentHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("DeviceSource")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("ErrorLog")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("error_log");
@@ -119,6 +127,9 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("int")
                         .HasColumnName("error_rows")
                         .HasDefaultValueSql("0");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("FileName")
                         .IsRequired()
@@ -138,6 +149,9 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.Property<Guid>("ImportedBy")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("imported_by");
+
+                    b.Property<byte[]>("OriginalFile")
+                        .HasColumnType("varbinary(max)");
 
                     b.Property<string>("PayMonth")
                         .HasColumnType("nvarchar(7)")
@@ -165,10 +179,128 @@ namespace Vnc.HRMS.Persistence.Migrations
 
                     b.HasIndex("ImportedBy");
 
+                    b.HasIndex("FacilityId", "PayMonth", "ContentHash");
+
                     b.ToTable("attendance_imports", "dbo", t =>
                         {
                             t.HasCheckConstraint("CK_attendance_imports_1", "[total_rows] >= 0 AND [success_rows] >= 0 AND [error_rows] >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.AttendanceImportRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("ActualHours")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<Guid?>("AttendanceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AttendanceSymbol")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("CorrectedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CorrectedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CorrectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeviceEnrollId")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<decimal?>("EarlyMinutes")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<string>("EmployeeBlock")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("ImportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("LateMinutes")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<string>("RawDate")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("RawValuesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal?>("ReportedHours")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<int>("RowNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SheetName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("ShiftType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid?>("StaffId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TimePairsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ValidationNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("ValidationStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateOnly?>("WorkDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttendanceId");
+
+                    b.HasIndex("ImportId", "SheetName", "RowNumber", "ShiftType")
+                        .IsUnique();
+
+                    b.ToTable("attendance_import_rows", "dbo");
                 });
 
             modelBuilder.Entity("Vnc.HRMS.Models.AttendanceRecord", b =>
@@ -213,6 +345,9 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)")
                         .HasColumnName("device_enroll_id");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("ImportId")
                         .HasColumnType("uniqueidentifier")
@@ -261,6 +396,9 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("staff_id");
 
+                    b.Property<string>("TimePairsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("ValidationStatus")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("nvarchar(20)")
@@ -274,6 +412,8 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.HasKey("AttendanceId");
 
                     b.HasIndex("DepartmentId");
+
+                    b.HasIndex("FacilityId");
 
                     b.HasIndex("ImportId");
 
@@ -316,6 +456,9 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("SYSUTCDATETIME()");
 
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("EntityId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("entity_id");
@@ -324,9 +467,19 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("nvarchar(50)")
                         .HasColumnName("entity_type");
 
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("IpAddress")
                         .HasColumnType("nvarchar(45)")
                         .HasColumnName("ip_address");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("system");
 
                     b.Property<string>("NewValue")
                         .HasColumnType("nvarchar(max)")
@@ -335,6 +488,16 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.Property<string>("OldValue")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("old_value");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("success");
+
+                    b.Property<Guid?>("StaffId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("UserAgent")
                         .HasColumnType("nvarchar(300)")
@@ -348,7 +511,12 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("nvarchar(50)")
                         .HasColumnName("username");
 
+                    b.Property<DateOnly?>("WorkDate")
+                        .HasColumnType("date");
+
                     b.HasKey("LogId");
+
+                    b.HasIndex("Module", "CreatedAt");
 
                     b.ToTable("audit_logs", "dbo");
                 });
@@ -569,6 +737,18 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("nvarchar(500)")
                         .HasColumnName("file_url");
 
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsPrimary")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_primary");
+
                     b.Property<DateOnly?>("IssueDate")
                         .HasColumnType("date")
                         .HasColumnName("issue_date");
@@ -607,7 +787,10 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("[certificate_number] IS NOT NULL");
 
-                    b.HasIndex("StaffId");
+                    b.HasIndex("StaffId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_certificates_staff_primary_active")
+                        .HasFilter("[is_primary] = 1 AND [is_active] = 1");
 
                     b.HasIndex("ExpiryDate", "Status")
                         .HasDatabaseName("IX_certificates_expiry_date");
@@ -846,6 +1029,10 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("nvarchar(30)")
                         .HasColumnName("inquiry_type");
 
+                    b.Property<string>("PayMonth")
+                        .HasColumnType("nvarchar(7)")
+                        .HasColumnName("pay_month");
+
                     b.Property<Guid?>("PayslipId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("payslip_id");
@@ -891,7 +1078,11 @@ namespace Vnc.HRMS.Persistence.Migrations
 
                     b.HasIndex("PayslipId");
 
-                    b.HasIndex("StaffId");
+                    b.HasIndex("PayMonth", "Status")
+                        .HasDatabaseName("IX_complaints_pay_month_status");
+
+                    b.HasIndex("StaffId", "SubmittedAt")
+                        .HasDatabaseName("IX_complaints_staff_submitted");
 
                     b.ToTable("complaints", "dbo");
                 });
@@ -1244,6 +1435,121 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.ToTable("degrees", "dbo");
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.Employees.Dependent", b =>
+                {
+                    b.Property<Guid>("DependentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("dependent_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<DateOnly>("DateOfBirth")
+                        .HasColumnType("date")
+                        .HasColumnName("date_of_birth");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("full_name");
+
+                    b.Property<string>("Gender")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("gender");
+
+                    b.Property<string>("IdCardNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("id_card_number");
+
+                    b.Property<string>("TaxCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("tax_code");
+
+                    b.HasKey("DependentId");
+
+                    b.HasIndex("IdCardNumber")
+                        .IsUnique()
+                        .HasFilter("[id_card_number] IS NOT NULL");
+
+                    b.HasIndex("TaxCode")
+                        .IsUnique()
+                        .HasFilter("[tax_code] IS NOT NULL");
+
+                    b.ToTable("dependents", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_dependents_gender", "[gender] IN ('male', 'female', 'other')");
+                        });
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.Employees.DependentDocument", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("document_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("document_type");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("FileUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("file_url");
+
+                    b.Property<Guid>("StaffDependentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("staff_dependent_id");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("uploaded_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("pending")
+                        .HasColumnName("verification_status");
+
+                    b.Property<Guid?>("VerifiedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("verified_by");
+
+                    b.HasKey("DocumentId");
+
+                    b.HasIndex("StaffDependentId");
+
+                    b.HasIndex("VerifiedBy");
+
+                    b.ToTable("dependent_documents", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_dependent_documents_status", "[verification_status] IN ('pending', 'verified', 'rejected', 'expired')");
+                        });
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.Employees.Staff", b =>
                 {
                     b.Property<Guid>("StaffId")
@@ -1397,6 +1703,299 @@ namespace Vnc.HRMS.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.Employees.StaffDependent", b =>
+                {
+                    b.Property<Guid>("StaffDependentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("staff_dependent_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("DependentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("dependent_id");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("RegisteredBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("registered_by");
+
+                    b.Property<string>("Relationship")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("relationship");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("staff_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("StaffDependentId");
+
+                    b.HasIndex("DependentId");
+
+                    b.HasIndex("RegisteredBy");
+
+                    b.HasIndex("StaffId");
+
+                    b.HasIndex("StaffId", "DependentId")
+                        .IsUnique()
+                        .HasFilter("[is_active] = 1");
+
+                    b.ToTable("staff_dependents", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_staff_dependents_relationship", "[relationship] IN ('father', 'mother', 'child', 'spouse', 'other')");
+                        });
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.LaborPolicyConfig", b =>
+                {
+                    b.Property<Guid>("ConfigId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("config_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(600)
+                        .HasColumnType("nvarchar(600)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)")
+                        .HasColumnName("display_name");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_to");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LegalReference")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("legal_reference");
+
+                    b.Property<decimal>("NumericValue")
+                        .HasColumnType("decimal(10,2)")
+                        .HasColumnName("numeric_value");
+
+                    b.Property<string>("PolicyKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("policy_key");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(25)
+                        .HasColumnType("nvarchar(25)")
+                        .HasDefaultValue("days")
+                        .HasColumnName("unit");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("ConfigId");
+
+                    b.HasIndex("PolicyKey", "EffectiveFrom")
+                        .HasDatabaseName("IX_labor_policy_configs_key_effective");
+
+                    b.ToTable("labor_policy_configs", "dbo");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.LeavePolicyRule", b =>
+                {
+                    b.Property<Guid>("RuleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("rule_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<bool>("AllowHalfDay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("allow_half_day");
+
+                    b.Property<int>("AllowRetroactiveDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("allow_retroactive_days");
+
+                    b.Property<string>("ApplicableGender")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(15)
+                        .HasColumnType("nvarchar(15)")
+                        .HasDefaultValue("all")
+                        .HasColumnName("applicable_gender");
+
+                    b.Property<decimal>("BenefitRatePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(5,2)")
+                        .HasDefaultValue(100m)
+                        .HasColumnName("benefit_rate_percent");
+
+                    b.Property<int?>("ClaimWindowDays")
+                        .HasColumnType("int")
+                        .HasColumnName("claim_window_days");
+
+                    b.Property<string>("CountingMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(25)
+                        .HasColumnType("nvarchar(25)")
+                        .HasDefaultValue("working_days")
+                        .HasColumnName("counting_mode");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(600)
+                        .HasColumnType("nvarchar(600)")
+                        .HasColumnName("description");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("display_order");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_to");
+
+                    b.Property<string>("EventDateLabel")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("event_date_label");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LeaveTypeCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("leave_type_code");
+
+                    b.Property<string>("LegalReference")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("legal_reference");
+
+                    b.Property<decimal?>("MaxDaysPerRequest")
+                        .HasColumnType("decimal(5,1)")
+                        .HasColumnName("max_days_per_request");
+
+                    b.Property<decimal?>("MaxDaysPerYear")
+                        .HasColumnType("decimal(5,1)")
+                        .HasColumnName("max_days_per_year");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PayerType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("employer")
+                        .HasColumnName("payer_type");
+
+                    b.Property<bool>("RequireAttachment")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("require_attachment");
+
+                    b.Property<string>("SubCode")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("sub_code");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("RuleId");
+
+                    b.HasIndex("SubCode", "EffectiveFrom")
+                        .HasDatabaseName("IX_leave_policy_rules_sub_code_effective");
+
+                    b.ToTable("leave_policy_rules", "dbo");
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.LeaveRequest", b =>
                 {
                     b.Property<Guid>("RequestId")
@@ -1431,10 +2030,33 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("end_date");
 
+                    b.Property<DateOnly?>("EventDate")
+                        .HasColumnType("date")
+                        .HasColumnName("event_date");
+
+                    b.Property<string>("HalfDaySession")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("full")
+                        .HasColumnName("half_day_session");
+
                     b.Property<string>("LeaveType")
                         .IsRequired()
                         .HasColumnType("nvarchar(50)")
                         .HasColumnName("leave_type");
+
+                    b.Property<string>("PayerTypeSnapshot")
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("payer_type_snapshot");
+
+                    b.Property<Guid?>("PolicyRuleId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("policy_rule_id");
+
+                    b.Property<string>("PolicySubCode")
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("policy_sub_code");
 
                     b.Property<string>("Reason")
                         .HasColumnType("nvarchar(max)")
@@ -1471,6 +2093,8 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.HasKey("RequestId");
 
                     b.HasIndex("DepartmentId");
+
+                    b.HasIndex("PolicyRuleId");
 
                     b.HasIndex("StaffId");
 
@@ -1784,6 +2408,9 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnName("shift_id")
                         .HasDefaultValueSql("NEWID()");
 
+                    b.Property<Guid?>("AttendanceEvidenceId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime?>("ConfirmedAt")
                         .HasColumnType("datetime2(0)")
                         .HasColumnName("confirmed_at");
@@ -1802,6 +2429,13 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("department_id");
 
+                    b.Property<string>("DeviationReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Note")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("note");
@@ -1813,6 +2447,13 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.Property<string>("RejectedReason")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("rejected_reason");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid?>("ScheduleAssignmentId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("ShiftCategory")
                         .IsRequired()
@@ -1841,9 +2482,28 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnName("status")
                         .HasDefaultValueSql("'pending'");
 
+                    b.Property<string>("SupervisorEvidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.HasKey("ShiftId");
 
+                    b.HasIndex("AttendanceEvidenceId");
+
                     b.HasIndex("DepartmentId");
+
+                    b.HasIndex("FacilityId");
+
+                    b.HasIndex("ScheduleAssignmentId");
 
                     b.HasIndex("StaffId");
 
@@ -1872,6 +2532,14 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
                         .HasColumnName("dept_code");
+
+                    b.Property<string>("HazardLevel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("normal_12")
+                        .HasColumnName("hazard_level");
 
                     b.Property<Guid?>("ManagerId")
                         .HasColumnType("uniqueidentifier")
@@ -2523,6 +3191,242 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.ToTable("procedure_assignments", "dbo");
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureExecutionSession", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("session_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<string>("AbortReason")
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("abort_reason");
+
+                    b.Property<int>("AccumulatedPausedSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("accumulated_paused_seconds");
+
+                    b.Property<int>("AccumulatedSimulatedSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("accumulated_simulated_seconds");
+
+                    b.Property<int?>("ActualDurationMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("actual_duration_minutes");
+
+                    b.Property<string>("ActualEndTimeText")
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("actual_end_time_text");
+
+                    b.Property<string>("ActualStartTimeText")
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("actual_start_time_text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("ended_at");
+
+                    b.Property<bool>("IsSimulated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_simulated");
+
+                    b.Property<DateTime?>("LastHeartbeatAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("last_heartbeat_at");
+
+                    b.Property<Guid>("MachineId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("machine_id");
+
+                    b.Property<Guid?>("OperatorStaffId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("operator_staff_id");
+
+                    b.Property<DateTime?>("PausedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("paused_at");
+
+                    b.Property<DateTime?>("SegmentStartedAtUtc")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("segment_started_at_utc");
+
+                    b.Property<Guid>("SlipId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("slip_id");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("status")
+                        .HasDefaultValueSql("'ready'");
+
+                    b.Property<string>("TelemetrySummaryJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("telemetry_summary_json");
+
+                    b.Property<int>("TimeScale")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1)
+                        .HasColumnName("time_scale");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion")
+                        .HasColumnName("version");
+
+                    b.HasKey("SessionId");
+
+                    b.HasIndex("MachineId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_procedure_execution_sessions_active_machine")
+                        .HasFilter("[status] IN ('ready', 'running', 'paused')");
+
+                    b.HasIndex("OperatorStaffId");
+
+                    b.HasIndex("SlipId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_procedure_execution_sessions_active_slip")
+                        .HasFilter("[status] IN ('ready', 'running', 'paused')");
+
+                    b.ToTable("procedure_execution_sessions", "dbo");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureMachine", b =>
+                {
+                    b.Property<Guid>("MachineId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("machine_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateOnly?>("CalibrationExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("calibration_expiry_date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("department_id");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("facility_id");
+
+                    b.Property<DateTime?>("LastHeartbeatAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("last_heartbeat_at");
+
+                    b.Property<string>("MachineApiKey")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("machine_api_key");
+
+                    b.Property<string>("MachineCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("machine_code");
+
+                    b.Property<string>("MachineName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(150)")
+                        .HasColumnName("machine_name");
+
+                    b.Property<string>("MachineType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("machine_type")
+                        .HasDefaultValueSql("'other'");
+
+                    b.Property<string>("Model")
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("model");
+
+                    b.Property<string>("RoomName")
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("room_name");
+
+                    b.Property<string>("SerialNumber")
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("serial_number");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("status")
+                        .HasDefaultValueSql("'active'");
+
+                    b.Property<string>("TelemetrySchemaJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("telemetry_schema_json");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("MachineId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("FacilityId");
+
+                    b.HasIndex("MachineApiKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_procedure_machines_api_key");
+
+                    b.HasIndex("MachineCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_procedure_machines_machine_code");
+
+                    b.ToTable("procedure_machines", "dbo");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureMachineService", b =>
+                {
+                    b.Property<Guid>("MachineId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("machine_id");
+
+                    b.Property<Guid>("ServiceId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("service_id");
+
+                    b.HasKey("MachineId", "ServiceId");
+
+                    b.HasIndex("ServiceId");
+
+                    b.ToTable("procedure_machine_services", "dbo");
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.ProcedureService", b =>
                 {
                     b.Property<Guid>("ServiceId")
@@ -2538,6 +3442,13 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.Property<string>("Category")
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("category");
+
+                    b.Property<string>("ExecutionMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("execution_mode")
+                        .HasDefaultValueSql("'manual'");
 
                     b.Property<string>("ServiceCode")
                         .IsRequired()
@@ -2570,6 +3481,10 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("slip_id")
                         .HasDefaultValueSql("NEWID()");
+
+                    b.Property<Guid?>("AssignedMachineId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("assigned_machine_id");
 
                     b.Property<decimal?>("ChargedAmount")
                         .HasColumnType("decimal(15,2)")
@@ -2644,6 +3559,8 @@ namespace Vnc.HRMS.Persistence.Migrations
 
                     b.HasKey("SlipId");
 
+                    b.HasIndex("AssignedMachineId");
+
                     b.HasIndex("DepartmentId");
 
                     b.HasIndex("IndicatingStaffId");
@@ -2654,6 +3571,249 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("procedure_slips", "dbo");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.PublicHoliday", b =>
+                {
+                    b.Property<Guid>("HolidayId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("holiday_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<DateOnly>("HolidayDate")
+                        .HasColumnType("date")
+                        .HasColumnName("holiday_date");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsCompensatoryDay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_compensatory_day");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int")
+                        .HasColumnName("year");
+
+                    b.HasKey("HolidayId");
+
+                    b.HasIndex("HolidayDate")
+                        .IsUnique()
+                        .HasDatabaseName("IX_public_holidays_date");
+
+                    b.ToTable("public_holidays", "dbo");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ActualEndAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("Cancelled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ConfirmedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CoverageId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("EndNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("EndRecordedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("EndRecordedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("PatientConfirmed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PatientEvidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Shift")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TransferConsent")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("WeekId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CoverageId");
+
+                    b.HasIndex("WeekId");
+
+                    b.HasIndex("StaffId", "Date", "Shift", "CoverageId")
+                        .IsUnique()
+                        .HasFilter("[Cancelled] = 0");
+
+                    b.ToTable("ScheduleAssignments");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Detail")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<Guid>("WeekId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WeekId");
+
+                    b.ToTable("ScheduleChanges");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleCoverage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("FacilityId", "DepartmentId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("ScheduleCoverage");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleFacility", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("active");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ScheduleFacilities");
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleWeek", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("Monday")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("Published")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PublishedSnapshot")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepartmentId", "Monday")
+                        .IsUnique();
+
+                    b.ToTable("ScheduleWeeks");
                 });
 
             modelBuilder.Entity("Vnc.HRMS.Models.Site", b =>
@@ -2766,6 +3926,69 @@ namespace Vnc.HRMS.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_staff_allowances_2", "[amount_value] >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.StaffAnnualLeaveLedger", b =>
+                {
+                    b.Property<Guid>("LedgerId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("ledger_id")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<decimal>("CarryOverDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(5,1)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("carry_over_days");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("HazardLevelOverride")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("hazard_level_override");
+
+                    b.Property<decimal>("ManualAdjustmentDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(5,1)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("manual_adjustment_days");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("staff_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int")
+                        .HasColumnName("year");
+
+                    b.HasKey("LedgerId");
+
+                    b.HasIndex("StaffId", "Year")
+                        .IsUnique()
+                        .HasDatabaseName("IX_staff_annual_leave_ledgers_staff_year");
+
+                    b.ToTable("staff_annual_leave_ledgers", "dbo");
                 });
 
             modelBuilder.Entity("Vnc.HRMS.Models.StaffCommissionOverride", b =>
@@ -3055,9 +4278,28 @@ namespace Vnc.HRMS.Persistence.Migrations
 
             modelBuilder.Entity("Vnc.HRMS.Models.AttendanceImport", b =>
                 {
+                    b.HasOne("Vnc.HRMS.Models.ScheduleFacility", null)
+                        .WithMany()
+                        .HasForeignKey("FacilityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Vnc.HRMS.Models.Users.User", null)
                         .WithMany()
                         .HasForeignKey("ImportedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.AttendanceImportRow", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.AttendanceRecord", null)
+                        .WithMany()
+                        .HasForeignKey("AttendanceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vnc.HRMS.Models.AttendanceImport", null)
+                        .WithMany()
+                        .HasForeignKey("ImportId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -3067,6 +4309,11 @@ namespace Vnc.HRMS.Persistence.Migrations
                     b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
                         .WithMany()
                         .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vnc.HRMS.Models.ScheduleFacility", null)
+                        .WithMany()
+                        .HasForeignKey("FacilityId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Vnc.HRMS.Models.AttendanceImport", null)
@@ -3222,6 +4469,20 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.Employees.DependentDocument", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.Employees.StaffDependent", null)
+                        .WithMany()
+                        .HasForeignKey("StaffDependentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("VerifiedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.Employees.Staff", b =>
                 {
                     b.HasOne("Vnc.HRMS.Models.Users.User", null)
@@ -3251,6 +4512,27 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.Employees.StaffDependent", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.Employees.Dependent", null)
+                        .WithMany()
+                        .HasForeignKey("DependentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("RegisteredBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.LeaveRequest", b =>
                 {
                     b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
@@ -3258,6 +4540,11 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.LeavePolicyRule", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyRuleId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
                         .WithMany()
@@ -3299,11 +4586,26 @@ namespace Vnc.HRMS.Persistence.Migrations
 
             modelBuilder.Entity("Vnc.HRMS.Models.OnCallShift", b =>
                 {
+                    b.HasOne("Vnc.HRMS.Models.AttendanceRecord", null)
+                        .WithMany()
+                        .HasForeignKey("AttendanceEvidenceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
                         .WithMany()
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.ScheduleFacility", null)
+                        .WithMany()
+                        .HasForeignKey("FacilityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vnc.HRMS.Models.ScheduleAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("ScheduleAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
                         .WithMany()
@@ -3400,8 +4702,61 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureExecutionSession", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.ProcedureMachine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("OperatorStaffId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vnc.HRMS.Models.ProcedureSlip", null)
+                        .WithMany()
+                        .HasForeignKey("SlipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureMachine", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vnc.HRMS.Models.ScheduleFacility", null)
+                        .WithMany()
+                        .HasForeignKey("FacilityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ProcedureMachineService", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.ProcedureMachine", null)
+                        .WithMany()
+                        .HasForeignKey("MachineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.ProcedureService", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.ProcedureSlip", b =>
                 {
+                    b.HasOne("Vnc.HRMS.Models.ProcedureMachine", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedMachineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
                         .WithMany()
                         .HasForeignKey("DepartmentId")
@@ -3419,6 +4774,60 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleAssignment", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.ScheduleCoverage", null)
+                        .WithMany()
+                        .HasForeignKey("CoverageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.ScheduleWeek", null)
+                        .WithMany()
+                        .HasForeignKey("WeekId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleChange", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.ScheduleWeek", null)
+                        .WithMany()
+                        .HasForeignKey("WeekId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleCoverage", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vnc.HRMS.Models.ScheduleFacility", null)
+                        .WithMany()
+                        .HasForeignKey("FacilityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.ScheduleWeek", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.Organization.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Vnc.HRMS.Models.StaffAllowance", b =>
                 {
                     b.HasOne("Vnc.HRMS.Models.AllowanceType", null)
@@ -3431,6 +4840,15 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("StaffId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vnc.HRMS.Models.StaffAnnualLeaveLedger", b =>
+                {
+                    b.HasOne("Vnc.HRMS.Models.Employees.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

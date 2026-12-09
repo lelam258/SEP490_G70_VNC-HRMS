@@ -1,1 +1,14 @@
-<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>
+<Project TreatAsLocalProperty="CustomBeforeMicrosoftCommonProps;CustomBeforeMicrosoftCommonTargets;CustomAfterMicrosoftCommonTargets">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Prevent VS Code C# Dev Kit v11+ (.NET 10 tasks) from crashing MSBuild on .NET 8/9 SDKs -->
+    <CustomBeforeMicrosoftCommonProps Condition="$([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) and $(CustomBeforeMicrosoftCommonProps.Contains('csdevkit'))"></CustomBeforeMicrosoftCommonProps>
+    <CustomBeforeMicrosoftCommonTargets Condition="$([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) and $(CustomBeforeMicrosoftCommonTargets.Contains('csdevkit'))"></CustomBeforeMicrosoftCommonTargets>
+    <CustomAfterMicrosoftCommonTargets Condition="$([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) and $(CustomAfterMicrosoftCommonTargets.Contains('csdevkit'))"></CustomAfterMicrosoftCommonTargets>
+    <!-- C# Dev Kit's project-data build task requires the .NET 10 MSBuild runtime. -->
+    <EnableProjectDataOnBuild Condition="$([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0'))">false</EnableProjectDataOnBuild>
+  </PropertyGroup>
+</Project>

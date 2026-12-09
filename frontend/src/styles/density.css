@@ -1,0 +1,172 @@
+﻿/* Shared workspace density. Keep dialogs and public/auth pages independent. */
+.vnc.workspace .page-content { padding: 12px 18px; }
+.vnc.workspace .workspace-footer { padding: 5px 18px 7px; }
+.vnc.workspace .page-content :is(.workspace-list-page, .workspace-content-page, .workspace-attendance-page, .directory-page, .schedule-page) { gap: 8px; }
+.vnc.workspace .page-content :is(.page-heading, .directory-heading, .schedule-page-header) { margin-bottom: 0; padding-block: 0; gap: 12px; }
+.vnc.workspace .page-content :is(.page-heading, .directory-heading, .schedule-page-header) .eyebrow { display: none; }
+.vnc.workspace .page-content :is(.page-heading, .directory-heading, .schedule-page-header) h1 { font-size: 22px; line-height: 1.3; margin: 0; letter-spacing: -.4px; }
+.vnc.workspace .page-content :is(.page-heading, .directory-heading, .schedule-page-header) p { margin-top: 3px; font-size: 12px; line-height: 1.4; }
+.vnc.workspace .page-content :is(.button, .directory-refresh, .directory-action, .schedule-primary-actions button, .schedule-week-navigation button, .schedule-filters button) { min-height: 32px; padding: 5px 10px; font-size: 12px; }
+.vnc.workspace .page-content :is(.directory-panel, .operations-panel, .panel, .att-card, .schedule-filters) { border-radius: 8px; }
+.vnc.workspace .page-content :is(.directory-panel-heading, .list-heading) { padding: 10px 14px 8px; gap: 10px; }
+.vnc.workspace .page-content :is(.directory-panel-heading, .list-heading) h2 { font-size: 14px; }
+.vnc.workspace .page-content :is(.directory-panel-heading, .list-heading) p { margin-top: 3px; }
+.vnc.workspace .page-content :is(.directory-filters, .filter-bar) { padding: 0 14px 10px; gap: 10px; }
+.vnc.workspace .page-content :is(.directory-filters, .filter-bar, .schedule-filters, .operations-filters) label { gap: 4px; }
+.vnc.workspace .page-content :is(.directory-filters, .filter-bar, .schedule-filters, .operations-filters) :is(input:not([type=checkbox]):not([type=radio]), select) { height: 34px; min-height: 34px; padding-block: 5px; font-size: 12px; }
+.vnc.workspace .page-content .directory-filter-summary { padding: 0 14px 8px; }
+.vnc.workspace .page-content :is(.directory-pagination, .table-footer) { padding: 8px 14px; gap: 8px; }
+.vnc.workspace .page-content :is(.directory-table, .operations-table) th { padding: 8px 12px; }
+.vnc.workspace .page-content :is(.directory-table, .operations-table) td { height: auto; padding: 8px 12px; }
+.vnc.workspace .page-content .directory-avatar { width: 30px; height: 30px; border-radius: 8px; }
+.vnc.workspace .page-content .directory-person { gap: 8px; }
+.vnc.workspace .page-content .stats-grid { gap: 8px; margin-bottom: 0; }
+.vnc.workspace .page-content .stat-card { min-height: 76px; padding: 10px 12px 22px; }
+.vnc.workspace .page-content .stat-card > small { left: 12px; bottom: 6px; }
+.vnc.workspace .page-content .operations-panel { padding: 12px 14px; }
+.vnc.workspace .page-content .operations-filters { gap: 8px; margin-block: 4px 8px; }
+.vnc.workspace .page-content .operations-stats { margin-block: 6px; gap: 6px; }
+.vnc.workspace .page-content .operations-stats span { padding: 4px 8px; }
+.vnc.workspace .page-content .operations-tabs { gap: 12px; }
+.vnc.workspace .page-content .operations-tabs a { padding-block: 7px; }
+.vnc.workspace .page-content .att-card { padding: 12px 14px; }
+.vnc.workspace .page-content .att-kpi-grid { gap: 8px; }
+.vnc.workspace .page-content .att-kpi { padding: 10px 12px; }
+.vnc.workspace .page-content .att-kpi > span { min-height: 0; }
+.vnc.workspace .page-content .att-kpi > strong { margin-block: 3px; font-size: 20px; }
+.vnc.workspace .page-content .panel-heading { padding: 12px 16px 0; }
+.vnc.workspace .page-content .form-section { padding: 12px 16px; }
+.vnc.workspace .page-content .form-grid { margin-top: 12px; gap: 12px; }
+.vnc.workspace .page-content .form-actions { padding: 10px 16px; }
+.vnc.workspace .page-content .form-layout { gap: 14px; }
+.vnc.workspace .page-content .form-guide { padding: 14px; }
+.vnc.workspace .page-content .page-footnote { margin-top: 6px; }
+
+/* Weekly scheduling must leave most of the viewport for actual shifts. */
+.vnc.workspace .page-content .schedule-workspace .schedule-filters { padding: 10px 12px; gap: 10px; }
+.vnc.workspace .page-content .schedule-overview { min-height: 24px; gap: 12px; }
+.vnc.workspace .page-content .schedule-week-status { padding: 3px 9px; font-size: 11px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-timetable-heading { padding: 10px 14px 6px; gap: 8px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-timetable-heading h2 { font-size: 14px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-timetable-heading p { margin-top: 2px; font-size: 11px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-timetable-legend { padding: 0 14px 7px; gap: 10px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-week-table thead th { padding: 6px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-week-table tbody th { padding: 8px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-week-table td { height: 72px; padding: 5px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-slot-row > th > strong { margin-top: 3px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-slot-row > th > small { margin-top: 2px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-empty-slot { padding: 10px 5px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-empty-slot-create { min-height: 58px; }
+.vnc.workspace .page-content .schedule-timetable .schedule-timetable-empty { padding: 8px 14px; font-size: 11px; }
+
+@media (max-width: 600px) {
+  .vnc.workspace .page-content { padding: 10px; }
+  .vnc.workspace .page-content :is(.page-heading, .directory-heading, .schedule-page-header) h1 { font-size: 20px; }
+  .vnc.workspace .page-content :is(.button, .directory-action, .schedule-primary-actions button, .schedule-week-navigation button, .schedule-filters button) { min-height: 36px; }
+  .vnc.workspace .page-content .schedule-workspace .schedule-filters label,
+  .vnc.workspace .page-content .schedule-workspace .schedule-filters label:first-child { flex: 1 1 calc(50% - 10px); }
+  .vnc.workspace .page-content .schedule-timetable .schedule-week-navigation { width: auto; }
+}
+
+
+/* Quản lý tài khoản: thu nhỏ tiêu đề trang và chữ trong 4 ô thống kê */
+.vnc .admin-page.workspace-list-page > .page-heading h1 { font-size: 18px; letter-spacing: -.2px; }
+.vnc .admin-page.workspace-list-page > .stats-grid .stat-card { min-height: 64px; gap: 10px; }
+.vnc .admin-page.workspace-list-page > .stats-grid .stat-card > div > span { font-size: 10px; margin-bottom: 1px; }
+.vnc .admin-page.workspace-list-page > .stats-grid .stat-card strong { font-size: 20px; line-height: 1.2; letter-spacing: -.3px; }
+.vnc .admin-page.workspace-list-page > .stats-grid .stat-icon { width: 32px; height: 32px; border-radius: 8px; }
+.vnc .admin-page.workspace-list-page > .stats-grid .stat-icon svg { width: 17px; height: 17px; }
+
+/* Tạo/sửa tài khoản: khung "Lưu ý khi cấp tài khoản" gọn hơn */
+.vnc .form-layout:has(.account-form) > .form-guide { padding: 16px 18px; line-height: 1.55; align-self: start; }
+.vnc .form-layout:has(.account-form) > .form-guide .guide-icon { margin-bottom: 8px; }
+.vnc .form-layout:has(.account-form) > .form-guide h3 { font-size: 13px; margin-bottom: 4px; }
+.vnc .form-layout:has(.account-form) > .form-guide ul { margin: 8px 0 12px; }
+.vnc .form-layout:has(.account-form) > .form-guide li { margin-bottom: 8px; }
+.vnc .form-layout:has(.account-form) > .form-guide .guide-note { padding-top: 10px; }
+
+/* Form tài khoản: thông tin nhân viên liên kết hiển thị trên một dòng */
+.vnc .employee-preview.inline { padding: 8px 14px; margin-top: 12px; }
+.vnc .employee-preview.inline .avatar { width: 30px; height: 30px; font-size: 11px; }
+.vnc .employee-preview.inline > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.vnc .employee-preview.inline > div > span { margin-top: 0; }
+
+/* Quản lý vai trò: chữ nhỏ hơn, thẻ vai trò gọn và rõ trạng thái đang chọn */
+.vnc.workspace .page-content .role-management-page .directory-heading h1 { font-size: 18px; letter-spacing: -.2px; }
+.vnc.workspace .page-content .role-management-page .directory-heading .button { font-size: 12px; min-height: 32px; padding: 6px 12px; }
+.vnc.workspace .page-content .role-management-page .operations-role-grid { gap: 10px; margin: 10px 0; }
+.vnc.workspace .page-content .role-management-page .operations-role-card { padding: 10px 12px; border-radius: 8px; transition: border-color .15s, background .15s; }
+.vnc.workspace .page-content .role-management-page .operations-role-card:hover { border-color: #9fd5cc; }
+.vnc.workspace .page-content .role-management-page .operations-role-card.active { background: #f2faf8; border-color: #169687; box-shadow: inset 0 0 0 1px #169687; }
+.vnc.workspace .page-content .role-management-page .role-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vnc.workspace .page-content .role-management-page .operations-role-card strong { font-size: 13px; margin: 0; color: #1f4654; }
+.vnc.workspace .page-content .role-management-page .role-card-count { flex-shrink: 0; font-size: 10.5px; font-weight: 600; color: #0f766e; background: #e6f4f1; border-radius: 999px; padding: 2px 8px; }
+.vnc.workspace .page-content .role-management-page .operations-role-card p { font-size: 11px; line-height: 1.45; min-height: 0; margin: 4px 0 0; color: #6b818c; }
+.vnc.workspace .page-content .role-management-page .operations-panel { padding: 12px 14px; }
+.vnc.workspace .page-content .role-management-page .role-detail-head h2 { font-size: 14px; margin: 0 0 2px; }
+.vnc.workspace .page-content .role-management-page .role-detail-head p { font-size: 11.5px; color: #6b818c; margin: 0; }
+.vnc.workspace .page-content .role-management-page .role-detail-label { margin-top: 10px; font-size: 10.5px; font-weight: 600; color: #8a9aa3; text-transform: uppercase; letter-spacing: .4px; }
+.vnc.workspace .page-content .role-management-page .operations-stats { margin: 4px 0 10px; }
+.vnc.workspace .page-content .role-management-page .operations-stats span { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #f1f6f8; color: #4c6875; }
+.vnc.workspace .page-content .role-management-page .operations-filters { padding-top: 10px; border-top: 1px solid #edf2f4; }
+.vnc.workspace .page-content .role-management-page .operations-filters label { flex: 1 1 320px; font-size: 11px; }
+.vnc.workspace .page-content .role-management-page .operations-filters .button { height: 34px; min-height: 34px; font-size: 12px; padding: 0 14px; }
+.vnc.workspace .page-content .role-management-page table { font-size: 12px; }
+.vnc.workspace .page-content .role-management-page th { font-size: 11px; }
+.vnc.workspace .page-content .role-management-page .role-open-button { font-size: 11px; min-height: 28px; padding: 4px 10px; }
+/* Chỉ một thanh cuộn cho cả trang vai trò: bảng không tự cuộn riêng */
+.vnc.workspace .page-content .role-management-page .workspace-section-body .table-scroll { max-height: none; overflow-y: visible; }
+
+/* Chi tiết hợp đồng: khung tóm tắt 2 dòng (số HĐ + trạng thái + loại/thời hạn; nhân viên) */
+.vnc .contract-summary { display: flex; align-items: center; gap: 12px; margin: 16px 18px; padding: 10px 14px; background: #f7faf9; border: 1px solid #dce8e5; border-radius: 8px; min-width: 0; }
+.vnc .contract-summary-icon { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; background: #e6f0ee; color: #3a8b7f; }
+.vnc .contract-summary-main { flex: 1; min-width: 0; }
+.vnc .contract-summary-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.vnc .contract-summary-line strong { font-size: 14px; font-weight: 650; color: #1f3d4a; }
+.vnc .contract-summary-line .directory-status { padding: 2px 8px; font-size: 10.5px; }
+.vnc .contract-summary-meta { font-size: 12px; color: #6b818c; }
+.vnc .contract-summary-staff { margin-top: 2px; font-size: 11px; color: #8a9aa3; }
+
+/* Quản lý Bằng cấp & Chứng chỉ: thu nhỏ tiêu đề trang và icon ô thống kê */
+.vnc .certificate-list-page.workspace-list-page > .page-heading h1 { font-size: 18px; letter-spacing: -.2px; }
+.vnc .certificate-list-page .cert-stat-card { min-height: 60px; padding: 7px 12px; }
+.vnc .certificate-list-page .cert-stat-card .stat-icon { width: 26px; height: 26px; }
+
+/* Hồ sơ đào tạo CME: chữ mặc định, ô nhập, bảng và nút nhỏ hơn một bậc */
+.vnc .cme-record-page { font-size: 12px; }
+.vnc .cme-record-page :is(input:not([type=checkbox]):not([type=radio]), select, textarea, table, label) { font-size: 12px; }
+.vnc .cme-record-page .button { font-size: 12px; }
+/* Hồ sơ CME: viền focus nằm sát ô (không đè lên nhãn), ẩn thanh cuộn dọc nhưng vẫn cuộn được bằng chuột */
+.vnc .cme-record-page :is(input, select, textarea):focus-visible { outline: 2px solid #52b9b7; outline-offset: 0; }
+.vnc .cme-record-page button:focus-visible { outline-width: 2px; outline-offset: 1px; }
+.vnc .cme-record-page > .workspace-section-body { scrollbar-width: none; scrollbar-gutter: auto; }
+.vnc .cme-record-page > .workspace-section-body::-webkit-scrollbar { display: none; }
+.vnc .cme-record-page label[for="staff-selector"] { margin-bottom: 0; white-space: nowrap; }
+
+/* Duyệt đơn nghỉ phép: thu nhỏ tiêu đề trang */
+.vnc .leave-approval-page .leave-approval-heading span { font-size: 10px; line-height: 1.3; }
+.vnc .leave-approval-page .leave-approval-heading h1 { font-size: 18px; line-height: 1.3; letter-spacing: -.2px; margin-top: 2px; }
+/* Duyệt đơn nghỉ phép: nhãn bộ lọc thẳng hàng với ô chọn và dòng "Tìm thấy" */
+.vnc .leave-approval-page label { margin-bottom: 0; font-weight: 400; line-height: 32px; color: #64748b; }
+/* Phiếu thủ thuật: thu nhỏ chữ khung lọc, nhãn & ô chọn thẳng hàng */
+.vnc .procedure-list-page.workspace-list-page > .page-heading h1 { font-size: 18px; letter-spacing: -.2px; }
+.vnc .procedure-list-page .procedure-filter-card label { margin-bottom: 4px; font-size: 11px; font-weight: 600; line-height: 1.3; }
+.vnc .procedure-list-page .procedure-filter-card select { height: 32px; min-height: 32px; padding: 0 28px 0 10px; font-size: 12px; width: auto; }
+.vnc .procedure-list-page .procedure-filter-card button { min-height: 0; font-size: 12px; }
+.vnc .procedure-list-page .procedure-filter-card .inline-flex button { height: 26px; padding: 0 10px; }
+.vnc .procedure-list-page .procedure-filter-card .inline-flex { height: 32px; align-items: center; }
+/* Hoa hồng thủ thuật khoa: thu nhỏ tiêu đề, bộ lọc và nút */
+.vnc .commission-results-page .commission-heading h1 { font-size: 18px; line-height: 1.3; letter-spacing: -.2px; margin: 0; }
+.vnc .commission-results-page .commission-heading .button { min-height: 32px; padding: 0 12px; font-size: 12px; }
+.vnc .commission-results-page .commission-filter-card label { margin-bottom: 4px; font-size: 11px; font-weight: 600; line-height: 1.3; }
+.vnc .commission-results-page .commission-filter-card input,
+.vnc .commission-results-page .commission-filter-card select { height: 32px; min-height: 32px; padding-top: 0; padding-bottom: 0; font-size: 12px; }
+.vnc .commission-results-page .proc-action-btn { font-size: 11px; }
+/* Popup thu hồi đơn nghỉ phép: tiêu đề & nút gọn hơn */
+.vnc .leave-withdraw-dialog .vnc-modal-title { font-size: 15px; line-height: 1.35; }
+.vnc .leave-withdraw-dialog .vnc-modal-header { padding-top: 12px; padding-bottom: 12px; }
+.vnc .leave-withdraw-dialog .button { min-height: 32px; height: 32px; padding: 0 14px; font-size: 12px; }
+/* Chi tiết phiếu thủ thuật: tiêu đề & nút gọn hơn */
+.vnc .procedure-detail-page > .page-heading h1 { font-size: 18px; line-height: 1.3; letter-spacing: -.2px; }
+.vnc .procedure-detail-page > .page-heading .proc-action-btn.lg { min-height: 32px; height: 32px; padding: 0 14px; font-size: 12px; }
+.vnc .procedure-detail-page > .page-heading button:not(.proc-action-btn) { font-size: 11px; }

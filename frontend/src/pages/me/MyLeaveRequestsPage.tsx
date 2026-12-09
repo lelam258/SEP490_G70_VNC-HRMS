@@ -5,6 +5,8 @@ import DataTable, { type Column } from '../../components/ui/DataTable';
 import Icon from '../../components/ui/Icon';
 import Modal from '../../components/ui/Modal';
 import { leaveApi } from '../../services/leaveApi';
+import { laborPolicyApi } from '../../services/laborPolicyApi';
+import type { StaffLeaveQuotaSummaryDto } from '../../types/laborPolicy';
 import type { LeaveRequestDetail, LeaveRequestSummary } from '../../types/leave';
 import { formatDateOnly } from '../../utils/format';
 import { formatVietnamDateTime } from '../../utils/leaveRules';
@@ -28,6 +30,7 @@ export default function MyLeaveRequestsPage() {
   const location = useLocation();
 
   const [requests, setRequests] = useState<LeaveRequestSummary[]>([]);
+  const [quotaSummary, setQuotaSummary] = useState<StaffLeaveQuotaSummaryDto | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -62,6 +65,13 @@ export default function MyLeaveRequestsPage() {
   useEffect(() => {
     void loadRequests();
   }, [loadRequests]);
+
+  useEffect(() => {
+    laborPolicyApi
+      .getMyQuotaSummary()
+      .then((q) => setQuotaSummary(q))
+      .catch(() => {});
+  }, []);
 
   const isFilterActive = Boolean(searchTerm.trim() || fromDate || toDate || statusFilter !== 'all');
 
@@ -120,8 +130,27 @@ export default function MyLeaveRequestsPage() {
   const columns: Column<LeaveRequestSummary>[] = [
     {
       key: 'leaveTypeName',
-      label: 'Loại nghỉ',
-      render: (r: LeaveRequestSummary) => <strong style={{ color: '#294656' }}>{r.leaveTypeName}</strong>,
+      label: 'Loại nghỉ / Chế độ',
+      render: (r: LeaveRequestSummary) => (
+        <div>
+          <strong style={{ color: '#294656' }}>{r.leaveTypeName}</strong>
+          {r.policyRuleName && (
+            <div style={{ fontSize: '11.5px', color: '#0f766e', marginTop: '2px' }}>
+              {r.policyRuleName}
+            </div>
+          )}
+          {r.halfDaySession === 'morning' && (
+            <span className="badge badge-secondary" style={{ fontSize: '10px', marginTop: '2px' }}>
+              Buổi sáng (0.5)
+            </span>
+          )}
+          {r.halfDaySession === 'afternoon' && (
+            <span className="badge badge-secondary" style={{ fontSize: '10px', marginTop: '2px' }}>
+              Buổi chiều (0.5)
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       key: 'dates',
@@ -181,37 +210,99 @@ export default function MyLeaveRequestsPage() {
     {
       key: 'actions',
       label: 'Thao tác',
+      className: 'text-center',
+      headerClassName: 'text-center',
       render: (r: LeaveRequestSummary) => (
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', justifyContent: 'center' }}>
           <button
             type="button"
-            className="button small secondary"
             onClick={() => handleOpenDetail(r.requestId)}
             title="Xem chi tiết"
+            style={{
+              height: '28px',
+              minHeight: 'unset',
+              width: '74px',
+              padding: '0 6px',
+              fontSize: '11px',
+              fontWeight: 500,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '4px',
+              borderRadius: '6px',
+              border: '1px solid #d1d5db',
+              background: '#ffffff',
+              color: '#374151',
+              cursor: 'pointer',
+              boxSizing: 'border-box',
+              transition: 'all 0.15s ease',
+            }}
+            className="hover:bg-slate-100 hover:border-slate-400"
           >
-            <Icon name="eye" size={14} /> Chi tiết
+            <Icon name="eye" size={12} />
+            <span>Chi tiết</span>
           </button>
           {r.status === 'pending' && (
             <button
               type="button"
-              className="button small secondary"
               onClick={() => navigate(`/me/leave-requests/${r.requestId}/edit`)}
               title="Sửa đơn"
+              style={{
+                height: '28px',
+                minHeight: 'unset',
+                width: '74px',
+                padding: '0 6px',
+                fontSize: '11px',
+                fontWeight: 500,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px',
+                borderRadius: '6px',
+                border: '1px solid #93c5fd',
+                background: '#eff6ff',
+                color: '#1d4ed8',
+                cursor: 'pointer',
+                boxSizing: 'border-box',
+                transition: 'all 0.15s ease',
+              }}
+              className="hover:bg-blue-100 hover:border-blue-400"
             >
-              <Icon name="edit" size={14} /> Sửa
+              <Icon name="edit" size={12} />
+              <span>Sửa</span>
             </button>
           )}
           {r.status === 'pending' && (
             <button
               type="button"
-              className="button small danger"
               onClick={() => {
                 setWithdrawingRequest(r);
                 setWithdrawError('');
               }}
               title="Thu hồi đơn"
+              style={{
+                height: '28px',
+                minHeight: 'unset',
+                width: '74px',
+                padding: '0 6px',
+                fontSize: '11px',
+                fontWeight: 500,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px',
+                borderRadius: '6px',
+                border: '1px solid #fca5a5',
+                background: '#fef2f2',
+                color: '#b91c1c',
+                cursor: 'pointer',
+                boxSizing: 'border-box',
+                transition: 'all 0.15s ease',
+              }}
+              className="hover:bg-rose-100 hover:border-rose-400"
             >
-              <Icon name="close" size={14} /> Thu hồi
+              <Icon name="close" size={12} />
+              <span>Thu hồi</span>
             </button>
           )}
         </div>
@@ -220,27 +311,56 @@ export default function MyLeaveRequestsPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 workspace-list-page">
       {notice && <Alert variant="success">{notice}</Alert>}
       {error && <Alert variant="error">{error}</Alert>}
 
-      <div className="panel" style={{ padding: '1.25rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
-          <div>
-            <h1 style={{ fontSize: '1.25rem', fontWeight: 600, margin: 0 }}>Đơn nghỉ phép của tôi</h1>
-            <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text-muted, #6b7280)' }}>
-              Theo dõi và quản lý các đơn xin nghỉ phép đã nộp
-            </p>
-          </div>
+      <div className="panel workspace-list-panel" style={{ padding: '1.25rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
+          <h1 style={{ fontSize: '1.25rem', fontWeight: 600, margin: 0 }}>Đơn nghỉ phép của tôi</h1>
 
           <button
             type="button"
             className="button primary"
             onClick={() => navigate('/me/leave-requests/new')}
+            style={{ height: '34px', minHeight: '34px', padding: '0 12px', fontSize: '12px', gap: '6px' }}
           >
-            <Icon name="plus" /> Tạo đơn nghỉ phép
+            <Icon name="plus" size={14} /> Tạo đơn nghỉ phép
           </button>
         </div>
+
+        {quotaSummary && (
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 text-xs">
+              <div className="text-slate-600 font-medium">Quỹ phép năm {quotaSummary.year}</div>
+              <div className="mt-0.5 text-base font-bold text-teal-900">
+                Còn {Math.max(0, quotaSummary.remainingDays)} / {quotaSummary.totalEntitlementDays} ngày
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Chuẩn: {quotaSummary.proratedBaseDays} · Thâm niên: +{quotaSummary.seniorityBonusDays}
+                {quotaSummary.carryOverDays > 0 ? ` · Bảo lưu: +${quotaSummary.carryOverDays}` : ''}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+              <div className="text-slate-600 font-medium">Phép năm đã dùng / chờ duyệt</div>
+              <div className="mt-0.5 text-base font-bold text-slate-900">
+                {quotaSummary.usedApprovedDays} đã duyệt · {quotaSummary.pendingDays} chờ duyệt
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Tự động trừ Chủ nhật & ngày Lễ, Tết
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+              <div className="text-slate-600 font-medium">Giờ làm thêm (OT) lũy kế</div>
+              <div className="mt-0.5 text-base font-bold text-slate-900">
+                Tháng: {quotaSummary.monthlyOvertimeHours} / {quotaSummary.monthlyOvertimeCapHours}h
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Năm {quotaSummary.year}: {quotaSummary.yearlyOvertimeHours} / {quotaSummary.yearlyOvertimeCapHours}h (Điều 107 BLLĐ)
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Filter Toolbar */}
         <div className="leave-filter-container">
@@ -572,27 +692,23 @@ export default function MyLeaveRequestsPage() {
           title="Xác nhận thu hồi đơn nghỉ phép"
           onClose={() => setWithdrawingRequest(null)}
           busy={isWithdrawing}
+          maxWidth="460px"
+          className="leave-withdraw-dialog"
         >
-          <div style={{ padding: '1.25rem 1.5rem' }}>
+          <div className="px-5 py-4">
             {withdrawError && <Alert variant="error">{withdrawError}</Alert>}
-            <div style={{
-              display: 'flex',
-              gap: '12px',
-              alignItems: 'flex-start',
-              padding: '1rem',
-              backgroundColor: '#fffbeb',
-              border: '1px solid #fef3c7',
-              borderRadius: '8px',
-              marginBottom: '1.25rem'
-            }}>
-              <span style={{ fontSize: '20px', lineHeight: 1 }}>⚠️</span>
-              <p style={{ margin: 0, fontSize: '0.875rem', color: '#92400e', lineHeight: 1.5 }}>
-                Bạn có chắc chắn muốn thu hồi đơn nghỉ phép{' '}
-                <strong>{withdrawingRequest.leaveTypeName}</strong> (
-                {formatDateOnly(withdrawingRequest.startDate)} — {formatDateOnly(withdrawingRequest.endDate)}) không? Hành động này không thể hoàn tác.
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2.5 mb-4">
+              <span className="text-sm leading-5 shrink-0" aria-hidden="true">⚠️</span>
+              <p className="m-0 text-xs leading-5 text-amber-800">
+                Bạn có chắc chắn muốn thu hồi đơn{' '}
+                <strong>{withdrawingRequest.leaveTypeName.charAt(0).toLowerCase() + withdrawingRequest.leaveTypeName.slice(1)}</strong>{' '}
+                {withdrawingRequest.startDate === withdrawingRequest.endDate
+                  ? `ngày ${formatDateOnly(withdrawingRequest.startDate)}`
+                  : `từ ngày ${formatDateOnly(withdrawingRequest.startDate)} đến ngày ${formatDateOnly(withdrawingRequest.endDate)}`}{' '}
+                không? Sau khi thu hồi, đơn sẽ không thể khôi phục.
               </p>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
                 className="button secondary"

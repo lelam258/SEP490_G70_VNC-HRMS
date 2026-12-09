@@ -10,6 +10,15 @@ import type {
 function toFormData(input: CreateLeaveRequestInput): FormData {
   const formData = new FormData();
   formData.append('leaveType', input.leaveType);
+  if (input.policyRuleId) {
+    formData.append('policyRuleId', input.policyRuleId);
+  }
+  if (input.halfDaySession) {
+    formData.append('halfDaySession', input.halfDaySession);
+  }
+  if (input.eventDate) {
+    formData.append('eventDate', input.eventDate);
+  }
   formData.append('startDate', input.startDate);
   formData.append('endDate', input.endDate);
   formData.append('reason', input.reason);
@@ -46,6 +55,11 @@ export const leaveApi = {
     }
     const res = await axiosClient.put<LeaveRequestDetail>(`/me/leave-requests/${id}`, formData, multipart);
     return res.data;
+  },
+  /** Số ngày nghỉ theo lịch đã công bố của chính nhân viên (tuần chưa có lịch tạm tính T2–T7). */
+  countWorkingDays: async (startDate: string, endDate: string): Promise<number> => {
+    const res = await axiosClient.get<{ days: number }>('/me/leave-requests/working-days', { params: { startDate, endDate } });
+    return res.data.days;
   },
   withdrawLeaveRequest: async (id: string): Promise<LeaveRequestDetail> => {
     const res = await axiosClient.post<LeaveRequestDetail>(`/me/leave-requests/${id}/withdraw`);
