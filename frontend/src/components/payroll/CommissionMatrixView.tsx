@@ -76,7 +76,7 @@ export default function CommissionMatrixView({
           title="Bấm để chỉnh sửa hoặc hủy mức hoa hồng này"
           className="cursor-pointer py-1.5 px-2.5 rounded-md border border-transparent group-hover:border-slate-200 group-hover:bg-slate-50 w-full transition-colors text-center"
         >
-          <span className="font-semibold text-[13px] text-slate-800 group-hover:text-sky-700 block font-[tabular-nums] transition-colors">
+          <span className="font-semibold text-[13px] text-slate-800 group-hover:text-sky-700 block tabular-nums transition-colors">
             {formatted}
           </span>
           {(cell.positionName || cell.timeCondition !== 'all') && (
@@ -176,7 +176,7 @@ export default function CommissionMatrixView({
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-right align-middle font-[tabular-nums] text-[13px] font-medium text-slate-700">
+                      <td className="px-3 py-2.5 text-right align-middle tabular-nums text-[13px] font-medium text-slate-700">
                         {row.basePrice ? formatVnd(row.basePrice) : '—'}
                       </td>
                       {ROLES.map((r) => (

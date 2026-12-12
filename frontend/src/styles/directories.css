@@ -8,7 +8,7 @@
 .vnc .directory-page > .alert { margin:0; }
 .vnc .directory-panel { min-width:0; overflow:hidden; border:1px solid #e1e9ed; border-radius:13px; background:#fff; box-shadow:0 3px 14px #19324803; }
 .vnc .directory-panel-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:20px 22px 16px; }
-.vnc .directory-panel-heading h2 { display:flex; align-items:center; gap:9px; font-size:15px; font-weight:650; }
+.vnc .directory-panel-heading h2 { display:flex; align-items:center; gap:9px; font-size:15px; font-weight: 600; }
 .vnc .directory-panel-heading h2 span { display:inline-flex; align-items:center; justify-content:center; min-width:27px; height:23px; padding:0 7px; border-radius:6px; background:#eaf5f3; color:#187e75; font-size:11px; font-variant-numeric:tabular-nums; }
 .vnc .directory-panel-heading p { margin-top:5px; font-size:11px; color:#8495a0; }
 .vnc .directory-refresh { display:inline-flex; align-items:center; gap:7px; min-height:34px; padding:6px 10px; background:white; border:1px solid #e2e9ed; border-radius:7px; color:#5a7382; font-size:11px; font-weight:600; white-space:nowrap; }
@@ -42,7 +42,7 @@
 .vnc .directory-person-link { padding:0; border:0; background:transparent; text-align:left; color:#27485c; font-weight:600; font-size:13px; overflow-wrap:anywhere; }
 .vnc .directory-person-link:hover { color:var(--teal); text-decoration:underline; }
 .vnc .directory-person small { display:block; color:#8b9ba6; font-size:11px; margin-top:3px; letter-spacing:.2px; font-variant-numeric:tabular-nums; }
-.vnc .directory-avatar { display:grid; place-items:center; flex-shrink:0; width:36px; height:36px; border-radius:11px; background:#eaf4f1; color:#3b8275; font-size:11px; font-weight:650; }
+.vnc .directory-avatar { display:grid; place-items:center; flex-shrink:0; width:36px; height:36px; border-radius:11px; background:#eaf4f1; color:#3b8275; font-size:11px; font-weight: 600; }
 .vnc .directory-avatar.tone-1 { color:#637d9c; background:#eef2f8; }
 .vnc .directory-avatar.tone-2 { color:#937f59; background:#f7f2e8; }
 .vnc .directory-avatar.tone-3 { color:#907397; background:#f4eef6; }

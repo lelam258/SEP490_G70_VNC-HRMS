@@ -11,7 +11,7 @@
   display: grid;
   grid-template-columns: minmax(400px, 42%) 1fr;
   background: #ffffff;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
   color: #1e293b;
   overflow: hidden;
   box-sizing: border-box;
@@ -405,7 +405,7 @@
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 9999px;
   font-size: 10.5px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: 0.5px;
   color: #a7f3d0;
   width: fit-content;
@@ -453,7 +453,7 @@
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
-  font-weight: 550;
+  font-weight: 500;
   color: #f0fdf4;
 }
 
@@ -645,7 +645,7 @@
 
 .vnc .mockup-breadcrumb strong {
   color: #0f172a;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .vnc .mockup-topbar-right {
@@ -711,7 +711,7 @@
 
 .vnc .mockup-user-meta strong {
   font-size: 9.5px;
-  font-weight: 650;
+  font-weight: 600;
   color: #0f172a;
 }
 
@@ -777,7 +777,7 @@
 .vnc .banner-title-flex h4 {
   margin: 0;
   font-size: 11.5px;
-  font-weight: 750;
+  font-weight: 700;
   color: #ffffff;
 }
 
@@ -811,7 +811,7 @@
   background: #ffffff;
   color: #0369a1;
   font-size: 8.8px;
-  font-weight: 650;
+  font-weight: 600;
   padding: 5.5px 9px;
   border-radius: 6px;
   white-space: nowrap;
@@ -957,7 +957,7 @@
 
 .vnc .mockup-panel-header strong {
   font-size: 9.5px;
-  font-weight: 650;
+  font-weight: 600;
   color: #0f172a;
 }
 
@@ -1006,7 +1006,7 @@
 }
 
 .vnc .mockup-period-table td.money {
-  font-weight: 650;
+  font-weight: 600;
   color: #047857;
 }
 
@@ -1040,7 +1040,7 @@
   align-items: center;
   gap: 5px;
   font-size: 9.2px;
-  font-weight: 650;
+  font-weight: 600;
   color: #0f172a;
   margin-bottom: 6px;
 }
@@ -1069,7 +1069,7 @@
 .vnc .site-info strong {
   display: block;
   font-size: 8.2px;
-  font-weight: 650;
+  font-weight: 600;
   color: #1e293b;
   line-height: 1.25;
 }
@@ -1154,7 +1154,7 @@
 .vnc .shortcut-text strong {
   display: block;
   font-size: 8.6px;
-  font-weight: 650;
+  font-weight: 600;
   color: #1e293b;
   line-height: 1.2;
 }

@@ -417,7 +417,7 @@ export default function ProcedureServiceListPage() {
                   label: 'Đơn giá niêm yết',
                   render: (item) =>
                     item.basePrice !== null && item.basePrice !== undefined ? (
-                      <span className="font-semibold text-slate-800 font-[tabular-nums]">
+                      <span className="font-semibold text-slate-800 tabular-nums">
                         {formatVnd(item.basePrice)}
                       </span>
                     ) : (

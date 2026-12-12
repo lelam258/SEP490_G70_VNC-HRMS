@@ -81,8 +81,7 @@ a { text-decoration: none; }
 .vnc .page-content > main { min-height: 0; }
 .vnc .page-heading { margin-bottom: 18px; }
 .vnc .stats-grid { margin-bottom: 18px; gap: 12px; }
-.vnc .stat-card { min-height: 104px; padding: 15px 16px 28px; }
-.vnc .stat-card > small { bottom: 10px; left: 16px; }
+.vnc .stat-card { min-height: 92px; padding: 14px 16px 12px; }
 .vnc .list-heading { padding: 16px 20px; }
 .vnc .filter-bar { padding: 0 20px 16px; }
 .vnc .panel-heading { padding: 18px 22px 0; }
@@ -349,8 +348,8 @@ html:has(dialog[open]), body:has(dialog[open]) { overflow: hidden; }
 @media (max-width: 600px) {
   .vnc.workspace { flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
   .vnc .workspace-main { min-height: 0; height: auto; overflow: hidden; }
-  .vnc.workspace > .sidebar { position: fixed; inset: 64px auto 0 0; z-index: 30; width: min(280px, 86vw); height: auto; min-height: 0; max-height: none; overflow-y: auto; padding: 20px 15px; box-shadow: 8px 0 30px #0f273526; }
-  .workspace-sidebar-backdrop { display: block; position: fixed; inset: 64px 0 0; z-index: 20; border: 0; background: #102c4055; }
+  .vnc.workspace > .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; width: min(280px, 86vw); height: 100dvh; min-height: 0; max-height: none; overflow-y: auto; padding: 20px 15px; box-shadow: 8px 0 30px #0f273526; }
+  .workspace-sidebar-backdrop { display: block; position: fixed; inset: 0; z-index: 30; border: 0; background: #102c4055; }
   .vnc .sidebar nav { flex-wrap: wrap; }
   .vnc .page-content { padding: 18px 15px; }
   .vnc .workspace-footer { padding-inline: 15px; }

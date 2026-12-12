@@ -1,4 +1,4 @@
-﻿/* Shared workspace density. Keep dialogs and public/auth pages independent. */
+/* Shared workspace density. Keep dialogs and public/auth pages independent. */
 .vnc.workspace .page-content { padding: 12px 18px; }
 .vnc.workspace .workspace-footer { padding: 5px 18px 7px; }
 .vnc.workspace .page-content :is(.workspace-list-page, .workspace-content-page, .workspace-attendance-page, .directory-page, .schedule-page) { gap: 8px; }
@@ -21,8 +21,7 @@
 .vnc.workspace .page-content .directory-avatar { width: 30px; height: 30px; border-radius: 8px; }
 .vnc.workspace .page-content .directory-person { gap: 8px; }
 .vnc.workspace .page-content .stats-grid { gap: 8px; margin-bottom: 0; }
-.vnc.workspace .page-content .stat-card { min-height: 76px; padding: 10px 12px 22px; }
-.vnc.workspace .page-content .stat-card > small { left: 12px; bottom: 6px; }
+.vnc.workspace .page-content .stat-card { min-height: 76px; padding: 10px 12px; }
 .vnc.workspace .page-content .operations-panel { padding: 12px 14px; }
 .vnc.workspace .page-content .operations-filters { gap: 8px; margin-block: 4px 8px; }
 .vnc.workspace .page-content .operations-stats { margin-block: 6px; gap: 6px; }
@@ -122,7 +121,7 @@
 .vnc .contract-summary-icon { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; background: #e6f0ee; color: #3a8b7f; }
 .vnc .contract-summary-main { flex: 1; min-width: 0; }
 .vnc .contract-summary-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-.vnc .contract-summary-line strong { font-size: 14px; font-weight: 650; color: #1f3d4a; }
+.vnc .contract-summary-line strong { font-size: 14px; font-weight: 600; color: #1f3d4a; }
 .vnc .contract-summary-line .directory-status { padding: 2px 8px; font-size: 10.5px; }
 .vnc .contract-summary-meta { font-size: 12px; color: #6b818c; }
 .vnc .contract-summary-staff { margin-top: 2px; font-size: 11px; color: #8a9aa3; }

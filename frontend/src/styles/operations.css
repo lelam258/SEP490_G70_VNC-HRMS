@@ -1,4 +1,4 @@
-.operations-page { font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; color:#1e293b; -webkit-font-smoothing:antialiased; }
+.operations-page { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif; color:#1e293b; -webkit-font-smoothing:antialiased; }
 .operations-page .directory-heading { margin-bottom:10px; padding-bottom:8px; }
 .operations-page .directory-heading h1 { font-size:20px; font-weight:700; letter-spacing:-0.015em; margin:2px 0 3px; color:#0f172a; }
 .operations-page .directory-heading p { font-size:12.5px; color:#64748b; margin:0; }

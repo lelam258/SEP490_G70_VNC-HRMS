@@ -4,7 +4,7 @@
   --teal: #087f7a;
   --line: #e6ecef;
   --bg: #f5f7fa;
-  font-family: 'Segoe UI', Arial, sans-serif;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
   color: var(--ink);
   font-size: 14px;
   line-height: 1.5;
@@ -17,11 +17,13 @@
   box-sizing: inherit
 }
 
-.vnc h1,
-.vnc h2,
-.vnc h3,
-.vnc p {
-  margin: 0
+@layer base {
+  .vnc h1,
+  .vnc h2,
+  .vnc h3,
+  .vnc p {
+    margin: 0
+  }
 }
 
 .vnc button,
@@ -132,34 +134,36 @@
   font-weight: 600
 }
 
-.vnc label {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 8px
-}
+@layer base {
+  .vnc label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 8px
+  }
 
-.vnc input,
-.vnc select {
-  width: 100%;
-  border: 1px solid #dce4e9;
-  background: white;
-  border-radius: 6px;
-  padding: 11px 12px;
-  color: var(--ink);
-  min-height: 43px;
-  outline-offset: 2px
-}
+  .vnc input,
+  .vnc select {
+    width: 100%;
+    border: 1px solid #dce4e9;
+    background: white;
+    border-radius: 6px;
+    padding: 11px 12px;
+    color: var(--ink);
+    min-height: 43px;
+    outline-offset: 2px
+  }
 
-.vnc input::placeholder {
-  color: #8d9aa6
-}
+  .vnc input::placeholder {
+    color: #8d9aa6
+  }
 
-.vnc input:read-only,
-.vnc select:disabled {
-  background: #f7f9fa;
-  color: #536b7b;
-  opacity: 1
+  .vnc input:read-only,
+  .vnc select:disabled {
+    background: #f7f9fa;
+    color: #536b7b;
+    opacity: 1
+  }
 }
 
 .vnc .input-icon {
@@ -437,7 +441,7 @@
 .vnc .login-box h2 {
   font-size: 30px;
   letter-spacing: -.7px;
-  font-weight: 650;
+  font-weight: 600;
   margin-bottom: 8px
 }
 
@@ -719,7 +723,7 @@
 .vnc .page-heading h1 {
   font-size: 27px;
   line-height: 1.4;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -.7px;
   margin-bottom: 5px
 }
@@ -744,11 +748,17 @@
   background: white;
   border: 1px solid var(--line);
   border-radius: 9px;
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-  padding: 20px 18px 34px;
-  min-height: 128px
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 6px;
+  align-items: start;
+  padding: 16px 18px 14px;
+  min-height: 112px
+}
+
+.vnc .stat-card>div {
+  min-width: 0
 }
 
 .vnc .stat-card>div>span {
@@ -767,9 +777,8 @@
 }
 
 .vnc .stat-card>small {
-  position: absolute;
-  bottom: 15px;
-  left: 18px;
+  grid-column: 1 / -1;
+  align-self: end;
   font-size: 9px;
   color: #98a5ae
 }
@@ -822,7 +831,7 @@
 .vnc .list-heading h2,
 .vnc .panel-heading h2 {
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 9px
@@ -1782,7 +1791,7 @@
 
 .profile-banner-name {
   font-size: 19px;
-  font-weight: 650;
+  font-weight: 600;
   color: #294656;
   margin: 0
 }
@@ -1829,7 +1838,7 @@
 
 .profile-card-title {
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -2308,7 +2317,7 @@ dialog.vnc-modal-dialog::backdrop {
 .vnc-modal-title {
   margin: 0;
   font-size: 1.125rem;
-  font-weight: 650;
+  font-weight: 600;
   color: #0f172a;
   letter-spacing: -0.015em;
   line-height: 1.3;

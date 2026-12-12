@@ -11,7 +11,7 @@
 }
 .vnc .schedule-timetable .schedule-timetable-heading h2 {
   display: flex; align-items: center; flex-wrap: wrap; gap: 9px;
-  color: #244552; font-size: 16px; font-weight: 650;
+  color: #244552; font-size: 16px; font-weight: 600;
 }
 .vnc .schedule-timetable .schedule-timetable-heading h2 > span {
   padding: 3px 7px; border-radius: 5px; background: #eff6f4; color: #6b8981;
@@ -60,7 +60,7 @@
 }
 .vnc .schedule-timetable .schedule-week-table thead th > span { display: block; }
 .vnc .schedule-timetable .schedule-week-table thead th > strong {
-  display: block; margin-top: 3px; font-size: 13px; font-weight: 650; color: #355968;
+  display: block; margin-top: 3px; font-size: 13px; font-weight: 600; color: #355968;
 }
 .vnc .schedule-timetable .schedule-week-table thead th > small {
   display: inline-block; margin-top: 3px; padding: 0 5px; border-radius: 6px;
@@ -107,7 +107,7 @@
 .vnc .schedule-timetable .schedule-event-name {
   display: block; width: 100%; min-height: 0; margin: 0; padding: 0;
   border: 0; border-radius: 3px; background: transparent; text-align: left;
-  white-space: normal; color: #295f54; font-size: 12px; font-weight: 650; line-height: 1.55;
+  white-space: normal; color: #295f54; font-size: 12px; font-weight: 600; line-height: 1.55;
 }
 .vnc .schedule-timetable button.schedule-event-name:hover { background: transparent; color: #087f7a; text-decoration: underline; }
 .vnc .schedule-timetable .schedule-event.draft .schedule-event-name { color: #7b673a; }
@@ -144,6 +144,12 @@
   position: absolute; top: 27px; right: 0; display: flex; flex-direction: column; gap: 2px;
   width: 172px; margin: 0; padding: 5px; border: 1px solid #dfe8e5; border-radius: 7px;
   background: white; box-shadow: 0 6px 18px #24455216;
+}
+.vnc .schedule-timetable .schedule-week-table tbody tr:last-child .schedule-event-menu .schedule-event-actions {
+  top: auto; bottom: 27px;
+}
+.vnc .schedule-timetable .schedule-week-table td:nth-child(2) .schedule-event-menu .schedule-event-actions {
+  left: 0; right: auto;
 }
 .vnc .schedule-timetable .schedule-event-actions button {
   display: flex; justify-content: flex-start; align-items: center; gap: 7px;

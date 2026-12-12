@@ -114,6 +114,3 @@
   .vnc .workspace-section-body > .form-layout:has(> .workspace-form-panel) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .vnc .workspace-section-body > .form-layout > .form-guide { max-height: 80px; }
 }
-@media (max-width: 600px) {
-  .vnc.workspace > .sidebar { max-height: 22dvh; }
-}

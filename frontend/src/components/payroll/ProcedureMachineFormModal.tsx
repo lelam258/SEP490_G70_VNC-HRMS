@@ -150,8 +150,12 @@ export default function ProcedureMachineFormModal({
       busy={busy}
       onClose={onClose}
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-4"
+        style={{ padding: '20px 24px 24px' }}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
               Mã máy <span className="text-rose-500">*</span>
@@ -327,10 +331,13 @@ export default function ProcedureMachineFormModal({
                 >
                   <input
                     type="checkbox"
+                    className="shrink-0"
                     checked={selectedServiceIds.includes(svc.id)}
                     onChange={() => toggleService(svc.id)}
                   />
-                  <span className="font-mono font-semibold text-slate-700">{svc.code}</span>
+                  <span className="font-mono font-semibold text-slate-700 whitespace-nowrap shrink-0">
+                    {svc.code}
+                  </span>
                   <span className="truncate text-slate-800">{svc.name}</span>
                 </label>
               ))}

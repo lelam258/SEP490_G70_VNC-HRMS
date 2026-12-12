@@ -364,7 +364,7 @@ export default function ProcedureListPage() {
       className: 'col-nowrap text-right',
       headerClassName: 'col-nowrap text-right',
       render: (r) => (
-        <div className="text-right font-[tabular-nums] whitespace-nowrap">
+        <div className="text-right tabular-nums whitespace-nowrap">
           <div className="text-xs text-slate-500">
             Thu: <strong className="text-slate-800">{formatVnd(r.chargedAmount)}</strong>
           </div>

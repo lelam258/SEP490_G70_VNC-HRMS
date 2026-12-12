@@ -1312,7 +1312,7 @@ export default function ProcedureFormPage() {
 
             <div className="text-xs text-slate-600">
               Doanh thu thuần dự kiến:{' '}
-              <strong className="text-sky-700 text-sm font-[tabular-nums]">
+              <strong className="text-sky-700 text-sm tabular-nums">
                 {formatVnd(Math.max(0, chargedAmount - directCost))}
               </strong>
             </div>
@@ -1823,7 +1823,7 @@ export default function ProcedureFormPage() {
                             )})`
                           : 'Tự động theo quy tắc'}
                       </span>
-                      <strong className="text-sm text-emerald-700 font-[tabular-nums] shrink-0">
+                      <strong className="text-sm text-emerald-700 tabular-nums shrink-0">
                         {formatVnd(previewItem?.commissionAmount ?? 0)}
                       </strong>
                     </div>
@@ -1853,7 +1853,7 @@ export default function ProcedureFormPage() {
             </span>
             <div className="text-sm">
               Tổng quỹ hoa hồng ca thủ thuật:{' '}
-              <strong className="text-lg text-emerald-700 font-[tabular-nums]">
+              <strong className="text-lg text-emerald-700 tabular-nums">
                 {formatVnd(totalPreviewCommission)}
               </strong>
             </div>

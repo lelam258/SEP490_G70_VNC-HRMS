@@ -417,11 +417,16 @@ export default function LeaveRequestFormPage() {
         {notEditable && <Alert variant="error">{notEditable}</Alert>}
 
         <form
-          className="workspace-form-panel"
           onSubmit={handleSubmit}
-          style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.9rem',
+            overflow: 'visible',
+            flexShrink: 0,
+          }}
         >
-          <div className="workspace-form-fields workspace-form-stack">
+          <div className="workspace-form-stack" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', overflow: 'visible' }}>
             {/* Step 1: Main Leave Category */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="field">
@@ -870,7 +875,15 @@ export default function LeaveRequestFormPage() {
 
           <div
             className="form-actions"
-            style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', marginTop: '0.15rem' }}
+            style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: '0.65rem',
+              marginTop: '0.5rem',
+              paddingTop: '0.75rem',
+              borderTop: '1px solid #e2e8f0',
+              position: 'static',
+            }}
           >
             <button
               type="button"

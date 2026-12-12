@@ -234,7 +234,7 @@ export default function ProcedureServiceDetailPage() {
       key: 'chargedAmount',
       label: 'Thu dịch vụ',
       render: (s) => (
-        <span className="text-sm font-semibold text-slate-800 font-[tabular-nums]">
+        <span className="text-sm font-semibold text-slate-800 tabular-nums">
           {formatVnd(s.chargedAmount)}
         </span>
       ),
@@ -243,7 +243,7 @@ export default function ProcedureServiceDetailPage() {
       key: 'totalCommissionAmount',
       label: 'Tổng hoa hồng',
       render: (s) => (
-        <span className="text-sm font-semibold text-emerald-700 font-[tabular-nums]">
+        <span className="text-sm font-semibold text-emerald-700 tabular-nums">
           {formatVnd(s.totalCommissionAmount)}
         </span>
       ),
@@ -501,7 +501,7 @@ export default function ProcedureServiceDetailPage() {
           <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">
             Tổng doanh thu thủ thuật
           </div>
-          <div className="text-2xl font-bold text-slate-900 mt-1 font-[tabular-nums]">
+          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
             {formatVnd(detail.totalChargedAmount)}
           </div>
           <div className="text-xs text-slate-500 mt-1.5">
@@ -516,7 +516,7 @@ export default function ProcedureServiceDetailPage() {
           <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">
             Tổng hoa hồng phát sinh
           </div>
-          <div className="text-2xl font-bold text-emerald-700 mt-1 font-[tabular-nums]">
+          <div className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
             {formatVnd(detail.totalCommissionAmount)}
           </div>
           <div className="text-xs text-slate-500 mt-1.5">

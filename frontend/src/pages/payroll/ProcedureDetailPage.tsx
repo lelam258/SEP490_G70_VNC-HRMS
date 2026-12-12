@@ -205,7 +205,7 @@ export default function ProcedureDetailPage() {
       key: 'commissionAmount',
       label: 'Số tiền hoa hồng',
       render: (r) => (
-        <span className="text-[13px] font-bold text-emerald-700 font-[tabular-nums]">
+        <span className="text-[13px] font-bold text-emerald-700 tabular-nums">
           {formatVnd(r.commissionAmount)}
         </span>
       ),
@@ -862,31 +862,31 @@ export default function ProcedureDetailPage() {
             </div>
             <div>
               <dt className="text-[11px] text-slate-500">Đơn giá niêm yết</dt>
-              <dd className="font-medium text-slate-800 mt-0.5 font-[tabular-nums]">
+              <dd className="font-medium text-slate-800 mt-0.5 tabular-nums">
                 {detail.serviceBasePrice ? formatVnd(detail.serviceBasePrice) : '—'}
               </dd>
             </div>
             <div>
               <dt className="text-[11px] text-slate-500">Số tiền thu viện phí (Charged)</dt>
-              <dd className="text-sm font-bold text-slate-900 mt-0.5 font-[tabular-nums]">
+              <dd className="text-sm font-bold text-slate-900 mt-0.5 tabular-nums">
                 {formatVnd(detail.chargedAmount)}
               </dd>
             </div>
             <div>
               <dt className="text-[11px] text-slate-500">Chi phí vật tư trực tiếp (Direct Cost)</dt>
-              <dd className="text-sm font-semibold text-slate-700 mt-0.5 font-[tabular-nums]">
+              <dd className="text-sm font-semibold text-slate-700 mt-0.5 tabular-nums">
                 {formatVnd(detail.directCost)}
               </dd>
             </div>
             <div>
               <dt className="text-[11px] text-slate-500">Doanh thu thuần</dt>
-              <dd className="text-sm font-bold text-sky-700 mt-0.5 font-[tabular-nums]">
+              <dd className="text-sm font-bold text-sky-700 mt-0.5 tabular-nums">
                 {formatVnd(detail.netRevenue)}
               </dd>
             </div>
             <div>
               <dt className="text-[11px] text-slate-500">Tổng hoa hồng kíp thực hiện</dt>
-              <dd className="text-sm font-bold text-emerald-700 mt-0.5 font-[tabular-nums]">
+              <dd className="text-sm font-bold text-emerald-700 mt-0.5 tabular-nums">
                 {formatVnd(detail.totalCommissionAmount)}
               </dd>
             </div>
@@ -907,7 +907,7 @@ export default function ProcedureDetailPage() {
           </div>
           <div className="text-right">
             <span className="text-[11px] text-slate-500 block">Tổng cộng hoa hồng ca:</span>
-            <strong className="text-base text-emerald-700 font-[tabular-nums]">
+            <strong className="text-base text-emerald-700 tabular-nums">
               {formatVnd(detail.totalCommissionAmount)}
             </strong>
           </div>
