@@ -438,9 +438,6 @@ export default function LaborPolicyPage() {
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
             Chính sách Nghỉ phép, Giờ làm thêm & Bảo hiểm
           </h1>
-          <p className="mt-1 text-sm text-slate-600 max-w-3xl">
-            Điều chỉnh định mức nghỉ phép (Hiếu/Hỉ, Thai sản nam/nữ, Ốm đau, Phép năm), trần làm thêm giờ, hệ số OT và lịch Lễ Tết khi Nhà nước sửa đổi luật — tự động lưu phiên bản theo ngày hiệu lực, bảo toàn 100% lịch sử kỳ lương cũ.
-          </p>
         </div>
 
         {activeTab === 'leave_rules' && (

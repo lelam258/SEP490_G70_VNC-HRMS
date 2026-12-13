@@ -57,9 +57,10 @@ export function isDepartmentInFacility(
 }
 
 export const procedureSlipApi = {
-  getLookups: async (): Promise<ProcedureLookups> => {
+  // endpoint: màn hình Máy thủ thuật dùng '/procedure-machines/lookups' để Admin cũng tải được danh mục
+  getLookups: async (endpoint = '/procedure-slips/lookups'): Promise<ProcedureLookups> => {
     const [res, fallbackFacilities, sharedMap, deptList] = await Promise.all([
-      axiosClient.get<ProcedureLookups>('/procedure-slips/lookups'),
+      axiosClient.get<ProcedureLookups>(endpoint),
       departmentApi.listFacilities(),
       readSharedDeptFacilitiesMap(),
       departmentApi.list().catch(() => []),

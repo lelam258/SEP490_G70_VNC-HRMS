@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.DTOs.Payroll;
 using Vnc.HRMS.Services.Interfaces;
 
@@ -9,7 +10,9 @@ namespace Vnc.HRMS.Controllers;
 [ApiController]
 [Authorize(Roles = "admin,hr_manager,hr_staff,accountant,department_head,employee")]
 [Route("api/procedure-machines")]
-public sealed class ProcedureMachinesController(IProcedureMachineCatalogService machineService) : ControllerBase
+public sealed class ProcedureMachinesController(
+    IProcedureMachineCatalogService machineService,
+    IProcedureSlipService procedureSlipService) : ControllerBase
 {
     private bool CanManageMachines()
     {
@@ -25,6 +28,20 @@ public sealed class ProcedureMachinesController(IProcedureMachineCatalogService 
         [FromQuery] string? q = null,
         CancellationToken ct = default)
         => machineService.ListAsync(facilityId, departmentId, status, q, CanManageMachines(), ct);
+
+    // Danh mục dịch vụ, cơ sở, khoa cho màn hình quản lý máy (Admin không có quyền gọi /procedure-slips/lookups).
+    [HttpGet("lookups")]
+    [Authorize(Roles = "admin,hr_manager,accountant,department_head")]
+    public Task<ProcedureLookupsDto> GetLookups(CancellationToken ct)
+    {
+        var sub = User.FindFirst("sub")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(sub, out var userId))
+        {
+            throw new AppException(401, "Chưa xác thực người dùng.");
+        }
+
+        return procedureSlipService.GetLookupsAsync(userId, ct);
+    }
 
     [HttpGet("availability")]
     public Task<IReadOnlyList<ProcedureMachineAvailabilityDto>> GetAvailability(

@@ -41,7 +41,7 @@ export default function ProcedureMachineListPage() {
     try {
       const [machineList, lookupData] = await Promise.all([
         procedureMachineApi.list(),
-        procedureSlipApi.getLookups(),
+        procedureSlipApi.getLookups('/procedure-machines/lookups'),
       ]);
       setMachines(machineList);
       setLookups(lookupData);

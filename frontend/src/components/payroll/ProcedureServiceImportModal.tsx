@@ -85,7 +85,8 @@ export default function ProcedureServiceImportModal({ onClose, onImported }: Pro
       busy={confirming}
       onClose={onClose}
     >
-      <div className="space-y-4">
+      <div>
+        <div className="space-y-4" style={{ padding: '20px 24px 16px' }}>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-sm">
           <div className="text-slate-700">
             <div className="font-medium text-sky-900">Bước 1: Tải file mẫu & điền danh sách thủ thuật</div>
@@ -301,8 +302,9 @@ export default function ProcedureServiceImportModal({ onClose, onImported }: Pro
             </div>
           </div>
         )}
+        </div>
 
-        <div className="form-actions pt-2">
+        <div className="form-actions">
           <button type="button" className="button" disabled={confirming} onClick={onClose}>
             Đóng
           </button>
