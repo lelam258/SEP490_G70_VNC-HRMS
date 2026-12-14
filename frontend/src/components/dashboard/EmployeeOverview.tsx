@@ -2,12 +2,14 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { Link } from 'react-router-dom';
 import Icon from '../ui/Icon';
 import { dashboardApi } from '../../services/dashboardApi';
+import { laborPolicyApi } from '../../services/laborPolicyApi';
 import { leaveApi } from '../../services/leaveApi';
 import { myPayslipApi } from '../../services/myPayslipApi';
 import { myCmeApi } from '../../services/myCmeApi';
 import { procedureSlipApi } from '../../services/procedureSlipApi';
 import type { ScheduleRow } from '../../types/schedules';
 import type { LeaveRequestSummary } from '../../types/leave';
+import type { PolicyChangeNoticeDto } from '../../types/laborPolicy';
 import type { MyPayslipSummary } from '../../types/myPayslip';
 import type { CertificateCycle } from '../../types/cme';
 import type { ProcedureSlipListResponse } from '../../types/procedureSlip';
@@ -25,6 +27,7 @@ type OverviewData = {
   cycles: CertificateCycle[] | null;
   procedures: ProcedureSlipListResponse | null;
   attendance: AttendanceList | null;
+  policyChanges: PolicyChangeNoticeDto[] | null;
 };
 
 const leaveStatusLabels: Record<string, string> = {
@@ -50,8 +53,9 @@ export function useEmployeeOverview(enabled: boolean) {
       myCmeApi.listCycles().catch(() => null),
       procedureSlipApi.listSlips({ scope: 'assigned', periodType: 'month', year, month: monthNumber, page: 1, pageSize: 5 }).catch(() => null),
       dashboardApi.attendanceCounts(month).catch(() => null),
-    ]).then(([shifts, leaves, payslips, cycles, procedures, attendance]) => {
-      if (mounted) setData({ today, month, shifts, leaves, payslips, cycles, procedures, attendance });
+      laborPolicyApi.getMyPolicyOverview(year).then(r => r.recentChanges).catch(() => null),
+    ]).then(([shifts, leaves, payslips, cycles, procedures, attendance, policyChanges]) => {
+      if (mounted) setData({ today, month, shifts, leaves, payslips, cycles, procedures, attendance, policyChanges });
     });
     return () => { mounted = false; };
   }, [enabled]);
@@ -162,8 +166,43 @@ export function EmployeePanels({ data }: { data: OverviewData | null }) {
   const days = data ? Array.from({ length: 7 }, (_, i) => addDays(data.today, i)) : [];
   const procedures = data?.procedures?.items ?? [];
   const counts = data?.attendance?.counts;
+  const policyChanges = (data?.policyChanges ?? []).slice(0, 5);
   return (
     <>
+      {policyChanges.length > 0 && (
+        <Panel
+          title="Cập nhật chính sách gần đây"
+          icon="shield"
+          action={panelLink('/me/policies', 'Xem toàn bộ chính sách →')}
+        >
+          <ul className="divide-y divide-slate-100 m-0 p-0 list-none">
+            {policyChanges.map((ch) => (
+              <li key={`${ch.itemType}-${ch.key}-${ch.effectiveFrom}`}>
+                <Link
+                  to={`/me/policies?tab=${encodeURIComponent(ch.targetTab)}&highlight=${encodeURIComponent(ch.key)}`}
+                  className="py-1.5 flex items-start justify-between gap-3 text-[11px] hover:bg-slate-50 rounded"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-800 truncate">{ch.title}</div>
+                    <div className="text-[10px] text-amber-800 truncate">{ch.summary}</div>
+                  </div>
+                  <span
+                    className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      ch.isUpcoming
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'bg-emerald-50 text-emerald-700'
+                    }`}
+                  >
+                    {ch.isUpcoming ? `Từ ${shortDate(ch.effectiveFrom, true)}` : shortDate(ch.effectiveFrom, true)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
       <Panel title="Lịch làm việc 7 ngày tới" icon="calendar" action={panelLink('/schedules', 'Xem lịch →')}>
         {!data ? emptyText('Đang tải…')
           : !data.shifts ? emptyText('Không tải được lịch làm việc.')

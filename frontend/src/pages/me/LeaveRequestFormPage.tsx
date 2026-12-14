@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
 import { laborPolicyApi } from '../../services/laborPolicyApi';
@@ -8,6 +8,7 @@ import type {
   HalfDaySession,
   LeaveConflictPreviewDto,
   LeavePolicyRuleDto,
+  PolicyChangeNoticeDto,
   StaffLeaveQuotaSummaryDto,
 } from '../../types/laborPolicy';
 import type { LeaveRequestDetail, LeaveType } from '../../types/leave';
@@ -27,6 +28,12 @@ function shiftDateString(dateStr: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function formatDateVi(d?: string | null): string {
+  if (!d) return '';
+  const parts = d.slice(0, 10).split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : d;
+}
+
 export default function LeaveRequestFormPage() {
   const navigate = useNavigate();
   const { id: requestId } = useParams<{ id: string }>();
@@ -41,6 +48,7 @@ export default function LeaveRequestFormPage() {
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [policyRules, setPolicyRules] = useState<LeavePolicyRuleDto[]>([]);
   const [quotaSummary, setQuotaSummary] = useState<StaffLeaveQuotaSummaryDto | null>(null);
+  const [recentPolicyChanges, setRecentPolicyChanges] = useState<PolicyChangeNoticeDto[]>([]);
 
   const [leaveType, setLeaveType] = useState('annual');
   const [policyRuleId, setPolicyRuleId] = useState<string>('');
@@ -62,15 +70,17 @@ export default function LeaveRequestFormPage() {
   useEffect(() => {
     async function load() {
       try {
-        const [types, rules, quota, detail] = await Promise.all([
+        const [types, rules, quota, policyOverview, detail] = await Promise.all([
           leaveApi.getLeaveTypes(),
           laborPolicyApi.getMyApplicableRules(todayStr),
           laborPolicyApi.getMyQuotaSummary().catch(() => null),
+          laborPolicyApi.getMyPolicyOverview().catch(() => null),
           requestId ? leaveApi.getLeaveRequestDetail(requestId) : Promise.resolve(null),
         ]);
         setLeaveTypes(types);
         setPolicyRules(rules);
         setQuotaSummary(quota);
+        setRecentPolicyChanges(policyOverview?.recentChanges ?? []);
 
         if (detail) {
           setOriginal(detail);
@@ -128,6 +138,31 @@ export default function LeaveRequestFormPage() {
     () => rulesForSelectedType.find((r) => r.ruleId === policyRuleId) || rulesForSelectedType[0] || null,
     [rulesForSelectedType, policyRuleId]
   );
+
+  const recentCutoffStr = useMemo(() => shiftDateString(todayStr, -30), [todayStr]);
+
+  const selectedRulePolicyNotice = useMemo(() => {
+    if (!selectedRule) return null;
+    const matchedChange = recentPolicyChanges.find(
+      (c) => c.itemType === 'leave_rule' && c.key.toLowerCase() === selectedRule.subCode.toLowerCase()
+    );
+    const isAppliedNewRule = selectedRule.effectiveFrom >= recentCutoffStr;
+    if (isAppliedNewRule) {
+      return {
+        label: `Áp dụng quy định mới từ ${formatDateVi(selectedRule.effectiveFrom)}`,
+        summary: matchedChange?.summary || null,
+        isUpcomingFuture: false,
+      };
+    }
+    if (matchedChange && matchedChange.isUpcoming) {
+      return {
+        label: `Quy định sắp thay đổi từ ${formatDateVi(matchedChange.effectiveFrom)}`,
+        summary: matchedChange.summary,
+        isUpcomingFuture: true,
+      };
+    }
+    return null;
+  }, [selectedRule, recentPolicyChanges, recentCutoffStr]);
 
   // Reset half-day to full if multi-day or rule disallows half-day
   useEffect(() => {
@@ -484,7 +519,23 @@ export default function LeaveRequestFormPage() {
             {selectedRule && (
               <div className="rounded-lg border border-sky-200 bg-sky-50/60 px-3.5 py-2.5 text-xs text-slate-800 space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-sky-900">{selectedRule.name}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-sky-900">{selectedRule.name}</span>
+                    {selectedRulePolicyNotice && (
+                      <Link
+                        to={`/me/policies?tab=leave_rules&highlight=${encodeURIComponent(selectedRule.subCode)}`}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold border transition hover:opacity-85 ${
+                          selectedRulePolicyNotice.isUpcomingFuture
+                            ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                            : 'bg-amber-100 text-amber-900 border-amber-300'
+                        }`}
+                        style={{ textDecoration: 'none' }}
+                        title="Xem chi tiết quy định áp dụng"
+                      >
+                        {selectedRulePolicyNotice.label}
+                      </Link>
+                    )}
+                  </div>
                   <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-teal-800 border border-sky-200">
                     {selectedRule.payerType === 'employer'
                       ? `Đơn vị trả ${selectedRule.benefitRatePercent}% lương`
@@ -493,6 +544,17 @@ export default function LeaveRequestFormPage() {
                       : 'Nghỉ không hưởng lương'}
                   </span>
                 </div>
+                {selectedRulePolicyNotice?.summary && (
+                  <div className="text-[11px] font-medium text-amber-900">
+                    • Cập nhật: {selectedRulePolicyNotice.summary}{' '}
+                    <Link
+                      to={`/me/policies?tab=leave_rules&highlight=${encodeURIComponent(selectedRule.subCode)}`}
+                      className="text-teal-700 underline font-semibold"
+                    >
+                      Xem chính sách →
+                    </Link>
+                  </div>
+                )}
                 {selectedRule.description && (
                   <p className="text-slate-600">{selectedRule.description}</p>
                 )}

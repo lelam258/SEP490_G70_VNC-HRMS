@@ -49,7 +49,7 @@ public sealed class LaborPoliciesController(ILaborPolicyService policyService) :
         [FromBody] UpdateDepartmentHazardRequest request,
         CancellationToken ct)
     {
-        await policyService.UpdateDepartmentHazardLevelAsync(RequireActorId(), departmentId, request.HazardLevel, ct);
+        await policyService.UpdateDepartmentHazardLevelAsync(RequireActorId(), departmentId, request.HazardLevel, request.NotifyEmployees, ct);
         return NoContent();
     }
 

@@ -90,6 +90,8 @@ export default function AppLayout() {
     ? 'Duyệt đơn nghỉ phép'
     : location.pathname.startsWith('/me/leave-requests')
     ? 'Đơn nghỉ phép'
+    : location.pathname.startsWith('/me/policies')
+    ? 'Chính sách & Lịch nghỉ Lễ'
     : location.pathname.startsWith('/me/payslips')
     ? 'Phiếu lương của tôi'
     : location.pathname.startsWith('/me/payroll-inquiries')
@@ -162,17 +164,6 @@ export default function AppLayout() {
                 <Icon name="sliders" />
                 Máy thủ thuật
               </NavLink>
-            )}
-            {user.role !== 'hr_staff' && (
-              <a
-                href="/machine-simulator"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="nav-item"
-              >
-                <Icon name="clock" />
-                Giả lập máy thủ thuật ↗
-              </a>
             )}
             {user.role === 'admin' && (
               <NavLink to="/accounts" className={navClass}>
@@ -307,6 +298,10 @@ export default function AppLayout() {
                 <NavLink to="/me/leave-requests" className={navClass}>
                   <Icon name="clock" />
                   Đơn nghỉ phép
+                </NavLink>
+                <NavLink to="/me/policies" className={navClass}>
+                  <Icon name="shield" />
+                  Chính sách & Nghỉ lễ
                 </NavLink>
                 <NavLink to="/me/payslips" className={navClass}>
                   <Icon name="fileText" />

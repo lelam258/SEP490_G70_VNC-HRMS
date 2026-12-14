@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.Common.Utils;
@@ -699,6 +700,21 @@ public sealed class LaborPolicyService(
             .ToList();
     }
 
+    private static bool IsHalfStep(decimal value) => (value * 2m) % 1m == 0m;
+    private static bool IsWholeNumber(decimal value) => value % 1m == 0m;
+
+    private static void ValidateEffectiveYear(DateOnly date, string fieldLabel)
+    {
+        if (date.Year is < 2020 or > 2050)
+            throw new AppException(400, $"{fieldLabel} phải nằm trong khoảng năm 2020–2050.");
+    }
+
+    private static void ValidateMaxLength(string? value, int maxLen, string fieldLabel)
+    {
+        if (!string.IsNullOrEmpty(value) && value.Length > maxLen)
+            throw new AppException(400, $"{fieldLabel} không được vượt quá {maxLen} ký tự.");
+    }
+
     public async Task<LeavePolicyRuleDto> SaveLeaveRuleVersionAsync(Guid actorUserId, SaveLeavePolicyRuleRequest request, CancellationToken ct)
     {
         await EnsureSeededAsync(ct);
@@ -706,9 +722,22 @@ public sealed class LaborPolicyService(
         var subCode = request.SubCode?.Trim().ToLowerInvariant() ?? "";
         var name = request.Name?.Trim() ?? "";
         var leaveTypeCode = request.LeaveTypeCode?.Trim().ToLowerInvariant() ?? "";
+        var description = request.Description?.Trim();
+        var eventDateLabel = request.EventDateLabel?.Trim();
+        var legalReference = request.LegalReference?.Trim();
 
         if (string.IsNullOrWhiteSpace(subCode) || string.IsNullOrWhiteSpace(name))
             throw new AppException(400, "Mã quy tắc và Tên chế độ nghỉ không được để trống.");
+
+        ValidateMaxLength(subCode, 80, "Mã định danh quy tắc (SubCode)");
+        if (!Regex.IsMatch(subCode, "^[a-z0-9_]+$"))
+            throw new AppException(400, "Mã quy tắc (SubCode) chỉ được chứa chữ thường không dấu, chữ số và dấu gạch dưới (_).");
+
+        ValidateMaxLength(name, 180, "Tên chế độ nghỉ");
+        ValidateMaxLength(description, 600, "Mô tả hướng dẫn");
+        ValidateMaxLength(eventDateLabel, 120, "Nhãn trường Ngày sự kiện");
+        ValidateMaxLength(legalReference, 250, "Căn cứ văn bản pháp luật");
+        ValidateEffectiveYear(request.EffectiveFrom, "Ngày áp dụng (EffectiveFrom)");
 
         LeaveRules.ValidateLeaveType(leaveTypeCode);
 
@@ -729,8 +758,45 @@ public sealed class LaborPolicyService(
         if (request.BenefitRatePercent is < 0m or > 300m)
             throw new AppException(400, "Tỷ lệ hưởng phải từ 0% đến 300%.");
 
-        if (request.MaxDaysPerRequest.HasValue && request.MaxDaysPerRequest.Value <= 0m)
-            throw new AppException(400, "Số ngày tối đa mỗi lần phải lớn hơn 0.");
+        if (payer == "unpaid" && request.BenefitRatePercent != 0m)
+            throw new AppException(400, "Chế độ không hưởng lương bắt buộc có tỷ lệ hưởng bằng 0%.");
+
+        if (payer is "employer" or "social_insurance" && request.BenefitRatePercent <= 0m)
+            throw new AppException(400, "Chế độ có hưởng lương hoặc BHXH chi trả phải có tỷ lệ hưởng lớn hơn 0%.");
+
+        if (request.MaxDaysPerRequest.HasValue)
+        {
+            if (request.MaxDaysPerRequest.Value is <= 0m or > 366m)
+                throw new AppException(400, "Số ngày tối đa mỗi lần phải lớn hơn 0 và không vượt quá 366 ngày.");
+            if (!request.AllowHalfDay && !IsWholeNumber(request.MaxDaysPerRequest.Value))
+                throw new AppException(400, "Chế độ chỉ cho nghỉ nguyên ngày nên Số ngày tối đa/lần phải là số nguyên.");
+            if (request.AllowHalfDay && !IsHalfStep(request.MaxDaysPerRequest.Value))
+                throw new AppException(400, "Số ngày tối đa/lần phải là bội số của 0.5 ngày.");
+        }
+
+        if (request.MaxDaysPerYear.HasValue)
+        {
+            if (request.MaxDaysPerYear.Value is <= 0m or > 366m)
+                throw new AppException(400, "Trần tối đa mỗi năm phải lớn hơn 0 và không vượt quá 366 ngày.");
+            if (!request.AllowHalfDay && !IsWholeNumber(request.MaxDaysPerYear.Value))
+                throw new AppException(400, "Chế độ chỉ cho nghỉ nguyên ngày nên Trần tối đa/năm phải là số nguyên.");
+            if (request.AllowHalfDay && !IsHalfStep(request.MaxDaysPerYear.Value))
+                throw new AppException(400, "Trần tối đa/năm phải là bội số của 0.5 ngày.");
+        }
+
+        if (request.MaxDaysPerRequest.HasValue && request.MaxDaysPerYear.HasValue
+            && request.MaxDaysPerRequest.Value > request.MaxDaysPerYear.Value)
+        {
+            throw new AppException(400, "Số ngày tối đa mỗi lần không được lớn hơn trần tối đa mỗi năm.");
+        }
+
+        if (request.ClaimWindowDays.HasValue)
+        {
+            if (request.ClaimWindowDays.Value is < 1 or > 730)
+                throw new AppException(400, "Thời hạn hưởng từ ngày sự kiện phải từ 1 đến 730 ngày.");
+            if (string.IsNullOrWhiteSpace(eventDateLabel))
+                throw new AppException(400, "Khi thiết lập thời hạn hưởng từ ngày sự kiện, vui lòng nhập Nhãn trường Ngày sự kiện.");
+        }
 
         if (request.AllowRetroactiveDays is < 0 or > 90)
             throw new AppException(400, "Số ngày cho phép nộp bổ sung lùi phải từ 0 đến 90 ngày.");
@@ -743,8 +809,21 @@ public sealed class LaborPolicyService(
             .OrderByDescending(r => r.EffectiveFrom)
             .ToListAsync(ct);
 
+        if (request.IsCreate && existingVersions.Count > 0)
+            throw new AppException(400, $"Mã quy tắc '{subCode}' đã tồn tại. Vui lòng chọn mã khác hoặc cập nhật trực tiếp từ danh sách.");
+
         // If same EffectiveFrom already exists, update in-place; otherwise close open version before request.EffectiveFrom and create new version!
         var exactMatch = existingVersions.FirstOrDefault(r => r.EffectiveFrom == request.EffectiveFrom);
+        LeavePolicyRule? inPlaceOldSnapshot = exactMatch is null
+            ? null
+            : new LeavePolicyRule
+            {
+                MaxDaysPerRequest = exactMatch.MaxDaysPerRequest,
+                MaxDaysPerYear = exactMatch.MaxDaysPerYear,
+                BenefitRatePercent = exactMatch.BenefitRatePercent,
+                AllowRetroactiveDays = exactMatch.AllowRetroactiveDays,
+                RequireAttachment = exactMatch.RequireAttachment
+            };
         LeavePolicyRule saved;
 
         if (exactMatch is not null)
@@ -823,6 +902,24 @@ public sealed class LaborPolicyService(
             saved.LegalReference
         });
 
+        if (request.NotifyEmployees)
+        {
+            var prevVer = inPlaceOldSnapshot ?? existingVersions.FirstOrDefault(r => r.RuleId != saved.RuleId);
+            var diffText = prevVer is not null
+                ? BuildLeaveRuleDiffSummary(prevVer, saved)
+                : $"Chế độ mới: {(saved.MaxDaysPerRequest.HasValue ? $"tối đa {saved.MaxDaysPerRequest.Value:0.#} ngày/lần" : "theo quỹ phép/chứng từ")}, hưởng {saved.BenefitRatePercent:0.#}%";
+            var refNote = string.IsNullOrWhiteSpace(saved.LegalReference) ? "" : $" ({saved.LegalReference})";
+            await NotifyAffectedStaffAsync(
+                title: $"Cập nhật chính sách nghỉ: {saved.Name}",
+                body: $"{diffText}. Áp dụng từ {saved.EffectiveFrom:dd/MM/yyyy}{refNote}.",
+                actionUrl: $"/me/policies?tab=leave_rules&highlight={Uri.EscapeDataString(saved.SubCode)}",
+                entityType: "LeavePolicyRule",
+                entityId: saved.RuleId,
+                applicableGender: saved.ApplicableGender,
+                departmentId: null,
+                ct: ct);
+        }
+
         await unitOfWork.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
@@ -842,17 +939,165 @@ public sealed class LaborPolicyService(
         await unitOfWork.SaveChangesAsync(ct);
     }
 
+    private async Task ValidateLaborConfigValueAsync(string key, decimal val, DateOnly effectiveFrom, CancellationToken ct)
+    {
+        if (val is < 0m or > 99999999.99m)
+            throw new AppException(400, "Giá trị cấu hình phải nằm trong khoảng từ 0 đến 99,999,999.99.");
+
+        switch (key)
+        {
+            case "annual_base_normal":
+            case "annual_base_hazardous":
+            case "annual_base_special":
+                if (val is <= 0m or > 60m)
+                    throw new AppException(400, "Số ngày phép năm chuẩn phải lớn hơn 0 và không vượt quá 60 ngày.");
+                if (!IsHalfStep(val))
+                    throw new AppException(400, "Số ngày phép năm chuẩn phải là bội số của 0.5 ngày.");
+                break;
+
+            case "seniority_years_step":
+                if (!IsWholeNumber(val) || val is < 1m or > 50m)
+                    throw new AppException(400, "Chu kỳ năm thâm niên phải là số nguyên từ 1 đến 50 năm.");
+                break;
+
+            case "seniority_bonus_days_per_step":
+                if (val is < 0m or > 30m || !IsHalfStep(val))
+                    throw new AppException(400, "Số ngày phép cộng thêm mỗi chu kỳ thâm niên phải từ 0 đến 30 ngày (bội số 0.5).");
+                break;
+
+            case "standard_hours_per_day":
+                if (val is <= 0m or > 24m || !IsHalfStep(val))
+                    throw new AppException(400, "Giờ làm việc bình thường/ngày phải lớn hơn 0 và không vượt quá 24 giờ (bội số 0.5).");
+                break;
+
+            case "max_hours_per_week":
+                if (val is <= 0m or > 168m || !IsHalfStep(val))
+                    throw new AppException(400, "Giờ làm việc bình thường tối đa/tuần phải lớn hơn 0 và không vượt quá 168 giờ (bội số 0.5).");
+                break;
+
+            case "min_rest_hours_between_shifts":
+                if (val is < 0m or > 48m || !IsHalfStep(val))
+                    throw new AppException(400, "Thời gian nghỉ chuyển ca tối thiểu phải từ 0 đến 48 giờ (bội số 0.5).");
+                break;
+
+            case "min_weekly_off_days_per_month":
+                if (!IsWholeNumber(val) || val is < 0m or > 15m)
+                    throw new AppException(400, "Số ngày nghỉ hằng tuần tối thiểu/tháng phải là số nguyên từ 0 đến 15 ngày.");
+                break;
+
+            case "ot_cap_daily_hours":
+                if (val is < 0m or > 24m || !IsHalfStep(val))
+                    throw new AppException(400, "Trần giờ làm thêm/ngày phải từ 0 đến 24 giờ (bội số 0.5).");
+                break;
+
+            case "ot_cap_monthly_hours":
+                if (val is < 0m or > 744m || !IsHalfStep(val))
+                    throw new AppException(400, "Trần giờ làm thêm/tháng phải từ 0 đến 744 giờ (bội số 0.5).");
+                break;
+
+            case "ot_cap_yearly_hours":
+            case "ot_cap_yearly_special_hours":
+                if (val is < 0m or > 8760m || !IsHalfStep(val))
+                    throw new AppException(400, "Trần giờ làm thêm/năm phải từ 0 đến 8760 giờ (bội số 0.5).");
+                break;
+
+            case "ot_rate_weekday_percent":
+            case "ot_rate_weekend_percent":
+            case "ot_rate_holiday_percent":
+                if (val is < 100m or > 500m)
+                    throw new AppException(400, "Hệ số lương làm thêm giờ phải nằm trong khoảng 100% đến 500%.");
+                break;
+
+            case "ot_strict_monthly_block":
+                if (val != 0m && val != 1m)
+                    throw new AppException(400, "Chế độ kiểm soát vượt trần OT tháng chỉ chấp nhận 1 (Chặn cứng) hoặc 0 (Giải trình).");
+                break;
+
+            case "bhxh_unpaid_days_threshold":
+                if (val is < 1m or > 31m || !IsHalfStep(val))
+                    throw new AppException(400, "Ngưỡng ngày không lương miễn đóng BHXH phải từ 1 đến 31 ngày (bội số 0.5).");
+                break;
+
+            case "pregnancy_no_ot_from_month":
+                if (!IsWholeNumber(val) || val is < 1m or > 9m)
+                    throw new AppException(400, "Tháng mang thai bắt đầu miễn làm đêm/OT phải là số nguyên từ 1 đến 9.");
+                break;
+        }
+
+        // Cross-field consistency checks against sibling parameters effective on the same date
+        if (key is "standard_hours_per_day" or "ot_cap_daily_hours" or "max_hours_per_week")
+        {
+            var stdDay = key == "standard_hours_per_day" ? val : await GetConfigValueAsync("standard_hours_per_day", effectiveFrom, 8m, ct);
+            var otDaily = key == "ot_cap_daily_hours" ? val : await GetConfigValueAsync("ot_cap_daily_hours", effectiveFrom, 4m, ct);
+            var maxWeek = key == "max_hours_per_week" ? val : await GetConfigValueAsync("max_hours_per_week", effectiveFrom, 48m, ct);
+
+            if (stdDay + otDaily > 24m)
+                throw new AppException(400, $"Tổng giờ làm bình thường/ngày ({stdDay:0.#}h) và trần OT/ngày ({otDaily:0.#}h) không được vượt quá 24 giờ.");
+            if (maxWeek < stdDay)
+                throw new AppException(400, $"Giờ làm tối đa/tuần ({maxWeek:0.#}h) không được nhỏ hơn giờ làm bình thường/ngày ({stdDay:0.#}h).");
+        }
+
+        if (key is "ot_cap_daily_hours" or "ot_cap_monthly_hours" or "ot_cap_yearly_hours" or "ot_cap_yearly_special_hours")
+        {
+            var otDaily = key == "ot_cap_daily_hours" ? val : await GetConfigValueAsync("ot_cap_daily_hours", effectiveFrom, 4m, ct);
+            var otMonthly = key == "ot_cap_monthly_hours" ? val : await GetConfigValueAsync("ot_cap_monthly_hours", effectiveFrom, 40m, ct);
+            var otYearly = key == "ot_cap_yearly_hours" ? val : await GetConfigValueAsync("ot_cap_yearly_hours", effectiveFrom, 200m, ct);
+            var otYearlySpecial = key == "ot_cap_yearly_special_hours" ? val : await GetConfigValueAsync("ot_cap_yearly_special_hours", effectiveFrom, 300m, ct);
+
+            if (otDaily > otMonthly)
+                throw new AppException(400, $"Trần OT/ngày ({otDaily:0.#}h) không được lớn hơn trần OT/tháng ({otMonthly:0.#}h).");
+            if (otMonthly > otYearly)
+                throw new AppException(400, $"Trần OT/tháng ({otMonthly:0.#}h) không được lớn hơn trần OT chuẩn/năm ({otYearly:0.#}h).");
+            if (otYearly > otYearlySpecial)
+                throw new AppException(400, $"Trần OT chuẩn/năm ({otYearly:0.#}h) không được lớn hơn trần OT đặc thù/năm ({otYearlySpecial:0.#}h).");
+        }
+
+        if (key is "ot_rate_weekday_percent" or "ot_rate_weekend_percent" or "ot_rate_holiday_percent")
+        {
+            var wd = key == "ot_rate_weekday_percent" ? val : await GetConfigValueAsync("ot_rate_weekday_percent", effectiveFrom, 150m, ct);
+            var we = key == "ot_rate_weekend_percent" ? val : await GetConfigValueAsync("ot_rate_weekend_percent", effectiveFrom, 200m, ct);
+            var hol = key == "ot_rate_holiday_percent" ? val : await GetConfigValueAsync("ot_rate_holiday_percent", effectiveFrom, 300m, ct);
+
+            if (wd > we)
+                throw new AppException(400, $"Hệ số OT ngày thường ({wd:0.#}%) không được lớn hơn hệ số OT ngày nghỉ hằng tuần ({we:0.#}%).");
+            if (we > hol)
+                throw new AppException(400, $"Hệ số OT ngày nghỉ hằng tuần ({we:0.#}%) không được lớn hơn hệ số OT ngày Lễ/Tết ({hol:0.#}%).");
+        }
+
+        if (key is "annual_base_normal" or "annual_base_hazardous" or "annual_base_special")
+        {
+            var normal = key == "annual_base_normal" ? val : await GetConfigValueAsync("annual_base_normal", effectiveFrom, 12m, ct);
+            var hazardous = key == "annual_base_hazardous" ? val : await GetConfigValueAsync("annual_base_hazardous", effectiveFrom, 14m, ct);
+            var special = key == "annual_base_special" ? val : await GetConfigValueAsync("annual_base_special", effectiveFrom, 16m, ct);
+
+            if (normal > hazardous)
+                throw new AppException(400, $"Phép năm điều kiện bình thường ({normal:0.#} ngày) không được lớn hơn mức nặng nhọc/độc hại ({hazardous:0.#} ngày).");
+            if (hazardous > special)
+                throw new AppException(400, $"Phép năm mức nặng nhọc/độc hại ({hazardous:0.#} ngày) không được lớn hơn mức đặc biệt độc hại ({special:0.#} ngày).");
+        }
+    }
+
     public async Task<LaborPolicyConfigDto> SaveConfigVersionAsync(Guid actorUserId, SaveLaborPolicyConfigRequest request, CancellationToken ct)
     {
         await EnsureSeededAsync(ct);
 
         var key = request.PolicyKey?.Trim().ToLowerInvariant() ?? "";
         var name = request.DisplayName?.Trim() ?? "";
+        var description = request.Description?.Trim();
+        var unit = request.Unit?.Trim();
+        var legalReference = request.LegalReference?.Trim();
+
         if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(name))
             throw new AppException(400, "Mã cấu hình và Tên hiển thị không được để trống.");
 
-        if (request.NumericValue < 0m)
-            throw new AppException(400, "Giá trị cấu hình không được nhỏ hơn 0.");
+        ValidateMaxLength(key, 80, "Mã cấu hình");
+        ValidateMaxLength(name, 180, "Tên hiển thị");
+        ValidateMaxLength(description, 600, "Mô tả");
+        ValidateMaxLength(unit, 25, "Đơn vị tính");
+        ValidateMaxLength(legalReference, 250, "Căn cứ pháp lý");
+        ValidateEffectiveYear(request.EffectiveFrom, "Ngày áp dụng (EffectiveFrom)");
+
+        await ValidateLaborConfigValueAsync(key, request.NumericValue, request.EffectiveFrom, ct);
 
         await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
         var now = DateTime.UtcNow;
@@ -863,6 +1108,7 @@ public sealed class LaborPolicyService(
             .ToListAsync(ct);
 
         var exactMatch = existingVersions.FirstOrDefault(c => c.EffectiveFrom == request.EffectiveFrom);
+        decimal? inPlaceOldValue = exactMatch?.NumericValue;
         LaborPolicyConfig saved;
 
         if (exactMatch is not null)
@@ -922,13 +1168,34 @@ public sealed class LaborPolicyService(
             saved.LegalReference
         });
 
+        if (request.NotifyEmployees)
+        {
+            var prevVer = existingVersions.FirstOrDefault(c => c.ConfigId != saved.ConfigId);
+            var oldVal = inPlaceOldValue ?? prevVer?.NumericValue;
+            var unitVi = GetUnitLabelVi(saved.Unit);
+            var targetTab = saved.Category == "annual_quota" ? "annual_quota" : "overtime_bhxh";
+            var changeSummary = oldVal.HasValue && oldVal.Value != saved.NumericValue
+                ? $"Điều chỉnh từ {oldVal.Value:0.##} → {saved.NumericValue:0.##} {unitVi}"
+                : $"Thiết lập mới: {saved.NumericValue:0.##} {unitVi}";
+            var refNote = string.IsNullOrWhiteSpace(saved.LegalReference) ? "" : $" ({saved.LegalReference})";
+            await NotifyAffectedStaffAsync(
+                title: $"Cập nhật quy định: {saved.DisplayName}",
+                body: $"{changeSummary}. Có hiệu lực từ {saved.EffectiveFrom:dd/MM/yyyy}{refNote}.",
+                actionUrl: $"/me/policies?tab={targetTab}&highlight={Uri.EscapeDataString(saved.PolicyKey)}",
+                entityType: "LaborPolicyConfig",
+                entityId: saved.ConfigId,
+                applicableGender: "all",
+                departmentId: null,
+                ct: ct);
+        }
+
         await unitOfWork.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
         return MapConfigDto(saved);
     }
 
-    public async Task UpdateDepartmentHazardLevelAsync(Guid actorUserId, Guid departmentId, string hazardLevel, CancellationToken ct)
+    public async Task UpdateDepartmentHazardLevelAsync(Guid actorUserId, Guid departmentId, string hazardLevel, bool notifyEmployees, CancellationToken ct)
     {
         var norm = (hazardLevel ?? "").Trim().ToLowerInvariant();
         if (norm is not ("normal_12" or "hazardous_14" or "special_16"))
@@ -947,14 +1214,31 @@ public sealed class LaborPolicyService(
             updatedBy = actorUserId
         });
 
+        if (notifyEmployees && !string.Equals(old, norm, StringComparison.OrdinalIgnoreCase))
+        {
+            await NotifyAffectedStaffAsync(
+                title: $"Cập nhật mức phép năm Khoa/Phòng {dept.Name}",
+                body: $"Điều kiện lao động tính phép năm của {dept.Name} đã được cập nhật từ {GetHazardLabelVi(old)} sang {GetHazardLabelVi(norm)}.",
+                actionUrl: "/me/policies?tab=annual_quota",
+                entityType: "Department",
+                entityId: dept.DepartmentId,
+                applicableGender: "all",
+                departmentId: dept.DepartmentId,
+                ct: ct);
+        }
+
         await unitOfWork.SaveChangesAsync(ct);
     }
 
     public async Task<PublicHolidayDto> AddHolidayAsync(Guid actorUserId, SavePublicHolidayRequest request, CancellationToken ct)
     {
         var name = request.Name?.Trim() ?? "";
+        var note = request.Note?.Trim();
         if (string.IsNullOrWhiteSpace(name))
             throw new AppException(400, "Tên ngày nghỉ Lễ, Tết không được để trống.");
+        ValidateMaxLength(name, 180, "Tên ngày nghỉ Lễ, Tết");
+        ValidateMaxLength(note, 300, "Ghi chú ngày nghỉ lễ");
+        ValidateEffectiveYear(request.HolidayDate, "Ngày nghỉ Lễ, Tết");
 
         var existing = await db.PublicHolidays.FirstOrDefaultAsync(h => h.HolidayDate == request.HolidayDate, ct);
         var now = DateTime.UtcNow;
@@ -963,9 +1247,21 @@ public sealed class LaborPolicyService(
         {
             existing.Name = name;
             existing.IsCompensatoryDay = request.IsCompensatoryDay;
-            existing.Note = request.Note?.Trim();
+            existing.Note = note;
             existing.IsActive = true;
             existing.UpdatedAt = now;
+            if (request.NotifyEmployees)
+            {
+                await NotifyAffectedStaffAsync(
+                    title: $"Cập nhật lịch nghỉ Lễ, Tết: {name}",
+                    body: $"Ngày {existing.HolidayDate:dd/MM/yyyy} ({name}) đã được cập nhật trong lịch nghỉ Lễ, Tết năm {existing.Year}.",
+                    actionUrl: $"/me/policies?tab=holidays&year={existing.Year}&highlight={existing.HolidayDate:yyyy-MM-dd}",
+                    entityType: "PublicHoliday",
+                    entityId: existing.HolidayId,
+                    applicableGender: "all",
+                    departmentId: null,
+                    ct: ct);
+            }
             await unitOfWork.SaveChangesAsync(ct);
             return new PublicHolidayDto(existing.HolidayId, existing.HolidayDate, existing.Year, existing.Name, existing.IsCompensatoryDay, existing.Note, existing.IsActive);
         }
@@ -977,13 +1273,25 @@ public sealed class LaborPolicyService(
             Year = request.HolidayDate.Year,
             Name = name,
             IsCompensatoryDay = request.IsCompensatoryDay,
-            Note = request.Note?.Trim(),
+            Note = note,
             IsActive = true,
             CreatedAt = now,
             UpdatedAt = now
         };
         db.PublicHolidays.Add(created);
         auditHelper.Log("add_public_holiday", "PublicHoliday", created.HolidayId, null, new { created.HolidayDate, created.Name });
+        if (request.NotifyEmployees)
+        {
+            await NotifyAffectedStaffAsync(
+                title: $"Bổ sung ngày nghỉ Lễ, Tết: {name}",
+                body: $"Ngày {created.HolidayDate:dd/MM/yyyy} ({name}) đã được thêm vào lịch nghỉ Lễ, Tết năm {created.Year}.",
+                actionUrl: $"/me/policies?tab=holidays&year={created.Year}&highlight={created.HolidayDate:yyyy-MM-dd}",
+                entityType: "PublicHoliday",
+                entityId: created.HolidayId,
+                applicableGender: "all",
+                departmentId: null,
+                ct: ct);
+        }
         await unitOfWork.SaveChangesAsync(ct);
 
         return new PublicHolidayDto(created.HolidayId, created.HolidayDate, created.Year, created.Name, created.IsCompensatoryDay, created.Note, created.IsActive);
@@ -1714,8 +2022,13 @@ public sealed class LaborPolicyService(
 
         if (request.CarryOverDays is < 0m or > 60m)
             throw new AppException(400, "Số ngày phép tồn bảo lưu phải từ 0 đến 60 ngày.");
+        if (!IsHalfStep(request.CarryOverDays))
+            throw new AppException(400, "Số ngày phép tồn bảo lưu phải là bội số của 0.5 ngày.");
         if (request.ManualAdjustmentDays is < -30m or > 60m)
             throw new AppException(400, "Số ngày điều chỉnh thủ công phải trong khoảng -30 đến +60 ngày.");
+        if (!IsHalfStep(request.ManualAdjustmentDays))
+            throw new AppException(400, "Số ngày điều chỉnh thủ công phải là bội số của 0.5 ngày.");
+        ValidateMaxLength(request.Note?.Trim(), 300, "Lý do / Ghi chú điều chỉnh");
 
         var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.StaffId == staffId, ct)
             ?? throw new AppException(404, "Không tìm thấy hồ sơ nhân sự.");
@@ -1784,5 +2097,238 @@ public sealed class LaborPolicyService(
             summary.PendingDays,
             summary.RemainingDays,
             ledger.Note);
+    }
+
+    private static string GetUnitLabelVi(string? unit) => (unit ?? "").Trim().ToLowerInvariant() switch
+    {
+        "days" => "ngày",
+        "hours" => "giờ",
+        "percent" => "%",
+        "years" => "năm",
+        "months" => "tháng",
+        "boolean" => "(1=Chặn cứng, 0=Giải trình)",
+        _ => unit ?? ""
+    };
+
+    private static string GetHazardLabelVi(string? hazardLevel) => (hazardLevel ?? "").Trim().ToLowerInvariant() switch
+    {
+        "special_16" => "Đặc biệt nặng nhọc/độc hại (16 ngày)",
+        "hazardous_14" => "Nặng nhọc/độc hại y tế (14 ngày)",
+        _ => "Điều kiện bình thường (12 ngày)"
+    };
+
+    private static string BuildLeaveRuleDiffSummary(LeavePolicyRule prev, LeavePolicyRule curr)
+    {
+        var parts = new List<string>();
+        if (prev.MaxDaysPerRequest != curr.MaxDaysPerRequest)
+        {
+            var oldStr = prev.MaxDaysPerRequest.HasValue ? $"{prev.MaxDaysPerRequest.Value:0.#} ngày" : "không giới hạn";
+            var newStr = curr.MaxDaysPerRequest.HasValue ? $"{curr.MaxDaysPerRequest.Value:0.#} ngày" : "không giới hạn";
+            parts.Add($"Tối đa/lần: {oldStr} → {newStr}");
+        }
+        if (prev.MaxDaysPerYear != curr.MaxDaysPerYear)
+        {
+            var oldStr = prev.MaxDaysPerYear.HasValue ? $"{prev.MaxDaysPerYear.Value:0.#} ngày" : "không giới hạn";
+            var newStr = curr.MaxDaysPerYear.HasValue ? $"{curr.MaxDaysPerYear.Value:0.#} ngày" : "không giới hạn";
+            parts.Add($"Trần/năm: {oldStr} → {newStr}");
+        }
+        if (prev.BenefitRatePercent != curr.BenefitRatePercent)
+        {
+            parts.Add($"Tỷ lệ hưởng: {prev.BenefitRatePercent:0.#}% → {curr.BenefitRatePercent:0.#}%");
+        }
+        if (prev.AllowRetroactiveDays != curr.AllowRetroactiveDays)
+        {
+            parts.Add($"Nộp lùi: {prev.AllowRetroactiveDays} → {curr.AllowRetroactiveDays} ngày");
+        }
+        if (prev.RequireAttachment != curr.RequireAttachment)
+        {
+            parts.Add(curr.RequireAttachment ? "Bắt buộc chứng từ" : "Chứng từ tùy chọn");
+        }
+        if (parts.Count == 0)
+        {
+            parts.Add("Cập nhật nội dung quy định");
+        }
+        return string.Join(" · ", parts);
+    }
+
+    private async Task NotifyAffectedStaffAsync(
+        string title,
+        string body,
+        string actionUrl,
+        string entityType,
+        Guid entityId,
+        string? applicableGender,
+        Guid? departmentId,
+        CancellationToken ct)
+    {
+        var staffQuery = db.Staff.AsNoTracking()
+            .Where(s => s.Status == "active" && s.UserId != Guid.Empty);
+
+        if (departmentId.HasValue)
+        {
+            staffQuery = staffQuery.Where(s => s.DepartmentId == departmentId.Value);
+        }
+
+        var recipients = await staffQuery
+            .Select(s => new { s.UserId, s.Gender })
+            .ToListAsync(ct);
+
+        var normRuleGender = (applicableGender ?? "all").Trim().ToLowerInvariant();
+        var targetUserIds = recipients
+            .Where(r => normRuleGender == "all"
+                        || NormalizeStaffGender(r.Gender) is null
+                        || string.Equals(NormalizeStaffGender(r.Gender), normRuleGender, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.UserId)
+            .Distinct()
+            .ToList();
+
+        if (targetUserIds.Count == 0) return;
+
+        var now = DateTime.UtcNow;
+        var safeTitle = title.Length > 200 ? title[..200] : title;
+        var safeBody = body.Length > 950 ? body[..950] : body;
+
+        foreach (var uid in targetUserIds)
+        {
+            db.Notifications.Add(new Notification
+            {
+                NotificationId = Guid.NewGuid(),
+                RecipientId = uid,
+                SenderService = "LaborPolicy",
+                Type = "labor_policy_updated",
+                Title = safeTitle,
+                Body = safeBody,
+                ActionUrl = actionUrl,
+                EntityType = entityType,
+                EntityId = entityId,
+                Channel = "in_app",
+                IsRead = false,
+                CreatedAt = now
+            });
+        }
+    }
+
+    public async Task<EmployeeLaborPolicyOverviewDto> GetEmployeePolicyOverviewAsync(Guid userId, int? year, CancellationToken ct)
+    {
+        await EnsureSeededAsync(ct);
+
+        var today = TimeHelper.TodayInVietnam();
+        var targetYear = year ?? today.Year;
+        var recentCutoff = today.AddDays(-30);
+
+        var staff = await db.Staff.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.UserId == userId, ct);
+        var normGender = NormalizeStaffGender(staff?.Gender);
+
+        StaffLeaveQuotaSummaryDto? quotaSummary = null;
+        if (staff is not null)
+        {
+            quotaSummary = await GetStaffQuotaSummaryAsync(staff.StaffId, targetYear, ct);
+        }
+
+        var leaveTypeNames = await db.LeaveTypes.AsNoTracking()
+            .ToDictionaryAsync(t => t.Code.ToLowerInvariant(), t => t.Name, ct);
+
+        var allRules = await db.LeavePolicyRules.AsNoTracking()
+            .OrderBy(r => r.DisplayOrder)
+            .ThenBy(r => r.SubCode)
+            .ThenByDescending(r => r.EffectiveFrom)
+            .ToListAsync(ct);
+
+        bool MatchesGender(LeavePolicyRule r) =>
+            normGender is null
+            || string.Equals(r.ApplicableGender, "all", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(r.ApplicableGender, normGender, StringComparison.OrdinalIgnoreCase);
+
+        var visibleRules = allRules
+            .Where(r => r.IsActive && r.EffectiveTo == null && MatchesGender(r))
+            .OrderBy(r => r.DisplayOrder)
+            .ThenBy(r => r.Name)
+            .Select(r => MapRuleDto(r, leaveTypeNames))
+            .ToList();
+
+        var allConfigs = await db.LaborPolicyConfigs.AsNoTracking()
+            .OrderBy(c => c.Category)
+            .ThenBy(c => c.PolicyKey)
+            .ThenByDescending(c => c.EffectiveFrom)
+            .ToListAsync(ct);
+
+        var visibleConfigs = allConfigs
+            .Where(c => c.IsActive && c.EffectiveTo == null)
+            .Select(MapConfigDto)
+            .ToList();
+
+        var holidays = await db.PublicHolidays.AsNoTracking()
+            .Where(h => h.IsActive && h.Year == targetYear)
+            .OrderBy(h => h.HolidayDate)
+            .Select(h => new PublicHolidayDto(h.HolidayId, h.HolidayDate, h.Year, h.Name, h.IsCompensatoryDay, h.Note, h.IsActive))
+            .ToListAsync(ct);
+
+        // Build recent/upcoming policy changes (EffectiveFrom >= today - 30 days)
+        var recentChanges = new List<PolicyChangeNoticeDto>();
+
+        foreach (var grp in allRules.Where(MatchesGender).GroupBy(r => r.SubCode, StringComparer.OrdinalIgnoreCase))
+        {
+            var ordered = grp.OrderByDescending(x => x.EffectiveFrom).ToList();
+            var latest = ordered.FirstOrDefault(x => x.IsActive && x.EffectiveTo == null);
+            if (latest is null) continue;
+
+            var prev = ordered.FirstOrDefault(x => x.RuleId != latest.RuleId && x.EffectiveFrom < latest.EffectiveFrom);
+            bool isRecentOrUpcoming = latest.EffectiveFrom >= recentCutoff;
+            if (!isRecentOrUpcoming) continue;
+
+            var summary = prev is not null
+                ? BuildLeaveRuleDiffSummary(prev, latest)
+                : $"Chế độ mới: {(latest.MaxDaysPerRequest.HasValue ? $"tối đa {latest.MaxDaysPerRequest.Value:0.#} ngày/lần" : "theo quỹ phép")}, hưởng {latest.BenefitRatePercent:0.#}%";
+
+            recentChanges.Add(new PolicyChangeNoticeDto(
+                "leave_rule",
+                latest.SubCode,
+                latest.Name,
+                summary,
+                latest.EffectiveFrom,
+                latest.LegalReference,
+                latest.EffectiveFrom > today,
+                "leave_rules"));
+        }
+
+        foreach (var grp in allConfigs.GroupBy(c => c.PolicyKey, StringComparer.OrdinalIgnoreCase))
+        {
+            var ordered = grp.OrderByDescending(x => x.EffectiveFrom).ToList();
+            var latest = ordered.FirstOrDefault(x => x.IsActive && x.EffectiveTo == null);
+            if (latest is null) continue;
+
+            var prev = ordered.FirstOrDefault(x => x.ConfigId != latest.ConfigId && x.EffectiveFrom < latest.EffectiveFrom);
+            if (latest.EffectiveFrom < recentCutoff) continue;
+
+            var unitVi = GetUnitLabelVi(latest.Unit);
+            var summary = prev is not null && prev.NumericValue != latest.NumericValue
+                ? $"{prev.NumericValue:0.##} → {latest.NumericValue:0.##} {unitVi}"
+                : $"Áp dụng mức {latest.NumericValue:0.##} {unitVi}";
+
+            recentChanges.Add(new PolicyChangeNoticeDto(
+                "config",
+                latest.PolicyKey,
+                latest.DisplayName,
+                summary,
+                latest.EffectiveFrom,
+                latest.LegalReference,
+                latest.EffectiveFrom > today,
+                latest.Category == "annual_quota" ? "annual_quota" : "overtime_bhxh"));
+        }
+
+        var sortedChanges = recentChanges
+            .OrderByDescending(c => c.EffectiveFrom)
+            .ThenBy(c => c.Title)
+            .Take(12)
+            .ToList();
+
+        return new EmployeeLaborPolicyOverviewDto(
+            targetYear,
+            quotaSummary,
+            visibleRules,
+            visibleConfigs,
+            holidays,
+            sortedChanges);
     }
 }

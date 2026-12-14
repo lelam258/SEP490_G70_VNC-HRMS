@@ -1,6 +1,7 @@
 import { axiosClient } from './axiosClient';
 import type {
   DepartmentHazardLevel,
+  EmployeeLaborPolicyOverviewDto,
   LaborPolicyDashboardDto,
   LeaveConflictPreviewDto,
   LeavePolicyRuleDto,
@@ -38,10 +39,12 @@ export const laborPolicyApi = {
 
   updateDepartmentHazard: async (
     departmentId: string,
-    hazardLevel: DepartmentHazardLevel
+    hazardLevel: DepartmentHazardLevel,
+    notifyEmployees = false
   ): Promise<void> => {
     await axiosClient.patch(`/labor-policies/departments/${departmentId}/hazard-level`, {
       hazardLevel,
+      notifyEmployees,
     });
   },
 
@@ -79,7 +82,14 @@ export const laborPolicyApi = {
     return res.data;
   },
 
-  // Self-service endpoints for staff creating leave requests
+  // Self-service endpoints for staff creating leave requests & viewing policies
+  getMyPolicyOverview: async (year?: number): Promise<EmployeeLaborPolicyOverviewDto> => {
+    const res = await axiosClient.get<EmployeeLaborPolicyOverviewDto>('/me/labor-policies', {
+      params: year ? { year } : undefined,
+    });
+    return res.data;
+  },
+
   getMyApplicableRules: async (asOfDate?: string): Promise<LeavePolicyRuleDto[]> => {
     const res = await axiosClient.get<LeavePolicyRuleDto[]>('/me/leave-requests/policy-rules', {
       params: asOfDate ? { asOfDate } : undefined,

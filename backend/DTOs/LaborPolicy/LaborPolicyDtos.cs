@@ -43,7 +43,9 @@ public sealed record SaveLeavePolicyRuleRequest(
     DateOnly EffectiveFrom,
     string? LegalReference,
     int DisplayOrder = 0,
-    bool IsActive = true);
+    bool IsActive = true,
+    bool IsCreate = false,
+    bool NotifyEmployees = false);
 
 public sealed record ToggleLeaveRuleStatusRequest(bool IsActive);
 
@@ -68,7 +70,8 @@ public sealed record SaveLaborPolicyConfigRequest(
     decimal NumericValue,
     string Unit,
     DateOnly EffectiveFrom,
-    string? LegalReference);
+    string? LegalReference,
+    bool NotifyEmployees = false);
 
 public sealed record PublicHolidayDto(
     Guid HolidayId,
@@ -83,7 +86,8 @@ public sealed record SavePublicHolidayRequest(
     DateOnly HolidayDate,
     string Name,
     bool IsCompensatoryDay,
-    string? Note);
+    string? Note,
+    bool NotifyEmployees = false);
 
 public sealed record DepartmentHazardDto(
     Guid DepartmentId,
@@ -92,7 +96,7 @@ public sealed record DepartmentHazardDto(
     string HazardLevel,
     string Status);
 
-public sealed record UpdateDepartmentHazardRequest(string HazardLevel);
+public sealed record UpdateDepartmentHazardRequest(string HazardLevel, bool NotifyEmployees = false);
 
 public sealed record StaffLeaveQuotaSummaryDto(
     Guid StaffId,
@@ -171,3 +175,21 @@ public sealed record LaborPolicyDashboardDto(
     IReadOnlyList<LaborPolicyConfigDto> HistoricalConfigs,
     IReadOnlyList<PublicHolidayDto> Holidays,
     IReadOnlyList<DepartmentHazardDto> Departments);
+
+public sealed record PolicyChangeNoticeDto(
+    string ItemType,
+    string Key,
+    string Title,
+    string Summary,
+    DateOnly EffectiveFrom,
+    string? LegalReference,
+    bool IsUpcoming,
+    string TargetTab);
+
+public sealed record EmployeeLaborPolicyOverviewDto(
+    int Year,
+    StaffLeaveQuotaSummaryDto? QuotaSummary,
+    IReadOnlyList<LeavePolicyRuleDto> LeaveRules,
+    IReadOnlyList<LaborPolicyConfigDto> Configs,
+    IReadOnlyList<PublicHolidayDto> Holidays,
+    IReadOnlyList<PolicyChangeNoticeDto> RecentChanges);

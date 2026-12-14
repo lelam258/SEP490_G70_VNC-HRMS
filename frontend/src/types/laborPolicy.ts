@@ -49,6 +49,8 @@ export interface SaveLeavePolicyRuleRequest {
   legalReference?: string | null;
   displayOrder?: number;
   isActive?: boolean;
+  isCreate?: boolean;
+  notifyEmployees?: boolean;
 }
 
 export interface LaborPolicyConfigDto {
@@ -74,6 +76,7 @@ export interface UpdateLaborPolicyConfigRequest {
   category: string;
   effectiveFrom: string;
   legalReference?: string | null;
+  notifyEmployees?: boolean;
 }
 
 export interface PublicHolidayDto {
@@ -91,6 +94,7 @@ export interface SavePublicHolidayRequest {
   name: string;
   isCompensatoryDay: boolean;
   note?: string | null;
+  notifyEmployees?: boolean;
 }
 
 export interface DepartmentHazardDto {
@@ -171,4 +175,24 @@ export interface LaborPolicyDashboardDto {
   historicalConfigs: LaborPolicyConfigDto[];
   holidays: PublicHolidayDto[];
   departments: DepartmentHazardDto[];
+}
+
+export interface PolicyChangeNoticeDto {
+  itemType: 'leave_rule' | 'config' | string;
+  key: string;
+  title: string;
+  summary: string;
+  effectiveFrom: string;
+  legalReference: string | null;
+  isUpcoming: boolean;
+  targetTab: 'leave_rules' | 'annual_quota' | 'overtime_bhxh' | 'holidays' | string;
+}
+
+export interface EmployeeLaborPolicyOverviewDto {
+  year: number;
+  quotaSummary: StaffLeaveQuotaSummaryDto | null;
+  leaveRules: LeavePolicyRuleDto[];
+  configs: LaborPolicyConfigDto[];
+  holidays: PublicHolidayDto[];
+  recentChanges: PolicyChangeNoticeDto[];
 }

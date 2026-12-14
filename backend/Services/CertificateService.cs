@@ -716,8 +716,9 @@ public sealed class CertificateService(AppDbContext db, IUnitOfWork unitOfWork) 
         if (cat != "degree")
             throw new AppException(400, "Chỉ áp dụng ngừng hoạt động / kích hoạt lại cho bằng cấp.", "category");
 
-        if (string.Equals(entity.Status, "rejected", StringComparison.OrdinalIgnoreCase))
-            throw new AppException(409, "Không thể thay đổi trạng thái hoạt động của bằng cấp đã bị từ chối.");
+        var currentStatus = (entity.Status ?? "active").Trim().ToLowerInvariant();
+        if (currentStatus is "pending" or "unverified" or "rejected")
+            throw new AppException(409, "Bằng cấp chưa được phê duyệt hoặc đã bị từ chối thẩm định, không thể thay đổi trạng thái hoạt động.");
 
         if (!isActive)
         {

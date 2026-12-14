@@ -40,6 +40,7 @@ import MyCertificateListPage from '../pages/me/MyCertificateListPage';
 import MyCmeListPage from '../pages/me/MyCmeListPage';
 import MyLeaveRequestsPage from '../pages/me/MyLeaveRequestsPage';
 import LeaveRequestFormPage from '../pages/me/LeaveRequestFormPage';
+import MyLaborPoliciesPage from '../pages/me/MyLaborPoliciesPage';
 import MyPayslipsPage from '../pages/me/MyPayslipsPage';
 import MyPayrollInquiriesPage from '../pages/me/MyPayrollInquiriesPage';
 import PayrollInquiryFormPage from '../pages/me/PayrollInquiryFormPage';
@@ -139,6 +140,7 @@ export default function AppRoutes() {
             <Route path="/me/leave-requests" element={<MyLeaveRequestsPage />} />
             <Route path="/me/leave-requests/new" element={<LeaveRequestFormPage />} />
             <Route path="/me/leave-requests/:id/edit" element={<LeaveRequestFormPage />} />
+            <Route path="/me/policies" element={<MyLaborPoliciesPage />} />
             <Route path="/me/payslips" element={<MyPayslipsPage />} />
             <Route path="/me/payroll-inquiries" element={<MyPayrollInquiriesPage />} />
             <Route path="/me/payroll-inquiries/new" element={<PayrollInquiryFormPage />} />

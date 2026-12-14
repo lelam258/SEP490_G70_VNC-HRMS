@@ -28,6 +28,10 @@ public sealed class MyLeaveRequestsController(
         return userId;
     }
 
+    [HttpGet("/api/me/labor-policies")]
+    public Task<EmployeeLaborPolicyOverviewDto> GetMyLaborPolicyOverview([FromQuery] int? year, CancellationToken ct)
+        => policyService.GetEmployeePolicyOverviewAsync(GetCurrentUserId(), year, ct);
+
     [HttpGet("types")]
     public async Task<ActionResult<IReadOnlyList<LeaveTypeDto>>> GetLeaveTypes(CancellationToken ct)
     {

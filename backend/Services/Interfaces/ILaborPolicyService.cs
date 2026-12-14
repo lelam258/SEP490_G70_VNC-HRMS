@@ -6,6 +6,7 @@ public interface ILaborPolicyService
 {
     Task EnsureSeededAsync(CancellationToken ct);
     Task<LaborPolicyDashboardDto> GetDashboardAsync(int? year, CancellationToken ct);
+    Task<EmployeeLaborPolicyOverviewDto> GetEmployeePolicyOverviewAsync(Guid userId, int? year, CancellationToken ct);
     Task<IReadOnlyList<LeavePolicyRuleDto>> GetApplicableLeaveRulesAsync(DateOnly asOfDate, string? staffGender, CancellationToken ct);
     Task<IReadOnlyList<StaffLeaveLedgerRowDto>> ListStaffLedgersAsync(int year, string? search, CancellationToken ct);
     Task<StaffLeaveLedgerRowDto> SaveStaffLedgerAsync(Guid actorUserId, Guid staffId, SaveStaffLeaveLedgerRequest request, CancellationToken ct);
@@ -21,7 +22,7 @@ public interface ILaborPolicyService
     Task<LeavePolicyRuleDto> SaveLeaveRuleVersionAsync(Guid actorUserId, SaveLeavePolicyRuleRequest request, CancellationToken ct);
     Task ToggleLeaveRuleActiveAsync(Guid actorUserId, Guid ruleId, bool isActive, CancellationToken ct);
     Task<LaborPolicyConfigDto> SaveConfigVersionAsync(Guid actorUserId, SaveLaborPolicyConfigRequest request, CancellationToken ct);
-    Task UpdateDepartmentHazardLevelAsync(Guid actorUserId, Guid departmentId, string hazardLevel, CancellationToken ct);
+    Task UpdateDepartmentHazardLevelAsync(Guid actorUserId, Guid departmentId, string hazardLevel, bool notifyEmployees, CancellationToken ct);
     Task<PublicHolidayDto> AddHolidayAsync(Guid actorUserId, SavePublicHolidayRequest request, CancellationToken ct);
     Task DeleteHolidayAsync(Guid actorUserId, Guid holidayId, CancellationToken ct);
     Task<IReadOnlyList<PublicHolidayDto>> SeedStandardHolidaysAsync(Guid actorUserId, int year, CancellationToken ct);

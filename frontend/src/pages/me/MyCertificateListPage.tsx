@@ -660,6 +660,10 @@ export default function MyCertificateListPage() {
             const isDegreeInactive = isDegree && cert.isActive === false;
             const isDegreePrimary = isDegree && Boolean(cert.isPrimary);
             const isRejected = cert.status === 'rejected' || cert.verificationStatus === 'rejected';
+            const isPending =
+              cert.verificationStatus === 'unverified' ||
+              cert.status === 'pending' ||
+              cert.status === 'unverified';
             const hasOtherActivePrimary =
               Boolean(activePrimaryDegree) && activePrimaryDegree?.certificateId !== cert.certificateId;
             const expiryInfo = getExpiryInfo(cert.expiryDate);
@@ -861,7 +865,7 @@ export default function MyCertificateListPage() {
                         </span>
                       </button>
                     )}
-                    {canManageOwnDegrees && isDegree && !isRejected && (
+                    {canManageOwnDegrees && isDegree && !isRejected && !isPending && (
                       <button
                         type="button"
                         className={`p-1.5 rounded-lg transition-colors ${
@@ -923,6 +927,10 @@ export default function MyCertificateListPage() {
                   const isDegreeInactive = isDegree && cert.isActive === false;
                   const isDegreePrimary = isDegree && Boolean(cert.isPrimary);
                   const isRejected = cert.status === 'rejected' || cert.verificationStatus === 'rejected';
+                  const isPending =
+                    cert.verificationStatus === 'unverified' ||
+                    cert.status === 'pending' ||
+                    cert.status === 'unverified';
                   const hasOtherActivePrimary =
                     Boolean(activePrimaryDegree) && activePrimaryDegree?.certificateId !== cert.certificateId;
                   const expiryInfo = getExpiryInfo(cert.expiryDate);
@@ -1070,7 +1078,7 @@ export default function MyCertificateListPage() {
                               <Icon name="star" size={13} />
                             </button>
                           )}
-                          {canManageOwnDegrees && isDegree && !isRejected && (
+                          {canManageOwnDegrees && isDegree && !isRejected && !isPending && (
                             <button
                               type="button"
                               className={`p-1.5 rounded-lg transition-colors ${

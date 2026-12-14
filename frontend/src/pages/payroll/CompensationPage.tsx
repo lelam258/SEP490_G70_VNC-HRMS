@@ -32,6 +32,52 @@ function allowanceMinDate(contract: { effectiveFrom: string; lockedThrough?: str
   return firstOpen > contract.effectiveFrom ? firstOpen : contract.effectiveFrom;
 }
 
+type EffectiveContractStatus = 'active' | 'upcoming' | 'expired' | 'inactive';
+
+function getEffectiveContractStatus(
+  c: Pick<ContractSummary, 'status' | 'effectiveFrom' | 'effectiveTo'>,
+  today: string
+): EffectiveContractStatus {
+  if (c.status !== 'active') return 'inactive';
+  if (c.effectiveTo && c.effectiveTo < today) return 'expired';
+  if (c.effectiveFrom && c.effectiveFrom > today) return 'upcoming';
+  return 'active';
+}
+
+function isContractEnded(
+  c: Pick<ContractSummary, 'status' | 'effectiveFrom' | 'effectiveTo'>,
+  today: string
+): boolean {
+  const eff = getEffectiveContractStatus(c, today);
+  return eff === 'expired' || eff === 'inactive';
+}
+
+function getContractStatusMeta(status: EffectiveContractStatus): { label: string; badgeClass: string } {
+  switch (status) {
+    case 'active':
+      return {
+        label: 'Đang hoạt động',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+      };
+    case 'upcoming':
+      return {
+        label: 'Chưa hiệu lực',
+        badgeClass: 'bg-sky-50 text-sky-700 border border-sky-200/80',
+      };
+    case 'expired':
+      return {
+        label: 'Đã hết hạn',
+        badgeClass: 'bg-rose-50 text-rose-700 border border-rose-200/80',
+      };
+    case 'inactive':
+    default:
+      return {
+        label: 'Đã kết thúc',
+        badgeClass: 'bg-slate-100 text-slate-600 border border-slate-200',
+      };
+  }
+}
+
 export default function CompensationPage() {
   const [allContracts, setAllContracts] = useState<ContractSummary[]>([]);
   const [sites, setSites] = useState<SiteOption[]>([]);
@@ -87,19 +133,23 @@ export default function CompensationPage() {
     void loadContracts();
   }, [loadContracts]);
 
-  // Đếm số lượng hợp đồng theo từng trạng thái
+  // Đếm số lượng hợp đồng theo từng trạng thái (tính cả hợp đồng đã quá hạn effectiveTo)
   const counts = useMemo(() => {
+    const today = todayVn();
     const total = allContracts.length;
-    const active = allContracts.filter(c => c.status === 'active').length;
-    const inactive = allContracts.filter(c => c.status === 'inactive').length;
+    const inactive = allContracts.filter(c => isContractEnded(c, today)).length;
+    const active = total - inactive;
     return { total, active, inactive };
   }, [allContracts]);
 
   // Lọc hợp đồng theo trạng thái & từ khóa tìm kiếm (lọc tức thì ở client)
   const filteredContracts = useMemo<ContractSummary[]>(() => {
+    const today = todayVn();
     let list: ContractSummary[] = allContracts;
-    if (statusFilter !== 'all') {
-      list = list.filter(c => c.status === statusFilter);
+    if (statusFilter === 'active') {
+      list = list.filter(c => !isContractEnded(c, today));
+    } else if (statusFilter === 'inactive') {
+      list = list.filter(c => isContractEnded(c, today));
     }
     if (searchTerm.trim()) {
       const q = searchTerm.trim().toLowerCase();
@@ -295,7 +345,7 @@ export default function CompensationPage() {
       c.isUnionMember ? 'Đoàn viên' : 'Không',
       c.effectiveFrom || '',
       c.effectiveTo || '',
-      c.status === 'active' ? 'Đang hoạt động' : 'Đã kết thúc'
+      getContractStatusMeta(getEffectiveContractStatus(c, todayVn())).label
     ]);
 
     const csvContent = '\uFEFF' + [header.join(','), ...rows.map(r => r.join(','))].join('\r\n');
@@ -610,9 +660,14 @@ export default function CompensationPage() {
                         </span>
                       )}
                     </div>
-                    <span className={`inline-block text-[11px] px-2 py-0.5 rounded font-medium mt-1 ${c.status === 'active' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
-                      {c.status === 'active' ? 'Đang hoạt động' : 'Đã kết thúc'}
-                    </span>
+                    {(() => {
+                      const statusMeta = getContractStatusMeta(getEffectiveContractStatus(c, todayVn()));
+                      return (
+                        <span className={`inline-block text-[11px] px-2 py-0.5 rounded font-medium mt-1 ${statusMeta.badgeClass}`}>
+                          {statusMeta.label}
+                        </span>
+                      );
+                    })()}
                   </div>
                 ),
               },

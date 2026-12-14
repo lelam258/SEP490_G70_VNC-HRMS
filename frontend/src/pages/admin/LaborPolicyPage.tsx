@@ -54,6 +54,95 @@ const UNIT_LABELS: Record<string, string> = {
   boolean: 'chế độ (1=Chặn cứng, 0=Giải trình)',
 };
 
+interface ConfigConstraint {
+  min: number;
+  max: number;
+  step: number;
+  integerOnly?: boolean;
+  zeroImpact?: string;
+}
+
+const CONFIG_CONSTRAINTS: Record<string, ConfigConstraint> = {
+  annual_base_normal: { min: 0.5, max: 60, step: 0.5 },
+  annual_base_hazardous: { min: 0.5, max: 60, step: 0.5 },
+  annual_base_special: { min: 0.5, max: 60, step: 0.5 },
+  seniority_years_step: { min: 1, max: 50, step: 1, integerOnly: true },
+  seniority_bonus_days_per_step: {
+    min: 0,
+    max: 30,
+    step: 0.5,
+    zeroImpact:
+      'Đặt số ngày phép cộng thêm mỗi chu kỳ thâm niên = 0 sẽ tắt hoàn toàn việc cộng phép thâm niên cho toàn bộ nhân sự khi hệ thống tính quỹ phép năm.',
+  },
+  standard_hours_per_day: { min: 0.5, max: 24, step: 0.5 },
+  max_hours_per_week: { min: 0.5, max: 168, step: 0.5 },
+  min_rest_hours_between_shifts: {
+    min: 0,
+    max: 48,
+    step: 0.5,
+    zeroImpact:
+      'Đặt thời gian nghỉ chuyển ca tối thiểu = 0 sẽ tắt ngưỡng tham chiếu nghỉ ngơi giữa 2 ca liên tiếp trong kiểm soát lịch trực.',
+  },
+  min_weekly_off_days_per_month: {
+    min: 0,
+    max: 15,
+    step: 1,
+    integerOnly: true,
+    zeroImpact:
+      'Đặt số ngày nghỉ hằng tuần tối thiểu/tháng = 0 sẽ tắt ngưỡng đối chiếu số ngày nghỉ tối thiểu trong tháng.',
+  },
+  ot_cap_daily_hours: {
+    min: 0,
+    max: 24,
+    step: 0.5,
+    zeroImpact:
+      'Đặt trần giờ làm thêm ngày thường = 0 sẽ khiến mọi giờ làm thêm phát sinh trong ngày thường đều bị đánh dấu vượt trần.',
+  },
+  ot_cap_monthly_hours: {
+    min: 0,
+    max: 744,
+    step: 0.5,
+    zeroImpact:
+      'Đặt trần giờ làm thêm tháng = 0 sẽ khiến mọi phát sinh làm thêm giờ trong tháng bị chặn cứng hoặc yêu cầu giải trình tại màn hình Chấm công và Sổ quỹ OT.',
+  },
+  ot_cap_yearly_hours: {
+    min: 0,
+    max: 8760,
+    step: 0.5,
+    zeroImpact:
+      'Đặt trần giờ làm thêm chuẩn/năm = 0 sẽ khiến toàn bộ giờ OT phát sinh trong năm bị đánh dấu vượt trần quy định.',
+  },
+  ot_cap_yearly_special_hours: {
+    min: 0,
+    max: 8760,
+    step: 0.5,
+    zeroImpact:
+      'Đặt trần giờ làm thêm đặc thù/năm = 0 sẽ vô hiệu hóa hạn mức tăng ca đặc thù chuyên môn cao của đơn vị.',
+  },
+  ot_rate_weekday_percent: { min: 100, max: 500, step: 5 },
+  ot_rate_weekend_percent: { min: 100, max: 500, step: 5 },
+  ot_rate_holiday_percent: { min: 100, max: 500, step: 5 },
+  ot_strict_monthly_block: {
+    min: 0,
+    max: 1,
+    step: 1,
+    integerOnly: true,
+    zeroImpact:
+      'Chuyển sang 0 (Giải trình) sẽ bỏ chế độ chặn cứng khi vượt trần OT tháng — cho phép lưu giờ làm thêm vượt trần tại màn hình Chấm công nếu có lý do giải trình.',
+  },
+  bhxh_unpaid_days_threshold: { min: 1, max: 31, step: 0.5 },
+  pregnancy_no_ot_from_month: { min: 1, max: 9, step: 1, integerOnly: true },
+};
+
+function isHalfStep(v: number): boolean {
+  return Math.abs(Math.round(v * 2) - v * 2) < 1e-6;
+}
+
+function isEffectiveYearValid(dateStr: string): boolean {
+  const yr = Number(dateStr.slice(0, 4));
+  return Number.isInteger(yr) && yr >= 2020 && yr <= 2050;
+}
+
 function formatDateVi(d?: string | null): string {
   if (!d) return 'Đang áp dụng';
   const parts = d.split('-');
@@ -89,6 +178,7 @@ export default function LaborPolicyPage() {
     year: number;
     hazardLevelOverride: string;
     carryOverDays: string;
+    originalCarryOverDays: number;
     manualAdjustmentDays: string;
     note: string;
   } | null>(null);
@@ -97,7 +187,15 @@ export default function LaborPolicyPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState('');
+
+  // Confirmation dialog when entering 0 on a field affecting downstream logic
+  const [zeroConfirm, setZeroConfirm] = useState<{
+    title: string;
+    message: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   // Modal: Create / Update Leave Policy Rule Version
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
@@ -115,6 +213,7 @@ export default function LaborPolicyPage() {
     unit: string;
     effectiveFrom: string;
     legalReference: string;
+    notifyEmployees: boolean;
   } | null>(null);
 
   // Holiday quick add state
@@ -122,6 +221,10 @@ export default function LaborPolicyPage() {
   const [holName, setHolName] = useState('');
   const [holComp, setHolComp] = useState(false);
   const [holNote, setHolNote] = useState('');
+  const [holNotify, setHolNotify] = useState(true);
+
+  // Department hazard change notification toggle
+  const [notifyDeptHazard, setNotifyDeptHazard] = useState(true);
 
   const loadDashboard = useCallback(async (yr: number) => {
     try {
@@ -162,6 +265,7 @@ export default function LaborPolicyPage() {
   }, [activeTab, ledgerYear, ledgerSearch, loadLedgers]);
 
   function openLedgerModal(row: StaffLeaveLedgerRowDto) {
+    setModalError('');
     setEditingLedger({
       staffId: row.staffId,
       staffCode: row.staffCode,
@@ -170,33 +274,68 @@ export default function LaborPolicyPage() {
       year: row.year,
       hazardLevelOverride: row.hazardLevelOverride || '',
       carryOverDays: String(row.carryOverDays),
+      originalCarryOverDays: row.carryOverDays,
       manualAdjustmentDays: String(row.manualAdjustmentDays),
       note: row.note || '',
     });
     setLedgerModalOpen(true);
   }
 
-  async function handleSaveLedger(e: React.FormEvent) {
-    e.preventDefault();
+  async function executeSaveLedger() {
     if (!editingLedger) return;
+    const carry = Number(editingLedger.carryOverDays);
+    const adj = Number(editingLedger.manualAdjustmentDays);
     try {
       setBusy(true);
       setError('');
+      setModalError('');
       await laborPolicyApi.saveStaffLedger(editingLedger.staffId, {
         year: editingLedger.year,
         hazardLevelOverride: (editingLedger.hazardLevelOverride || null) as DepartmentHazardLevel | null,
-        carryOverDays: Number(editingLedger.carryOverDays) || 0,
-        manualAdjustmentDays: Number(editingLedger.manualAdjustmentDays) || 0,
+        carryOverDays: carry,
+        manualAdjustmentDays: adj,
         note: editingLedger.note.trim() || null,
       });
       setLedgerModalOpen(false);
       setNotice(`Đã cập nhật sổ phép năm ${editingLedger.year} cho ${editingLedger.staffCode} - ${editingLedger.fullName}.`);
       await loadLedgers(ledgerYear, ledgerSearch);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Không thể lưu sổ phép cá nhân.');
+      setModalError(err instanceof Error ? err.message : 'Không thể lưu sổ phép cá nhân.');
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleSaveLedger(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingLedger) return;
+    setModalError('');
+    const carry = Number(editingLedger.carryOverDays);
+    const adj = Number(editingLedger.manualAdjustmentDays);
+
+    if (Number.isNaN(carry) || carry < 0 || carry > 60 || !isHalfStep(carry)) {
+      setModalError('Số ngày phép tồn bảo lưu phải từ 0 đến 60 ngày (bội số 0.5).');
+      return;
+    }
+    if (Number.isNaN(adj) || adj < -30 || adj > 60 || !isHalfStep(adj)) {
+      setModalError('Số ngày điều chỉnh thủ công phải từ -30 đến +60 ngày (bội số 0.5).');
+      return;
+    }
+    if (editingLedger.note.trim().length > 300) {
+      setModalError('Lý do / Ghi chú điều chỉnh không được vượt quá 300 ký tự.');
+      return;
+    }
+
+    if (carry === 0 && editingLedger.originalCarryOverDays > 0) {
+      setZeroConfirm({
+        title: 'Xác nhận đặt Phép tồn bảo lưu về 0',
+        message: `Nhân sự ${editingLedger.staffCode} — ${editingLedger.fullName} hiện đang có ${editingLedger.originalCarryOverDays} ngày phép tồn bảo lưu. Đặt về 0 sẽ trừ thẳng phần phép bảo lưu này khỏi quỹ phép năm ${editingLedger.year} còn lại của nhân sự. Bạn có chắc muốn thực hiện không?`,
+        onConfirm: executeSaveLedger,
+      });
+      return;
+    }
+
+    await executeSaveLedger();
   }
 
   const filteredLeaveRules = useMemo(() => {
@@ -222,6 +361,7 @@ export default function LaborPolicyPage() {
   );
 
   function openEditRuleModal(rule: LeavePolicyRuleDto) {
+    setModalError('');
     setIsNewSubRule(false);
     setEditingRule({
       leaveTypeCode: rule.leaveTypeCode,
@@ -243,11 +383,13 @@ export default function LaborPolicyPage() {
       legalReference: rule.legalReference || '',
       displayOrder: rule.displayOrder,
       isActive: rule.isActive,
+      notifyEmployees: true,
     });
     setRuleModalOpen(true);
   }
 
   function openCreateRuleModal() {
+    setModalError('');
     setIsNewSubRule(true);
     setEditingRule({
       leaveTypeCode: 'personal_paid',
@@ -269,30 +411,154 @@ export default function LaborPolicyPage() {
       legalReference: '',
       displayOrder: 60,
       isActive: true,
+      notifyEmployees: true,
     });
     setRuleModalOpen(true);
   }
 
-  async function handleSaveRule(e: React.FormEvent) {
-    e.preventDefault();
+  async function executeSaveRule() {
     if (!editingRule) return;
     try {
       setBusy(true);
       setError('');
-      const saved = await laborPolicyApi.saveLeaveRuleVersion(editingRule);
+      setModalError('');
+      const saved = await laborPolicyApi.saveLeaveRuleVersion({
+        ...editingRule,
+        isCreate: isNewSubRule,
+      });
       setRuleModalOpen(false);
       setNotice(
-        `Đã lưu phiên bản quy tắc "${saved.name}" (áp dụng từ ${formatDateVi(saved.effectiveFrom)}). Các kỳ lương và đơn nghỉ trước ngày này vẫn giữ nguyên lịch sử cũ.`
+        `Đã lưu phiên bản quy tắc "${saved.name}" (áp dụng từ ${formatDateVi(saved.effectiveFrom)}).${
+          editingRule.notifyEmployees ? ' Đã gửi thông báo đến nhân sự bị ảnh hưởng.' : ''
+        }`
       );
       await loadDashboard(selectedYear);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Không thể lưu quy tắc nghỉ phép.');
+      setModalError(err instanceof Error ? err.message : 'Không thể lưu quy tắc nghỉ phép.');
     } finally {
       setBusy(false);
     }
   }
 
+  async function handleSaveRule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingRule) return;
+    setModalError('');
+
+    const subCode = editingRule.subCode.trim().toLowerCase();
+    const name = editingRule.name.trim();
+    if (!subCode || !/^[a-z0-9_]+$/.test(subCode) || subCode.length > 80) {
+      setModalError('Mã quy tắc (SubCode) chỉ được chứa chữ thường không dấu, chữ số, dấu gạch dưới (_) và tối đa 80 ký tự.');
+      return;
+    }
+    if (!name || name.length > 180) {
+      setModalError('Tên chế độ nghỉ không được để trống và tối đa 180 ký tự.');
+      return;
+    }
+    if (!isEffectiveYearValid(editingRule.effectiveFrom)) {
+      setModalError('Ngày bắt đầu hiệu lực phải nằm trong khoảng năm 2020–2050.');
+      return;
+    }
+    if (
+      Number.isNaN(editingRule.benefitRatePercent) ||
+      editingRule.benefitRatePercent < 0 ||
+      editingRule.benefitRatePercent > 300
+    ) {
+      setModalError('Tỷ lệ hưởng phải nằm trong khoảng 0% đến 300%.');
+      return;
+    }
+    if (editingRule.payerType === 'unpaid' && editingRule.benefitRatePercent !== 0) {
+      setModalError('Chế độ không hưởng lương bắt buộc có tỷ lệ hưởng bằng 0%.');
+      return;
+    }
+    if (editingRule.payerType !== 'unpaid' && editingRule.benefitRatePercent <= 0) {
+      setModalError('Chế độ có hưởng lương hoặc BHXH chi trả phải có tỷ lệ hưởng lớn hơn 0%.');
+      return;
+    }
+
+    const maxReq = editingRule.maxDaysPerRequest;
+    const maxYr = editingRule.maxDaysPerYear;
+    if (maxReq != null) {
+      if (Number.isNaN(maxReq) || maxReq <= 0 || maxReq > 366) {
+        setModalError('Số ngày tối đa mỗi lần phải lớn hơn 0 và không vượt quá 366 ngày.');
+        return;
+      }
+      if (!editingRule.allowHalfDay && !Number.isInteger(maxReq)) {
+        setModalError('Chế độ chỉ cho nghỉ nguyên ngày nên Số ngày tối đa/lần phải là số nguyên.');
+        return;
+      }
+      if (editingRule.allowHalfDay && !isHalfStep(maxReq)) {
+        setModalError('Số ngày tối đa/lần phải là bội số của 0.5 ngày.');
+        return;
+      }
+    }
+    if (maxYr != null) {
+      if (Number.isNaN(maxYr) || maxYr <= 0 || maxYr > 366) {
+        setModalError('Trần tối đa mỗi năm phải lớn hơn 0 và không vượt quá 366 ngày.');
+        return;
+      }
+      if (!editingRule.allowHalfDay && !Number.isInteger(maxYr)) {
+        setModalError('Chế độ chỉ cho nghỉ nguyên ngày nên Trần tối đa/năm phải là số nguyên.');
+        return;
+      }
+      if (editingRule.allowHalfDay && !isHalfStep(maxYr)) {
+        setModalError('Trần tối đa/năm phải là bội số của 0.5 ngày.');
+        return;
+      }
+    }
+    if (maxReq != null && maxYr != null && maxReq > maxYr) {
+      setModalError('Số ngày tối đa mỗi lần không được lớn hơn trần tối đa mỗi năm.');
+      return;
+    }
+    if (editingRule.claimWindowDays != null) {
+      if (
+        !Number.isInteger(editingRule.claimWindowDays) ||
+        editingRule.claimWindowDays < 1 ||
+        editingRule.claimWindowDays > 730
+      ) {
+        setModalError('Thời hạn hưởng từ ngày sự kiện phải là số nguyên từ 1 đến 730 ngày.');
+        return;
+      }
+      if (!editingRule.eventDateLabel?.trim()) {
+        setModalError('Khi thiết lập thời hạn hưởng từ ngày sự kiện, vui lòng nhập Nhãn trường Ngày sự kiện.');
+        return;
+      }
+    }
+    if (
+      !Number.isInteger(editingRule.allowRetroactiveDays) ||
+      editingRule.allowRetroactiveDays < 0 ||
+      editingRule.allowRetroactiveDays > 90
+    ) {
+      setModalError('Số ngày cho phép nộp bổ sung lùi phải là số nguyên từ 0 đến 90 ngày.');
+      return;
+    }
+    if ((editingRule.description?.trim().length ?? 0) > 600) {
+      setModalError('Mô tả hướng dẫn không được vượt quá 600 ký tự.');
+      return;
+    }
+    if ((editingRule.legalReference?.trim().length ?? 0) > 250) {
+      setModalError('Căn cứ văn bản pháp luật không được vượt quá 250 ký tự.');
+      return;
+    }
+    if ((editingRule.eventDateLabel?.trim().length ?? 0) > 120) {
+      setModalError('Nhãn trường Ngày sự kiện không được vượt quá 120 ký tự.');
+      return;
+    }
+
+    if (editingRule.allowRetroactiveDays === 0) {
+      setZeroConfirm({
+        title: 'Xác nhận tắt nộp bổ sung lùi ngày (0 ngày)',
+        message: `Đặt "Cho phép nộp bổ sung lùi = 0" cho chế độ "${name}" sẽ không cho phép nhân viên nộp đơn nghỉ cho các ngày trong quá khứ (chỉ được nộp từ ngày hiện tại trở đi). Bạn có muốn tiếp tục lưu không?`,
+        onConfirm: executeSaveRule,
+      });
+      return;
+    }
+
+    await executeSaveRule();
+  }
+
   function openConfigModal(cfg: LaborPolicyConfigDto) {
+    setModalError('');
     setEditingCfg({
       category: cfg.category,
       policyKey: cfg.policyKey,
@@ -302,21 +568,17 @@ export default function LaborPolicyPage() {
       unit: cfg.unit,
       effectiveFrom: todayStr,
       legalReference: cfg.legalReference || '',
+      notifyEmployees: true,
     });
     setCfgModalOpen(true);
   }
 
-  async function handleSaveConfig(e: React.FormEvent) {
-    e.preventDefault();
+  async function executeSaveConfig(num: number) {
     if (!editingCfg) return;
-    const num = Number(editingCfg.numericValue);
-    if (Number.isNaN(num) || num < 0) {
-      setError('Giá trị số không hợp lệ.');
-      return;
-    }
     try {
       setBusy(true);
       setError('');
+      setModalError('');
       const saved = await laborPolicyApi.saveConfigVersion({
         category: editingCfg.category,
         policyKey: editingCfg.policyKey,
@@ -326,28 +588,151 @@ export default function LaborPolicyPage() {
         unit: editingCfg.unit,
         effectiveFrom: editingCfg.effectiveFrom,
         legalReference: editingCfg.legalReference,
+        notifyEmployees: editingCfg.notifyEmployees,
       });
       setCfgModalOpen(false);
       setNotice(
-        `Đã cập nhật tham số "${saved.displayName}" = ${saved.numericValue} (${UNIT_LABELS[saved.unit] || saved.unit}) có hiệu lực từ ${formatDateVi(saved.effectiveFrom)}.`
+        `Đã cập nhật tham số "${saved.displayName}" = ${saved.numericValue} (${UNIT_LABELS[saved.unit] || saved.unit}) có hiệu lực từ ${formatDateVi(saved.effectiveFrom)}.${
+          editingCfg.notifyEmployees ? ' Đã gửi thông báo đến toàn bộ nhân sự đang hoạt động.' : ''
+        }`
       );
       await loadDashboard(selectedYear);
       if (activeTab === 'annual_quota') {
         await loadLedgers(ledgerYear, ledgerSearch);
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Không thể cập nhật tham số.');
+      setModalError(err instanceof Error ? err.message : 'Không thể cập nhật tham số.');
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleSaveConfig(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingCfg) return;
+    setModalError('');
+
+    const num = Number(editingCfg.numericValue);
+    if (editingCfg.numericValue.trim() === '' || Number.isNaN(num) || num < 0) {
+      setModalError('Giá trị số không hợp lệ.');
+      return;
+    }
+    if (!isEffectiveYearValid(editingCfg.effectiveFrom)) {
+      setModalError('Ngày áp dụng phải nằm trong khoảng năm 2020–2050.');
+      return;
+    }
+    if (editingCfg.legalReference.trim().length > 250) {
+      setModalError('Căn cứ pháp lý / Ghi chú sửa đổi không được vượt quá 250 ký tự.');
+      return;
+    }
+
+    const constraint = CONFIG_CONSTRAINTS[editingCfg.policyKey];
+    if (constraint) {
+      if (num < constraint.min || num > constraint.max) {
+        setModalError(
+          `Giá trị cho "${editingCfg.displayName}" phải nằm trong khoảng từ ${constraint.min} đến ${constraint.max} (${UNIT_LABELS[editingCfg.unit] || editingCfg.unit}).`
+        );
+        return;
+      }
+      if (constraint.integerOnly && !Number.isInteger(num)) {
+        setModalError(`Giá trị cho "${editingCfg.displayName}" phải là số nguyên.`);
+        return;
+      }
+      if (constraint.step === 0.5 && !isHalfStep(num)) {
+        setModalError(`Giá trị cho "${editingCfg.displayName}" phải là bội số của 0.5.`);
+        return;
+      }
+    }
+
+    // Client-side cross-field checks using current active configs
+    const activeMap = new Map((data?.activeConfigs || []).map((c) => [c.policyKey, c.numericValue]));
+    const valOf = (k: string, fallback: number) =>
+      editingCfg.policyKey === k ? num : (activeMap.get(k) ?? fallback);
+
+    if (['standard_hours_per_day', 'ot_cap_daily_hours', 'max_hours_per_week'].includes(editingCfg.policyKey)) {
+      const stdDay = valOf('standard_hours_per_day', 8);
+      const otDaily = valOf('ot_cap_daily_hours', 4);
+      const maxWeek = valOf('max_hours_per_week', 48);
+      if (stdDay + otDaily > 24) {
+        setModalError(`Tổng giờ làm bình thường/ngày (${stdDay}h) và trần OT/ngày (${otDaily}h) không được vượt quá 24 giờ.`);
+        return;
+      }
+      if (maxWeek < stdDay) {
+        setModalError(`Giờ làm tối đa/tuần (${maxWeek}h) không được nhỏ hơn giờ làm bình thường/ngày (${stdDay}h).`);
+        return;
+      }
+    }
+
+    if (['ot_cap_daily_hours', 'ot_cap_monthly_hours', 'ot_cap_yearly_hours', 'ot_cap_yearly_special_hours'].includes(editingCfg.policyKey)) {
+      const otDaily = valOf('ot_cap_daily_hours', 4);
+      const otMonthly = valOf('ot_cap_monthly_hours', 40);
+      const otYearly = valOf('ot_cap_yearly_hours', 200);
+      const otYearlySpecial = valOf('ot_cap_yearly_special_hours', 300);
+      if (otDaily > otMonthly) {
+        setModalError(`Trần OT/ngày (${otDaily}h) không được lớn hơn trần OT/tháng (${otMonthly}h).`);
+        return;
+      }
+      if (otMonthly > otYearly) {
+        setModalError(`Trần OT/tháng (${otMonthly}h) không được lớn hơn trần OT chuẩn/năm (${otYearly}h).`);
+        return;
+      }
+      if (otYearly > otYearlySpecial) {
+        setModalError(`Trần OT chuẩn/năm (${otYearly}h) không được lớn hơn trần OT đặc thù/năm (${otYearlySpecial}h).`);
+        return;
+      }
+    }
+
+    if (['ot_rate_weekday_percent', 'ot_rate_weekend_percent', 'ot_rate_holiday_percent'].includes(editingCfg.policyKey)) {
+      const wd = valOf('ot_rate_weekday_percent', 150);
+      const we = valOf('ot_rate_weekend_percent', 200);
+      const hol = valOf('ot_rate_holiday_percent', 300);
+      if (wd > we) {
+        setModalError(`Hệ số OT ngày thường (${wd}%) không được lớn hơn hệ số OT ngày nghỉ hằng tuần (${we}%).`);
+        return;
+      }
+      if (we > hol) {
+        setModalError(`Hệ số OT ngày nghỉ hằng tuần (${we}%) không được lớn hơn hệ số OT ngày Lễ/Tết (${hol}%).`);
+        return;
+      }
+    }
+
+    if (['annual_base_normal', 'annual_base_hazardous', 'annual_base_special'].includes(editingCfg.policyKey)) {
+      const normal = valOf('annual_base_normal', 12);
+      const hazardous = valOf('annual_base_hazardous', 14);
+      const special = valOf('annual_base_special', 16);
+      if (normal > hazardous) {
+        setModalError(`Phép năm điều kiện bình thường (${normal} ngày) không được lớn hơn mức nặng nhọc/độc hại (${hazardous} ngày).`);
+        return;
+      }
+      if (hazardous > special) {
+        setModalError(`Phép năm mức nặng nhọc/độc hại (${hazardous} ngày) không được lớn hơn mức đặc biệt độc hại (${special} ngày).`);
+        return;
+      }
+    }
+
+    // Prompt confirmation if value === 0 and this key affects downstream business logic
+    if (num === 0 && constraint?.zeroImpact) {
+      setZeroConfirm({
+        title: `Xác nhận đặt "${editingCfg.displayName}" = 0`,
+        message: `${constraint.zeroImpact} Bạn có chắc chắn muốn thực hiện thay đổi này không?`,
+        onConfirm: () => executeSaveConfig(num),
+      });
+      return;
+    }
+
+    await executeSaveConfig(num);
   }
 
   async function handleDeptHazardChange(departmentId: string, level: DepartmentHazardLevel) {
     try {
       setBusy(true);
       setError('');
-      await laborPolicyApi.updateDepartmentHazard(departmentId, level);
-      setNotice('Đã cập nhật mức điều kiện lao động tính phép năm cho Khoa / Phòng.');
+      await laborPolicyApi.updateDepartmentHazard(departmentId, level, notifyDeptHazard);
+      setNotice(
+        `Đã cập nhật mức điều kiện lao động tính phép năm cho Khoa / Phòng.${
+          notifyDeptHazard ? ' Đã gửi thông báo đến nhân sự thuộc Khoa / Phòng này.' : ''
+        }`
+      );
       await Promise.all([loadDashboard(selectedYear), loadLedgers(ledgerYear, ledgerSearch)]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Không thể cập nhật mức độc hại khoa phòng.');
@@ -377,6 +762,18 @@ export default function LaborPolicyPage() {
       setError('Vui lòng nhập tên ngày nghỉ Lễ, Tết.');
       return;
     }
+    if (!isEffectiveYearValid(holDate)) {
+      setError('Ngày nghỉ Lễ, Tết phải nằm trong khoảng năm 2020–2050.');
+      return;
+    }
+    if (holName.trim().length > 180) {
+      setError('Tên ngày nghỉ Lễ, Tết không được vượt quá 180 ký tự.');
+      return;
+    }
+    if (holNote.trim().length > 300) {
+      setError('Ghi chú ngày nghỉ lễ không được vượt quá 300 ký tự.');
+      return;
+    }
     try {
       setBusy(true);
       setError('');
@@ -385,13 +782,19 @@ export default function LaborPolicyPage() {
         name: holName.trim(),
         isCompensatoryDay: holComp,
         note: holNote.trim() || null,
+        notifyEmployees: holNotify,
       });
+      const savedName = holName.trim();
       setHolName('');
       setHolNote('');
       setHolComp(false);
       const yr = Number(holDate.slice(0, 4)) || selectedYear;
       setSelectedYear(yr);
-      setNotice(`Đã lưu ngày nghỉ Lễ / Tết "${holName.trim()}" (${formatDateVi(holDate)}).`);
+      setNotice(
+        `Đã lưu ngày nghỉ Lễ / Tết "${savedName}" (${formatDateVi(holDate)}).${
+          holNotify ? ' Đã gửi thông báo đến toàn bộ nhân sự đang hoạt động.' : ''
+        }`
+      );
       await loadDashboard(yr);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Không thể thêm ngày nghỉ lễ.');
@@ -752,13 +1155,24 @@ export default function LaborPolicyPage() {
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-                <div className="border-b border-slate-200 px-5 py-4">
-                  <h3 className="text-base font-bold text-slate-900">
-                    Phân nhóm điều kiện lao động theo Khoa / Phòng (Điều 113 BLLĐ & TT 11/2020)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Nhân sự thuộc Khoa/Phòng nào sẽ tự động hưởng mức phép năm chuẩn tương ứng (cộng thêm phép thâm niên tự động theo ngày vào làm).
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">
+                      Phân nhóm điều kiện lao động theo Khoa / Phòng (Điều 113 BLLĐ & TT 11/2020)
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Nhân sự thuộc Khoa/Phòng nào sẽ tự động hưởng mức phép năm chuẩn tương ứng (cộng thêm phép thâm niên tự động theo ngày vào làm).
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs font-medium text-teal-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={notifyDeptHazard}
+                      onChange={(e) => setNotifyDeptHazard(e.target.checked)}
+                      className="rounded border-teal-400 text-teal-700"
+                    />
+                    Gửi thông báo tới nhân sự Khoa/Phòng khi đổi mức
+                  </label>
                 </div>
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase text-slate-600">
@@ -1110,11 +1524,11 @@ export default function LaborPolicyPage() {
           {/* TAB 4: PUBLIC HOLIDAYS CALENDAR */}
           {activeTab === 'holidays' && data && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-              <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-                  <div className="flex items-center gap-3">
-                    <h3 className="text-base font-bold text-slate-900">
-                      Danh sách ngày nghỉ Lễ, Tết năm
+              <div className="lg:col-span-2 min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="text-base font-bold text-slate-900 whitespace-nowrap m-0">
+                      Danh sách ngày nghỉ Lễ, Tết
                     </h3>
                     <select
                       value={selectedYear}
@@ -1123,7 +1537,8 @@ export default function LaborPolicyPage() {
                         setSelectedYear(yr);
                         setHolDate(`${yr}-01-01`);
                       }}
-                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-800"
+                      style={{ width: 'auto' }}
+                      className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800"
                     >
                       {[2025, 2026, 2027, 2028, 2029].map((yr) => (
                         <option key={yr} value={yr}>
@@ -1137,7 +1552,7 @@ export default function LaborPolicyPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleSeedStandardHolidays()}
-                    className="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 border border-teal-200 hover:bg-teal-100"
+                    className="shrink-0 whitespace-nowrap rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 border border-teal-200 hover:bg-teal-100"
                   >
                     ⚡ Khởi tạo nhanh Lễ Tết chuẩn {selectedYear}
                   </button>
@@ -1149,50 +1564,52 @@ export default function LaborPolicyPage() {
                     <strong>Khởi tạo nhanh Lễ Tết chuẩn</strong> để tạo tự động.
                   </div>
                 ) : (
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase text-slate-600">
-                      <tr>
-                        <th className="px-5 py-3">Ngày</th>
-                        <th className="px-5 py-3">Tên dịp nghỉ Lễ / Tết</th>
-                        <th className="px-5 py-3">Phân loại</th>
-                        <th className="px-5 py-3 text-right">Xóa</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {data.holidays.map((h) => (
-                        <tr key={h.holidayId} className="hover:bg-slate-50/60">
-                          <td className="px-5 py-3 font-mono font-semibold text-teal-800">
-                            {formatDateVi(h.holidayDate)}
-                          </td>
-                          <td className="px-5 py-3">
-                            <div className="font-medium text-slate-900">{h.name}</div>
-                            {h.note && <div className="text-xs text-slate-500">{h.note}</div>}
-                          </td>
-                          <td className="px-5 py-3">
-                            {h.isCompensatoryDay ? (
-                              <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 border border-amber-200">
-                                Nghỉ bù ngày lễ
-                              </span>
-                            ) : (
-                              <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200">
-                                Lễ chính thức (OT 300%)
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-5 py-3 text-right">
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleDeleteHoliday(h.holidayId, h.name)}
-                              className="text-xs font-medium text-rose-600 hover:underline"
-                            >
-                              Xóa
-                            </button>
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3 whitespace-nowrap">Ngày</th>
+                          <th className="px-4 py-3">Tên dịp nghỉ Lễ / Tết</th>
+                          <th className="px-4 py-3 whitespace-nowrap">Phân loại</th>
+                          <th className="px-4 py-3 text-right whitespace-nowrap">Xóa</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {data.holidays.map((h) => (
+                          <tr key={h.holidayId} className="hover:bg-slate-50/60">
+                            <td className="px-4 py-3 font-mono font-semibold text-teal-800 whitespace-nowrap">
+                              {formatDateVi(h.holidayDate)}
+                            </td>
+                            <td className="px-4 py-3 min-w-[180px]">
+                              <div className="font-medium text-slate-900">{h.name}</div>
+                              {h.note && <div className="text-xs text-slate-500">{h.note}</div>}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              {h.isCompensatoryDay ? (
+                                <span className="inline-flex whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 border border-amber-200">
+                                  Nghỉ bù ngày lễ
+                                </span>
+                              ) : (
+                                <span className="inline-flex whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200">
+                                  Lễ chính thức (OT 300%)
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleDeleteHoliday(h.holidayId, h.name)}
+                                className="text-xs font-medium text-rose-600 hover:underline"
+                              >
+                                Xóa
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
 
@@ -1257,6 +1674,18 @@ export default function LaborPolicyPage() {
                   />
                 </div>
 
+                <label className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/60 p-3 text-xs text-teal-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={holNotify}
+                    onChange={(e) => setHolNotify(e.target.checked)}
+                    className="mt-0.5 rounded border-teal-400 text-teal-700"
+                  />
+                  <span>
+                    <strong className="font-semibold">Thông báo cho toàn bộ nhân sự</strong> khi lưu lịch nghỉ Lễ, Tết này (nhân viên bấm thông báo sẽ mở thẳng trang Lịch nghỉ Lễ).
+                  </span>
+                </label>
+
                 <button
                   type="submit"
                   disabled={busy}
@@ -1283,6 +1712,7 @@ export default function LaborPolicyPage() {
           busy={busy}
         >
           <form onSubmit={handleSaveRule} style={{ padding: '20px 24px 24px' }} className="space-y-4 text-sm">
+            {modalError && <Alert variant="error">{modalError}</Alert>}
             <div className="rounded-lg border border-teal-200 bg-teal-50/60 p-3 text-xs text-teal-900">
               💡 <strong>Cơ chế bảo toàn lịch sử:</strong> Nếu bạn chọn <em>Ngày bắt đầu hiệu lực</em> mới (VD: khi luật mới có hiệu lực), phiên bản cũ sẽ tự động đóng lại ở ngày liền trước và toàn bộ đơn nghỉ / bảng lương cũ vẫn giữ nguyên định mức cũ.
             </div>
@@ -1304,6 +1734,7 @@ export default function LaborPolicyPage() {
                   <option value="maternity">Nghỉ thai sản Nam & Nữ (maternity)</option>
                   <option value="sick">Nghỉ ốm đau & Chăm con ốm (sick)</option>
                   <option value="unpaid">Nghỉ không hưởng lương (unpaid)</option>
+                  <option value="other">Nghỉ chế độ khác (other)</option>
                 </select>
               </div>
 
@@ -1581,6 +2012,27 @@ export default function LaborPolicyPage() {
               />
             </div>
 
+            <label className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50/60 p-3 text-xs text-teal-950 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editingRule.notifyEmployees ?? true}
+                onChange={(e) =>
+                  setEditingRule({ ...editingRule, notifyEmployees: e.target.checked })
+                }
+                className="mt-0.5 rounded border-teal-400 text-teal-700"
+              />
+              <span>
+                <strong className="font-semibold">Thông báo cho nhân sự bị ảnh hưởng khi lưu</strong>
+                <span className="block text-[11px] text-teal-800 mt-0.5">
+                  {editingRule.applicableGender === 'female'
+                    ? 'Chỉ gửi thông báo in-app tới nhân sự nữ đang hoạt động.'
+                    : editingRule.applicableGender === 'male'
+                    ? 'Chỉ gửi thông báo in-app tới nhân sự nam đang hoạt động.'
+                    : 'Gửi thông báo in-app tới toàn bộ nhân sự đang hoạt động (bỏ chọn nếu bạn đang chỉnh sửa liên tiếp nhiều mục).'}
+                </span>
+              </span>
+            </label>
+
             <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
               <button
                 type="button"
@@ -1602,7 +2054,10 @@ export default function LaborPolicyPage() {
       )}
 
       {/* MODAL: UPDATE NUMERIC LABOR CONFIG VERSION */}
-      {cfgModalOpen && editingCfg && (
+      {cfgModalOpen && editingCfg && (() => {
+        const cfgConstraint = CONFIG_CONSTRAINTS[editingCfg.policyKey];
+        const isBooleanCfg = editingCfg.unit === 'boolean';
+        return (
         <Modal
           title={`Cập nhật tham số: ${editingCfg.displayName}`}
           onClose={() => setCfgModalOpen(false)}
@@ -1610,6 +2065,7 @@ export default function LaborPolicyPage() {
           busy={busy}
         >
           <form onSubmit={handleSaveConfig} style={{ padding: '20px 24px 24px' }} className="space-y-4 text-sm">
+            {modalError && <Alert variant="error">{modalError}</Alert>}
             {editingCfg.description && (
               <p className="text-xs text-slate-600">{editingCfg.description}</p>
             )}
@@ -1619,17 +2075,37 @@ export default function LaborPolicyPage() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Giá trị mới ({UNIT_LABELS[editingCfg.unit] || editingCfg.unit}) *
                 </label>
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  step="0.5"
-                  value={editingCfg.numericValue}
-                  onChange={(e) =>
-                    setEditingCfg({ ...editingCfg, numericValue: e.target.value })
-                  }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base font-bold text-teal-800"
-                />
+                {isBooleanCfg ? (
+                  <select
+                    value={editingCfg.numericValue}
+                    onChange={(e) =>
+                      setEditingCfg({ ...editingCfg, numericValue: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-teal-800"
+                  >
+                    <option value="1">1 — Chặn cứng khi vượt trần</option>
+                    <option value="0">0 — Cho phép lưu kèm lý do giải trình</option>
+                  </select>
+                ) : (
+                  <input
+                    type="number"
+                    required
+                    min={cfgConstraint?.min ?? 0}
+                    max={cfgConstraint?.max}
+                    step={cfgConstraint?.step ?? 0.5}
+                    value={editingCfg.numericValue}
+                    onChange={(e) =>
+                      setEditingCfg({ ...editingCfg, numericValue: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base font-bold text-teal-800"
+                  />
+                )}
+                {!isBooleanCfg && cfgConstraint && (
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Khoảng hợp lệ: {cfgConstraint.min} – {cfgConstraint.max} {UNIT_LABELS[editingCfg.unit] || editingCfg.unit}
+                    {cfgConstraint.integerOnly ? ' (số nguyên)' : ''}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1654,6 +2130,7 @@ export default function LaborPolicyPage() {
               </label>
               <input
                 type="text"
+                maxLength={250}
                 value={editingCfg.legalReference}
                 onChange={(e) =>
                   setEditingCfg({ ...editingCfg, legalReference: e.target.value })
@@ -1662,6 +2139,23 @@ export default function LaborPolicyPage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2"
               />
             </div>
+
+            <label className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50/60 p-3 text-xs text-teal-950 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editingCfg.notifyEmployees}
+                onChange={(e) =>
+                  setEditingCfg({ ...editingCfg, notifyEmployees: e.target.checked })
+                }
+                className="mt-0.5 rounded border-teal-400 text-teal-700"
+              />
+              <span>
+                <strong className="font-semibold">Thông báo cho nhân sự bị ảnh hưởng khi lưu</strong>
+                <span className="block text-[11px] text-teal-800 mt-0.5">
+                  Gửi thông báo in-app nêu rõ giá trị cũ → mới, ngày bắt đầu hiệu lực và căn cứ pháp lý.
+                </span>
+              </span>
+            </label>
 
             <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
               <button
@@ -1681,7 +2175,8 @@ export default function LaborPolicyPage() {
             </div>
           </form>
         </Modal>
-      )}
+        );
+      })()}
       {/* MODAL: EDIT STAFF ANNUAL LEAVE LEDGER */}
       {ledgerModalOpen && editingLedger && (
         <Modal
@@ -1691,6 +2186,7 @@ export default function LaborPolicyPage() {
           busy={busy}
         >
           <form onSubmit={handleSaveLedger} style={{ padding: '20px 24px 24px' }} className="space-y-4 text-sm">
+            {modalError && <Alert variant="error">{modalError}</Alert>}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Ghi đè mức điều kiện lao động cá nhân
@@ -1778,6 +2274,47 @@ export default function LaborPolicyPage() {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {/* CONFIRMATION MODAL: ZERO-VALUE IMPACT WARNING */}
+      {zeroConfirm && (
+        <Modal
+          title={zeroConfirm.title}
+          onClose={() => !busy && setZeroConfirm(null)}
+          maxWidth="480px"
+          busy={busy}
+        >
+          <div style={{ padding: '20px 24px 24px' }} className="space-y-4 text-sm">
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-amber-950 leading-relaxed">
+              <div className="font-semibold text-amber-900 mb-1">
+                ⚠️ Cảnh báo ảnh hưởng đến logic vận hành
+              </div>
+              <p className="text-xs text-amber-900">{zeroConfirm.message}</p>
+            </div>
+            <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setZeroConfirm(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  const action = zeroConfirm.onConfirm;
+                  setZeroConfirm(null);
+                  await action();
+                }}
+                className="rounded-lg bg-amber-600 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                {busy ? 'Đang thực hiện...' : 'Vẫn thực hiện'}
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

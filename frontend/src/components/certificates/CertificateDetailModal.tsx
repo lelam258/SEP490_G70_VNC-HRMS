@@ -375,7 +375,7 @@ export default function CertificateDetailModal({
                   {isDegreePrimary ? 'Bỏ bằng chính' : 'Gắn bằng chính'}
                 </button>
               )}
-              {isDegree && !isRejected && onToggleDegreeActive && (
+              {isDegree && !isPendingReview && !isRejected && onToggleDegreeActive && (
                 <button
                   type="button"
                   className={`button text-xs flex items-center gap-1.5 ${
