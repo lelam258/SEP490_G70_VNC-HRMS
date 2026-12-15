@@ -12,4 +12,5 @@ coverage/
 appsettings.Local.json
 *.tsbuildinfo
 .local/
+/demo/
 **/.nuget/

@@ -45,7 +45,8 @@ public sealed class PayrollPeriodsController(IPayrollPeriodService periodService
         if (!PayrollPeriodRules.IsLockedStatus(period.Status))
             throw new AppException(400, "Chỉ xuất Excel MISA cho kỳ lương đã chốt và khóa sổ.");
         var payslips = await db.Payslips.AsNoTracking()
-            .Where(p => p.PayMonth == month && ((p.NetPay ?? 0m) > 0m || (p.GrossPay ?? 0m) > 0m))
+            // Keep earned income even when deductions reduce take-home pay to zero.
+            .Where(p => p.PayMonth == month && p.GrossPay > 0m)
             .OrderBy(p => p.StaffId)
             .ToListAsync(ct);
         if (payslips.Count == 0) throw new AppException(400, "Kỳ lương không có nhân viên nào phát sinh lương > 0đ để xuất Excel MISA.");

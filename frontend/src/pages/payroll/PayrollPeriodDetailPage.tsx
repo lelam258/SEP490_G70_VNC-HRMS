@@ -197,7 +197,7 @@ export default function PayrollPeriodDetailPage() {
     setError('');
     try {
       await payrollPeriodApi.exportMisa(month);
-      setNotice('Đã xuất toàn bộ kỳ lương. Khi nhập MISA chọn dòng tiêu đề 3, đối chiếu mã nhân viên và số tiền. Các khoản công ty đóng để trống; kế toán bổ sung theo thực tế.');
+      setNotice('Đã xuất các nhân viên có phát sinh thu nhập trong kỳ. Khi nhập MISA chọn dòng tiêu đề 3, đối chiếu mã nhân viên và số tiền. Các khoản công ty đóng để trống; kế toán bổ sung theo thực tế.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xuất Excel MISA.');
     } finally {
@@ -1621,7 +1621,7 @@ export default function PayrollPeriodDetailPage() {
               disabled={exportingMisa || loading || !isFinalizedOrLocked || !detail?.payslips.length}
               title="Xuất toàn bộ kỳ lương đã khóa sổ theo mẫu AMIS Kế toán; không áp dụng bộ lọc. Khoản công ty đóng để trống."
             >
-              {exportingMisa ? 'Đang xuất MISA...' : 'Xuất Excel MISA (toàn kỳ)'}
+              {exportingMisa ? 'Đang xuất MISA...' : 'Xuất Excel MISA (có thu nhập)'}
             </button>
 
             <button
