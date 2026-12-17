@@ -2,30 +2,32 @@
   "name": "vnc-hrms-frontend",
   "private": true,
   "version": "0.1.0",
-    "scripts": {
-        "dev": "vite --host 0.0.0.0 --port 5173 --strictPort",
-        "build": "tsc -b && vite build",
-        "test:logout": "node scripts/verify-logout.mjs",
-        "test:permissions": "node scripts/verify-permissions.mjs",
-        "test:leave-rules": "node scripts/verify-leave-rules.mjs",
-        "test:critical-api": "node --test scripts/verify-critical-api.mjs",
-        "preview": "vite preview --host 0.0.0.0 --port 5173 --strictPort"
-    },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173 --strictPort",
+    "build": "tsc -b && vite build",
+    "test:logout": "node scripts/verify-logout.mjs",
+    "test:permissions": "node scripts/verify-permissions.mjs",
+    "test:leave-rules": "node scripts/verify-leave-rules.mjs",
+    "test:business-rules": "node scripts/verify-business-rules.mjs",
+    "test:critical-api": "node --test scripts/verify-critical-api.mjs",
+    "preview": "vite preview --host 0.0.0.0 --port 5173 --strictPort"
+  },
   "type": "module",
   "dependencies": {
+    "@microsoft/signalr": "^11.0.0",
+    "axios": "^1.13.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "axios": "^1.13.0",
-    "zustand": "^5.0.8",
-    "react-router-dom": "^7.9.0"
+    "react-router-dom": "^7.9.0",
+    "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "~5.6.3",
-    "vite": "^6.0.0",
     "tailwindcss": "^4.1.0",
-    "@tailwindcss/vite": "^4.1.0"
+    "typescript": "~5.6.3",
+    "vite": "^6.0.0"
   }
 }

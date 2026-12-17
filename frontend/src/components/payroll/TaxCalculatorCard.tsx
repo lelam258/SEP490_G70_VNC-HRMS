@@ -144,7 +144,7 @@ export default function TaxCalculatorCard({ policy }: TaxCalculatorCardProps) {
               step="1"
               value={dependentCount}
               onChange={e => setDependentCount(Math.max(0, Number(e.target.value) || 0))}
-              className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 pr-14 text-sm text-right font-[tabular-nums] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 box-border"
+              className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 pr-14 text-sm text-right tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500 box-border"
             />
             <span className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400 text-xs font-medium select-none">
               người
@@ -180,7 +180,7 @@ export default function TaxCalculatorCard({ policy }: TaxCalculatorCardProps) {
         </div>
 
         <table className="w-full text-sm">
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-[tabular-nums]">
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 tabular-nums">
             {/* Bước 1: Tổng thu nhập */}
             <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
               <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100 w-12">

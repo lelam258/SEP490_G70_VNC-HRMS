@@ -28,12 +28,31 @@ public static class AuthenticationConfiguration
                 NameClaimType = "name",
                 RoleClaimType = "role"
             };
+            options.Events = new JwtBearerEvents
+            {
+                OnMessageReceived = context =>
+                {
+                    var accessToken = context.Request.Query["access_token"];
+                    var path = context.HttpContext.Request.Path;
+                    if (!string.IsNullOrEmpty(accessToken) &&
+                        path.StartsWithSegments("/hubs/procedure-sessions"))
+                    {
+                        context.Token = accessToken;
+                    }
+                    return Task.CompletedTask;
+                }
+            };
         });
         services.AddAuthorization(options => {
             options.AddPolicy("Admin", policy => policy.RequireAuthenticatedUser().RequireRole(Vnc.HRMS.Security.AccountRoles.Administrator));
             options.AddPolicy("HRManager", policy => policy.RequireAuthenticatedUser().RequireRole(Vnc.HRMS.Security.AccountRoles.HrManager));
             options.AddPolicy("Accountant", policy => policy.RequireAuthenticatedUser().RequireRole(Vnc.HRMS.Security.AccountRoles.Accountant));
-            options.AddPolicy("SelfService", policy => policy.RequireAuthenticatedUser());
+            options.AddPolicy("SelfService", policy => policy.RequireAuthenticatedUser().RequireRole(
+                Vnc.HRMS.Security.AccountRoles.HrManager,
+                Vnc.HRMS.Security.AccountRoles.HrStaff,
+                Vnc.HRMS.Security.AccountRoles.Accountant,
+                Vnc.HRMS.Security.AccountRoles.DepartmentManager,
+                Vnc.HRMS.Security.AccountRoles.MedicalStaff));
         });
         return services;
     }
