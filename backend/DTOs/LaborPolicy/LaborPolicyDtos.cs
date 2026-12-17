@@ -1,0 +1,173 @@
+namespace Vnc.HRMS.DTOs.LaborPolicy;
+
+public sealed record LeavePolicyRuleDto(
+    Guid RuleId,
+    string LeaveTypeCode,
+    string LeaveTypeName,
+    string SubCode,
+    string Name,
+    string? Description,
+    string PayerType,
+    decimal BenefitRatePercent,
+    decimal? MaxDaysPerRequest,
+    decimal? MaxDaysPerYear,
+    string ApplicableGender,
+    string CountingMode,
+    bool AllowHalfDay,
+    bool RequireAttachment,
+    int? ClaimWindowDays,
+    int AllowRetroactiveDays,
+    string? EventDateLabel,
+    DateOnly EffectiveFrom,
+    DateOnly? EffectiveTo,
+    string? LegalReference,
+    int DisplayOrder,
+    bool IsActive);
+
+public sealed record SaveLeavePolicyRuleRequest(
+    string LeaveTypeCode,
+    string SubCode,
+    string Name,
+    string? Description,
+    string PayerType,
+    decimal BenefitRatePercent,
+    decimal? MaxDaysPerRequest,
+    decimal? MaxDaysPerYear,
+    string? ApplicableGender,
+    string CountingMode,
+    bool AllowHalfDay,
+    bool RequireAttachment,
+    int? ClaimWindowDays,
+    int AllowRetroactiveDays,
+    string? EventDateLabel,
+    DateOnly EffectiveFrom,
+    string? LegalReference,
+    int DisplayOrder = 0,
+    bool IsActive = true);
+
+public sealed record ToggleLeaveRuleStatusRequest(bool IsActive);
+
+public sealed record LaborPolicyConfigDto(
+    Guid ConfigId,
+    string Category,
+    string PolicyKey,
+    string DisplayName,
+    string? Description,
+    decimal NumericValue,
+    string Unit,
+    DateOnly EffectiveFrom,
+    DateOnly? EffectiveTo,
+    string? LegalReference,
+    bool IsActive);
+
+public sealed record SaveLaborPolicyConfigRequest(
+    string Category,
+    string PolicyKey,
+    string DisplayName,
+    string? Description,
+    decimal NumericValue,
+    string Unit,
+    DateOnly EffectiveFrom,
+    string? LegalReference);
+
+public sealed record PublicHolidayDto(
+    Guid HolidayId,
+    DateOnly HolidayDate,
+    int Year,
+    string Name,
+    bool IsCompensatoryDay,
+    string? Note,
+    bool IsActive);
+
+public sealed record SavePublicHolidayRequest(
+    DateOnly HolidayDate,
+    string Name,
+    bool IsCompensatoryDay,
+    string? Note);
+
+public sealed record DepartmentHazardDto(
+    Guid DepartmentId,
+    string DeptCode,
+    string Name,
+    string HazardLevel,
+    string Status);
+
+public sealed record UpdateDepartmentHazardRequest(string HazardLevel);
+
+public sealed record StaffLeaveQuotaSummaryDto(
+    Guid StaffId,
+    string StaffCode,
+    string FullName,
+    string? DepartmentName,
+    int Year,
+    string HazardLevel,
+    decimal BaseAnnualDays,
+    decimal ProratedBaseDays,
+    int SeniorityYears,
+    decimal SeniorityBonusDays,
+    decimal CarryOverDays,
+    decimal ManualAdjustmentDays,
+    decimal TotalEntitlementDays,
+    decimal UsedApprovedDays,
+    decimal PendingDays,
+    decimal RemainingDays,
+    decimal MonthlyOvertimeHours,
+    decimal MonthlyOvertimeCapHours,
+    decimal YearlyOvertimeHours,
+    decimal YearlyOvertimeCapHours);
+
+public sealed record ConflictingShiftItemDto(
+    DateOnly Date,
+    string ShiftName,
+    string FacilityName);
+
+public sealed record ConflictingProcedureItemDto(
+    string SlipNumber,
+    DateOnly ProcedureDate,
+    string ServiceName,
+    string Role);
+
+public sealed record LeaveConflictPreviewDto(
+    decimal CalculatedDays,
+    string CountingMode,
+    int ExcludedSundays,
+    IReadOnlyList<string> ExcludedHolidays,
+    string PayerType,
+    decimal BenefitRatePercent,
+    bool RequireAttachment,
+    bool QuotaExceeded,
+    string? QuotaWarning,
+    IReadOnlyList<ConflictingShiftItemDto> ConflictingShifts,
+    IReadOnlyList<ConflictingProcedureItemDto> ConflictingProcedures);
+
+public sealed record StaffLeaveLedgerRowDto(
+    Guid StaffId,
+    string StaffCode,
+    string FullName,
+    string? DepartmentName,
+    string DepartmentHazardLevel,
+    int Year,
+    string? HazardLevelOverride,
+    string EffectiveHazardLevel,
+    decimal CarryOverDays,
+    decimal ManualAdjustmentDays,
+    decimal TotalEntitlementDays,
+    decimal UsedApprovedDays,
+    decimal PendingDays,
+    decimal RemainingDays,
+    string? Note);
+
+public sealed record SaveStaffLeaveLedgerRequest(
+    int Year,
+    string? HazardLevelOverride,
+    decimal CarryOverDays,
+    decimal ManualAdjustmentDays,
+    string? Note);
+
+public sealed record LaborPolicyDashboardDto(
+    IReadOnlyList<LeavePolicyRuleDto> ActiveLeaveRules,
+    IReadOnlyList<LeavePolicyRuleDto> HistoricalLeaveRules,
+    IReadOnlyList<LaborPolicyConfigDto> ActiveConfigs,
+    IReadOnlyList<LaborPolicyConfigDto> HistoricalConfigs,
+    IReadOnlyList<PublicHolidayDto> Holidays,
+    IReadOnlyList<DepartmentHazardDto> Departments);

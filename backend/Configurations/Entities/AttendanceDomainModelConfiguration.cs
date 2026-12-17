@@ -72,6 +72,11 @@ public static class AttendanceDomainModelConfiguration
             entity.Property(x => x.StaffId).HasColumnName("staff_id").HasColumnType("uniqueidentifier");
             entity.Property(x => x.DepartmentId).HasColumnName("department_id").HasColumnType("uniqueidentifier");
             entity.Property(x => x.LeaveType).HasColumnName("leave_type").HasColumnType("nvarchar(50)");
+            entity.Property(x => x.PolicyRuleId).HasColumnName("policy_rule_id").HasColumnType("uniqueidentifier");
+            entity.Property(x => x.PolicySubCode).HasColumnName("policy_sub_code").HasColumnType("nvarchar(80)");
+            entity.Property(x => x.HalfDaySession).HasColumnName("half_day_session").HasColumnType("nvarchar(20)").HasDefaultValue("full");
+            entity.Property(x => x.EventDate).HasColumnName("event_date").HasColumnType("date");
+            entity.Property(x => x.PayerTypeSnapshot).HasColumnName("payer_type_snapshot").HasColumnType("nvarchar(30)");
             entity.Property(x => x.StartDate).HasColumnName("start_date").HasColumnType("date");
             entity.Property(x => x.EndDate).HasColumnName("end_date").HasColumnType("date");
             entity.Property(x => x.TotalDays).HasColumnName("total_days").HasColumnType("decimal(4,1)");
@@ -127,5 +132,92 @@ public static class AttendanceDomainModelConfiguration
         modelBuilder.Entity<AttendanceRecord>().HasOne<OnCallShift>().WithMany().HasForeignKey(x => x.OnCallShiftId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<AttendanceRecord>().HasIndex(x => new { x.WorkDate, x.DepartmentId, x.ValidationStatus }).HasDatabaseName("IX_attendance_records_work_date");
         modelBuilder.Entity<AttendanceRecord>().HasIndex(x => new { x.StaffCode, x.WorkDate }).HasDatabaseName("IX_attendance_records_staff_code_work_date");
+
+        {
+            var entity = modelBuilder.Entity<LeavePolicyRule>();
+            entity.ToTable("leave_policy_rules", "dbo");
+            entity.HasKey(x => x.RuleId);
+            entity.Property(x => x.RuleId).HasColumnName("rule_id").HasColumnType("uniqueidentifier").HasDefaultValueSql("NEWID()");
+            entity.Property(x => x.LeaveTypeCode).HasColumnName("leave_type_code").HasMaxLength(50);
+            entity.Property(x => x.SubCode).HasColumnName("sub_code").HasMaxLength(80);
+            entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(180);
+            entity.Property(x => x.Description).HasColumnName("description").HasMaxLength(600);
+            entity.Property(x => x.PayerType).HasColumnName("payer_type").HasMaxLength(30).HasDefaultValue("employer");
+            entity.Property(x => x.BenefitRatePercent).HasColumnName("benefit_rate_percent").HasColumnType("decimal(5,2)").HasDefaultValue(100m);
+            entity.Property(x => x.MaxDaysPerRequest).HasColumnName("max_days_per_request").HasColumnType("decimal(5,1)");
+            entity.Property(x => x.MaxDaysPerYear).HasColumnName("max_days_per_year").HasColumnType("decimal(5,1)");
+            entity.Property(x => x.ApplicableGender).HasColumnName("applicable_gender").HasMaxLength(15).HasDefaultValue("all");
+            entity.Property(x => x.CountingMode).HasColumnName("counting_mode").HasMaxLength(25).HasDefaultValue("working_days");
+            entity.Property(x => x.AllowHalfDay).HasColumnName("allow_half_day").HasDefaultValue(true);
+            entity.Property(x => x.RequireAttachment).HasColumnName("require_attachment").HasDefaultValue(false);
+            entity.Property(x => x.ClaimWindowDays).HasColumnName("claim_window_days");
+            entity.Property(x => x.AllowRetroactiveDays).HasColumnName("allow_retroactive_days").HasDefaultValue(0);
+            entity.Property(x => x.EventDateLabel).HasColumnName("event_date_label").HasMaxLength(120);
+            entity.Property(x => x.EffectiveFrom).HasColumnName("effective_from").HasColumnType("date");
+            entity.Property(x => x.EffectiveTo).HasColumnName("effective_to").HasColumnType("date");
+            entity.Property(x => x.LegalReference).HasColumnName("legal_reference").HasMaxLength(250);
+            entity.Property(x => x.DisplayOrder).HasColumnName("display_order").HasDefaultValue(0);
+            entity.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            entity.Property(x => x.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.HasIndex(x => new { x.SubCode, x.EffectiveFrom }).HasDatabaseName("IX_leave_policy_rules_sub_code_effective");
+        }
+        modelBuilder.Entity<LeaveRequest>().HasOne<LeavePolicyRule>().WithMany().HasForeignKey(x => x.PolicyRuleId).OnDelete(DeleteBehavior.Restrict);
+
+        {
+            var entity = modelBuilder.Entity<LaborPolicyConfig>();
+            entity.ToTable("labor_policy_configs", "dbo");
+            entity.HasKey(x => x.ConfigId);
+            entity.Property(x => x.ConfigId).HasColumnName("config_id").HasColumnType("uniqueidentifier").HasDefaultValueSql("NEWID()");
+            entity.Property(x => x.Category).HasColumnName("category").HasMaxLength(40);
+            entity.Property(x => x.PolicyKey).HasColumnName("policy_key").HasMaxLength(80);
+            entity.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(180);
+            entity.Property(x => x.Description).HasColumnName("description").HasMaxLength(600);
+            entity.Property(x => x.NumericValue).HasColumnName("numeric_value").HasColumnType("decimal(10,2)");
+            entity.Property(x => x.Unit).HasColumnName("unit").HasMaxLength(25).HasDefaultValue("days");
+            entity.Property(x => x.EffectiveFrom).HasColumnName("effective_from").HasColumnType("date");
+            entity.Property(x => x.EffectiveTo).HasColumnName("effective_to").HasColumnType("date");
+            entity.Property(x => x.LegalReference).HasColumnName("legal_reference").HasMaxLength(250);
+            entity.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            entity.Property(x => x.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.HasIndex(x => new { x.PolicyKey, x.EffectiveFrom }).HasDatabaseName("IX_labor_policy_configs_key_effective");
+        }
+
+        {
+            var entity = modelBuilder.Entity<PublicHoliday>();
+            entity.ToTable("public_holidays", "dbo");
+            entity.HasKey(x => x.HolidayId);
+            entity.Property(x => x.HolidayId).HasColumnName("holiday_id").HasColumnType("uniqueidentifier").HasDefaultValueSql("NEWID()");
+            entity.Property(x => x.HolidayDate).HasColumnName("holiday_date").HasColumnType("date");
+            entity.Property(x => x.Year).HasColumnName("year");
+            entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(180);
+            entity.Property(x => x.IsCompensatoryDay).HasColumnName("is_compensatory_day").HasDefaultValue(false);
+            entity.Property(x => x.Note).HasColumnName("note").HasMaxLength(300);
+            entity.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.HasIndex(x => x.HolidayDate).IsUnique().HasDatabaseName("IX_public_holidays_date");
+        }
+
+        {
+            var entity = modelBuilder.Entity<StaffAnnualLeaveLedger>();
+            entity.ToTable("staff_annual_leave_ledgers", "dbo");
+            entity.HasKey(x => x.LedgerId);
+            entity.Property(x => x.LedgerId).HasColumnName("ledger_id").HasColumnType("uniqueidentifier").HasDefaultValueSql("NEWID()");
+            entity.Property(x => x.StaffId).HasColumnName("staff_id").HasColumnType("uniqueidentifier");
+            entity.Property(x => x.Year).HasColumnName("year");
+            entity.Property(x => x.HazardLevelOverride).HasColumnName("hazard_level_override").HasMaxLength(30);
+            entity.Property(x => x.CarryOverDays).HasColumnName("carry_over_days").HasColumnType("decimal(5,1)").HasDefaultValue(0m);
+            entity.Property(x => x.ManualAdjustmentDays).HasColumnName("manual_adjustment_days").HasColumnType("decimal(5,1)").HasDefaultValue(0m);
+            entity.Property(x => x.Note).HasColumnName("note").HasMaxLength(300);
+            entity.Property(x => x.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.HasIndex(x => new { x.StaffId, x.Year }).IsUnique().HasDatabaseName("IX_staff_annual_leave_ledgers_staff_year");
+            entity.HasOne<Vnc.HRMS.Models.Employees.Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Cascade);
+        }
     }
 }

@@ -13,6 +13,7 @@ public static class OrganizationModelConfiguration
         department.Property(x => x.DeptCode).HasColumnName("dept_code").HasMaxLength(20);
         department.Property(x => x.Name).HasColumnName("name").HasMaxLength(100);
         department.Property(x => x.ManagerId).HasColumnName("manager_id");
+        department.Property(x => x.HazardLevel).HasColumnName("hazard_level").HasMaxLength(30).HasDefaultValue("normal_12");
         department.Property(x => x.Status).HasColumnName("status").HasMaxLength(20).HasDefaultValue("active");
         department.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
         department.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");

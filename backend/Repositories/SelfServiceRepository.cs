@@ -52,6 +52,9 @@ public sealed class SelfServiceRepository(AppDbContext db) : ISelfServiceReposit
     public Task<Staff?> FindStaffByUserIdAsync(Guid userId, CancellationToken ct)
         => db.Staff.SingleOrDefaultAsync(x => x.UserId == userId, ct);
 
+    public Task<bool> IsActiveDepartmentAsync(Guid departmentId, CancellationToken ct)
+        => db.Departments.AnyAsync(x => x.DepartmentId == departmentId && x.Status == "active", ct);
+
     public Task<User?> FindUserByIdAsync(Guid userId, CancellationToken ct)
         => db.Users.SingleOrDefaultAsync(x => x.UserId == userId, ct);
 
@@ -113,18 +116,36 @@ public sealed class SelfServiceRepository(AppDbContext db) : ISelfServiceReposit
         var leaveTypeMap = await db.LeaveTypes.AsNoTracking()
             .ToDictionaryAsync(t => t.Code, t => t.Name, StringComparer.OrdinalIgnoreCase, ct);
 
-        return list.Select(x => new LeaveRequestSummaryDto(
-            x.RequestId,
-            x.LeaveType,
-            leaveTypeMap.TryGetValue(x.LeaveType, out var typeName) ? typeName : GetLeaveTypeName(x.LeaveType),
-            x.StartDate,
-            x.EndDate,
-            x.TotalDays ?? 0,
-            x.Reason,
-            x.AttachmentUrl,
-            x.Status ?? "pending",
-            x.CreatedAt
-        )).ToList();
+        var ruleIds = list.Where(x => x.PolicyRuleId.HasValue).Select(x => x.PolicyRuleId!.Value).Distinct().ToList();
+        var ruleNameMap = ruleIds.Count > 0
+            ? await db.LeavePolicyRules.AsNoTracking()
+                .Where(r => ruleIds.Contains(r.RuleId))
+                .ToDictionaryAsync(r => r.RuleId, r => r.Name, ct)
+            : new Dictionary<Guid, string>();
+
+        return list.Select(x =>
+        {
+            var baseName = leaveTypeMap.TryGetValue(x.LeaveType, out var typeName) ? typeName : GetLeaveTypeName(x.LeaveType);
+            var ruleName = x.PolicyRuleId.HasValue && ruleNameMap.TryGetValue(x.PolicyRuleId.Value, out var rn) ? rn : null;
+            return new LeaveRequestSummaryDto(
+                x.RequestId,
+                x.LeaveType,
+                baseName,
+                x.StartDate,
+                x.EndDate,
+                x.TotalDays ?? 0,
+                x.Reason,
+                x.AttachmentUrl,
+                x.Status ?? "pending",
+                x.CreatedAt,
+                x.PolicyRuleId,
+                x.PolicySubCode,
+                ruleName,
+                x.HalfDaySession,
+                x.EventDate,
+                x.PayerTypeSnapshot
+            );
+        }).ToList();
     }
 
     public Task<LeaveRequest?> FindLeaveRequestByIdAsync(Guid requestId, CancellationToken ct)
@@ -137,6 +158,9 @@ public sealed class SelfServiceRepository(AppDbContext db) : ISelfServiceReposit
 
         var leaveTypeEntity = await db.LeaveTypes.AsNoTracking().FirstOrDefaultAsync(t => t.Code == lr.LeaveType, ct);
         var leaveTypeName = leaveTypeEntity?.Name ?? GetLeaveTypeName(lr.LeaveType);
+        var ruleName = lr.PolicyRuleId.HasValue
+            ? await db.LeavePolicyRules.AsNoTracking().Where(r => r.RuleId == lr.PolicyRuleId.Value).Select(r => r.Name).FirstOrDefaultAsync(ct)
+            : null;
 
         string? approverName = null;
         if (lr.ApprovedBy.HasValue)
@@ -164,8 +188,34 @@ public sealed class SelfServiceRepository(AppDbContext db) : ISelfServiceReposit
             lr.ApprovedAt,
             lr.RejectedReason,
             lr.CreatedAt,
-            lr.UpdatedAt
+            lr.UpdatedAt,
+            lr.PolicyRuleId,
+            lr.PolicySubCode,
+            ruleName,
+            lr.HalfDaySession,
+            lr.EventDate,
+            lr.PayerTypeSnapshot
         );
+    }
+
+    public async Task<(HashSet<DateOnly> PublishedWeekMondays, HashSet<DateOnly> ScheduledWorkDates)> GetPublishedWorkScheduleAsync(
+        Guid staffId, Guid departmentId, DateOnly startDate, DateOnly endDate, CancellationToken ct)
+    {
+        var firstMonday = LeaveRules.MondayOf(startDate);
+        var lastMonday = LeaveRules.MondayOf(endDate);
+        // Tuần đang mở lại để chỉnh sửa vẫn dùng bản lịch đã công bố trước đó.
+        var mondays = await db.ScheduleWeeks.AsNoTracking()
+            .Where(w => w.DepartmentId == departmentId && w.Monday >= firstMonday && w.Monday <= lastMonday
+                && (w.Published || w.PublishedSnapshot != null))
+            .Select(w => w.Monday)
+            .ToListAsync(ct);
+
+        var plans = await Vnc.HRMS.Services.PublishedAttendancePlans.Load(db, startDate, endDate, ct);
+        var workDates = plans
+            .Where(p => p.StaffId == staffId && p.Shift is "morning" or "afternoon")
+            .Select(p => p.Date)
+            .ToHashSet();
+        return (mondays.ToHashSet(), workDates);
     }
 
     public Task<bool> HasOverlappingLeaveAsync(

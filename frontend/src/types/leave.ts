@@ -9,6 +9,12 @@ export interface LeaveRequestSummary {
   requestId: string;
   leaveType: string;
   leaveTypeName: string;
+  policyRuleId?: string | null;
+  policySubCode?: string | null;
+  policyRuleName?: string | null;
+  halfDaySession?: 'full' | 'morning' | 'afternoon' | null;
+  eventDate?: string | null;
+  payerTypeSnapshot?: 'employer' | 'social_insurance' | 'unpaid' | null;
   startDate: string;
   endDate: string;
   totalDays: number;
@@ -27,6 +33,9 @@ export interface LeaveRequestDetail extends LeaveRequestSummary {
 
 export interface CreateLeaveRequestInput {
   leaveType: string;
+  policyRuleId?: string | null;
+  halfDaySession?: 'full' | 'morning' | 'afternoon';
+  eventDate?: string | null;
   startDate: string;
   endDate: string;
   reason: string;
