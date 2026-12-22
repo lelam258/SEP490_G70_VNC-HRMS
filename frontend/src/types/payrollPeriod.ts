@@ -60,6 +60,9 @@ export interface PayslipSummaryItem {
   eveningDutyCount?: number;
   noonDutyRate?: number;
   eveningDutyRate?: number;
+  siteId?: string | null;
+  siteCode?: string | null;
+  siteName?: string | null;
 }
 
 export interface PayslipAllowanceItem {
@@ -96,6 +99,9 @@ export interface PayslipDetail {
   payMonth: string;
   status: string | null;
   isLocked: boolean;
+  siteId?: string | null;
+  siteCode?: string | null;
+  siteName?: string | null;
   contractCode: string | null;
   contractType: string | null;
   salaryType: string | null;

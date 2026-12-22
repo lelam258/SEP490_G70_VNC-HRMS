@@ -12,9 +12,11 @@ import type {
 } from '../types/payrollPeriod';
 
 export const payrollPeriodApi = {
-  exportMisa: async (month: string): Promise<void> => {
+  exportMisa: async (month: string, siteCode?: string): Promise<void> => {
+    const normalizedSite = siteCode && siteCode !== 'all' ? siteCode.trim().toUpperCase() : undefined;
     // ArrayBuffer keeps JSON validation errors readable by the shared interceptor.
     const res = await axiosClient.get(`/payroll/periods/${month}/export-misa.xlsx`, {
+      params: normalizedSite ? { siteCode: normalizedSite } : undefined,
       responseType: 'arraybuffer',
       transformResponse: [(data, headers) => {
         if (String(headers['content-type']).includes('json') && data instanceof ArrayBuffer) {
@@ -28,7 +30,7 @@ export const payrollPeriodApi = {
     }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `BangLuong_MISA_${month}.xlsx`;
+    link.download = normalizedSite ? `BangLuong_MISA_${normalizedSite}_${month}.xlsx` : `BangLuong_MISA_${month}.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();

@@ -21,10 +21,11 @@ public static class PayslipPdfGenerator
 
     public static byte[] Generate(PayslipDetailDto detail)
     {
+        var extraOtherDeduction = Math.Max(0m, detail.OtherDeduction - detail.UnionFeeDeduction);
         var totalDeductions = detail.InsuranceDeduction
             + detail.UnionFeeDeduction
             + detail.TaxDeduction
-            + detail.OtherDeduction;
+            + extraOtherDeduction;
 
         var monthLabel = FormatMonthLabel(detail.PayMonth);
         var exportedAt = TimeZoneInfo.ConvertTimeFromUtc(
@@ -175,9 +176,12 @@ public static class PayslipPdfGenerator
                         {
                             list.Spacing(4);
 
-                            if (detail.Deductions.Count > 0)
+                            var nonTaxDeductions = detail.Deductions
+                                .Where(d => !string.Equals(d.DeductionType, "tax", StringComparison.OrdinalIgnoreCase))
+                                .ToList();
+                            if (nonTaxDeductions.Count > 0)
                             {
-                                foreach (var d in detail.Deductions)
+                                foreach (var d in nonTaxDeductions)
                                 {
                                     var label = d.RatePercent.HasValue
                                         ? $"{d.DeductionName} ({FormatNum(d.RatePercent.Value)}%)"
@@ -192,8 +196,8 @@ public static class PayslipPdfGenerator
                                     false, detail.InsuranceDeduction > 0 ? "#BE123C" : "#334155");
                                 if (detail.UnionFeeDeduction > 0)
                                     AmountRow(list, "Đoàn phí công đoàn", $"-{FormatVnd(detail.UnionFeeDeduction)}", false, "#BE123C");
-                                if (detail.OtherDeduction > 0)
-                                    AmountRow(list, "Khấu trừ khác", $"-{FormatVnd(detail.OtherDeduction)}", false, "#BE123C");
+                                if (extraOtherDeduction > 0)
+                                    AmountRow(list, "Khấu trừ khác", $"-{FormatVnd(extraOtherDeduction)}", false, "#BE123C");
                             }
 
                             list.Item().PaddingTop(4).LineHorizontal(0.5f).LineColor("#E2E8F0");

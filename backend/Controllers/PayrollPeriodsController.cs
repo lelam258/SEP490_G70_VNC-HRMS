@@ -35,7 +35,7 @@ public sealed class PayrollPeriodsController(IPayrollPeriodService periodService
         => periodService.GetPeriodDetailAsync(month, ct);
 
     [HttpGet("{month}/export-misa.xlsx")]
-    public async Task<IActionResult> ExportMisa(string month, [FromServices] AppDbContext db,
+    public async Task<IActionResult> ExportMisa(string month, [FromQuery] string? siteCode, [FromServices] AppDbContext db,
         [FromServices] IAuditLogHelper audit, CancellationToken ct)
     {
         // Read a consistent snapshot even if another accountant reopens the period.
@@ -44,11 +44,33 @@ public sealed class PayrollPeriodsController(IPayrollPeriodService periodService
             ?? throw new AppException(404, "Không tìm thấy kỳ lương.");
         if (!PayrollPeriodRules.IsLockedStatus(period.Status))
             throw new AppException(400, "Chỉ xuất Excel MISA cho kỳ lương đã chốt và khóa sổ.");
-        var payslips = await db.Payslips.AsNoTracking()
-            .Where(p => p.PayMonth == month && ((p.NetPay ?? 0m) > 0m || (p.GrossPay ?? 0m) > 0m))
+
+        var normalizedSiteCode = string.IsNullOrWhiteSpace(siteCode) || string.Equals(siteCode.Trim(), "all", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : siteCode.Trim().ToUpperInvariant();
+        Guid? filterSiteId = null;
+        if (normalizedSiteCode is not null)
+        {
+            var targetSite = await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.SiteCode == normalizedSiteCode, ct)
+                ?? throw new AppException(400, $"Không tìm thấy cơ sở '{normalizedSiteCode}'.");
+            filterSiteId = targetSite.SiteId;
+        }
+
+        var payslipQuery = db.Payslips.AsNoTracking()
+            .Where(p => p.PayMonth == month && ((p.NetPay ?? 0m) > 0m || (p.GrossPay ?? 0m) > 0m));
+        if (filterSiteId.HasValue)
+        {
+            var siteStaffIds = db.Staff.AsNoTracking().Where(s => s.SiteId == filterSiteId.Value).Select(s => s.StaffId);
+            payslipQuery = payslipQuery.Where(p => siteStaffIds.Contains(p.StaffId));
+        }
+
+        var payslips = await payslipQuery
             .OrderBy(p => p.StaffId)
             .ToListAsync(ct);
-        if (payslips.Count == 0) throw new AppException(400, "Kỳ lương không có nhân viên nào phát sinh lương > 0đ để xuất Excel MISA.");
+        if (payslips.Count == 0)
+            throw new AppException(400, normalizedSiteCode is not null
+                ? $"Cơ sở {normalizedSiteCode} không có nhân viên nào phát sinh lương > 0đ để xuất Excel MISA."
+                : "Kỳ lương không có nhân viên nào phát sinh lương > 0đ để xuất Excel MISA.");
         var ids = payslips.Select(p => p.StaffId).ToArray();
         var staff = await db.Staff.AsNoTracking().Where(p => ids.Contains(p.StaffId)).ToDictionaryAsync(p => p.StaffId, ct);
         var positions = await db.Positions.AsNoTracking().ToDictionaryAsync(p => p.PositionId, p => p.Name, ct);
@@ -71,14 +93,17 @@ public sealed class PayrollPeriodsController(IPayrollPeriodService periodService
         }
         var bytes = PayrollMisaExport.Write(month, rows);
         audit.Log("export_misa", "PayrollLock", period.LockId, null, new {
-            payMonth = month, employeeCount = payslips.Count,
+            payMonth = month, siteCode = normalizedSiteCode ?? "ALL", employeeCount = payslips.Count,
             totalGross = payslips.Sum(p => p.GrossPay ?? 0m), totalNet = payslips.Sum(p => p.NetPay ?? 0m),
             templateVersion = "amis-fixed-23-v2",
             sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"BangLuong_MISA_{month}.xlsx");
+        var fileName = normalizedSiteCode is not null
+            ? $"BangLuong_MISA_{normalizedSiteCode}_{month}.xlsx"
+            : $"BangLuong_MISA_{month}.xlsx";
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
 
     [HttpPost]

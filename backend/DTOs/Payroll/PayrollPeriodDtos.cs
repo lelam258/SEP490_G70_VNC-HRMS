@@ -73,7 +73,10 @@ public sealed record PayslipSummaryItemDto(
     decimal NoonDutyCount = 0m,
     decimal EveningDutyCount = 0m,
     decimal NoonDutyRate = 50_000m,
-    decimal EveningDutyRate = 100_000m
+    decimal EveningDutyRate = 100_000m,
+    Guid? SiteId = null,
+    string? SiteCode = null,
+    string? SiteName = null
 );
 
 public sealed record PayslipAllowanceItemDto(
@@ -146,7 +149,10 @@ public sealed record PayslipDetailDto(
     List<PayslipDeductionItemDto> Deductions,
     List<Vnc.HRMS.Services.Rules.TaxBracketBreakdownItem> TaxBrackets,
     string? TaxCalculationNote,
-    List<PayslipAllowanceItemDto>? OvertimeItems = null
+    List<PayslipAllowanceItemDto>? OvertimeItems = null,
+    Guid? SiteId = null,
+    string? SiteCode = null,
+    string? SiteName = null
 );
 
 public sealed record ReviewPayslipRequest(

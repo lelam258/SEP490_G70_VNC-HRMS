@@ -184,6 +184,7 @@ export default function PayrollPeriodDetailPage() {
 
   const [detail, setDetail] = useState<PayrollPeriodDetail | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [siteFilter, setSiteFilter] = useState('all');
   const [departmentFilter, setDepartmentFilter] = useState('all');
   const [exceptionFilter, setExceptionFilter] = useState('all');
   const [loading, setLoading] = useState(true);
@@ -196,8 +197,10 @@ export default function PayrollPeriodDetailPage() {
     setExportingMisa(true);
     setError('');
     try {
-      await payrollPeriodApi.exportMisa(month);
-      setNotice('Đã xuất toàn bộ kỳ lương. Khi nhập MISA chọn dòng tiêu đề 3, đối chiếu mã nhân viên và số tiền. Các khoản công ty đóng để trống; kế toán bổ sung theo thực tế.');
+      const targetSite = siteFilter !== 'all' ? siteFilter : undefined;
+      await payrollPeriodApi.exportMisa(month, targetSite);
+      const scopeLabel = targetSite ? `Cơ sở ${targetSite}` : 'toàn bộ kỳ lương';
+      setNotice(`Đã xuất ${scopeLabel}. Khi nhập MISA chọn dòng tiêu đề 3, đối chiếu mã nhân viên và số tiền. Các khoản công ty đóng để trống; kế toán bổ sung theo thực tế.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xuất Excel MISA.');
     } finally {
@@ -290,7 +293,7 @@ export default function PayrollPeriodDetailPage() {
     }
   };
 
-  // Task 70: Tính lương tháng tự động (Cơ sở 1)
+  // Task 70: Tính lương tháng tự động (Toàn phòng khám: CS1 & CS2)
   const handleCalculatePayroll = async () => {
     if (!month) return;
     setEditingRowId(null);
@@ -301,7 +304,7 @@ export default function PayrollPeriodDetailPage() {
       const updated = await payrollPeriodApi.calculatePeriod(month);
       setDetail(updated);
       setNotice(
-        `Đã tính lương tự động (Cơ sở 1) cho ${updated.employeeCount} nhân sự kỳ ${formatMonthDisplay(
+        `Đã tính lương tự động toàn phòng khám (CS1 & CS2) cho ${updated.employeeCount} nhân sự kỳ ${formatMonthDisplay(
           month
         )}. Tổng thực lĩnh: ${formatVnd(updated.totalNetPay)}.`
       );
@@ -650,14 +653,36 @@ export default function PayrollPeriodDetailPage() {
     };
   }, [inlineDraft, inlineBaseRef]);
 
+  const siteOptions = useMemo(() => {
+    const slips = detail?.payslips ?? [];
+    const map = new Map<string, { code: string; label: string; count: number; totalNet: number }>();
+    slips.forEach((p) => {
+      const code = p.siteCode || 'OTHER';
+      const label = code === 'CS1' ? 'Cơ sở 1' : code === 'CS2' ? 'Cơ sở 2' : (p.siteName || 'Chưa phân cơ sở');
+      const existing = map.get(code);
+      if (existing) {
+        existing.count += 1;
+        existing.totalNet += p.netPay || 0;
+      } else {
+        map.set(code, { code, label, count: 1, totalNet: p.netPay || 0 });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
+  }, [detail?.payslips]);
+
+  const siteScopedPayslips = useMemo(() => {
+    const slips = detail?.payslips ?? [];
+    if (siteFilter === 'all') return slips;
+    return slips.filter((p) => (p.siteCode || 'OTHER') === siteFilter);
+  }, [detail?.payslips, siteFilter]);
+
   const departments = useMemo(() => {
-    if (!detail?.payslips) return [];
     const set = new Set<string>();
-    detail.payslips.forEach((p) => {
+    siteScopedPayslips.forEach((p) => {
       if (p.departmentName) set.add(p.departmentName);
     });
     return Array.from(set).sort();
-  }, [detail?.payslips]);
+  }, [siteScopedPayslips]);
 
   const reviewStats = useMemo(() => {
     const slips = detail?.payslips ?? [];
@@ -665,12 +690,12 @@ export default function PayrollPeriodDetailPage() {
     const reviewed = slips.filter((p) => p.reviewStatus === 'reviewed').length;
     const pending = slips.filter((p) => !p.reviewStatus || p.reviewStatus === 'pending').length;
     const flagged = slips.filter((p) => p.reviewStatus?.startsWith('needs_')).length;
-    return { total, reviewed, pending, flagged };
+    const negativeNet = slips.filter((p) => (p.netPay || 0) < 0).length;
+    return { total, reviewed, pending, flagged, negativeNet };
   }, [detail?.payslips]);
 
   const filteredPayslips = useMemo(() => {
-    if (!detail?.payslips) return [];
-    return detail.payslips.filter((p) => {
+    return siteScopedPayslips.filter((p) => {
       if (departmentFilter !== 'all' && p.departmentName !== departmentFilter) {
         return false;
       }
@@ -678,10 +703,11 @@ export default function PayrollPeriodDetailPage() {
       if (exceptionFilter === 'pending_review' && p.reviewStatus !== 'pending') return false;
       if (exceptionFilter === 'reviewed' && p.reviewStatus !== 'reviewed') return false;
       if (exceptionFilter === 'needs_fix' && !p.reviewStatus?.startsWith('needs_')) return false;
+      if (exceptionFilter === 'negative_net' && (p.netPay || 0) >= 0) return false;
       if (exceptionFilter === 'no_contract' && p.hasContract) return false;
       if (exceptionFilter === 'unconfirmed_attendance' && p.attendanceConfirmed) return false;
       if (exceptionFilter === 'unconfirmed_procedure' && p.procedureConfirmed) return false;
-      if (exceptionFilter === 'has_exception' && p.hasContract && p.attendanceConfirmed && p.procedureConfirmed) {
+      if (exceptionFilter === 'has_exception' && p.hasContract && p.attendanceConfirmed && p.procedureConfirmed && (p.netPay || 0) >= 0) {
         return false;
       }
 
@@ -690,29 +716,32 @@ export default function PayrollPeriodDetailPage() {
         return (
           p.staffName?.toLowerCase().includes(q) ||
           p.staffCode?.toLowerCase().includes(q) ||
-          p.departmentName?.toLowerCase().includes(q)
+          p.departmentName?.toLowerCase().includes(q) ||
+          p.siteCode?.toLowerCase().includes(q)
         );
       }
 
       return true;
     });
-  }, [detail?.payslips, departmentFilter, exceptionFilter, searchTerm]);
+  }, [siteScopedPayslips, departmentFilter, exceptionFilter, searchTerm]);
 
   const metrics = useMemo(() => {
-    if (!detail?.payslips) {
-      return { totalGross: 0, totalDeductions: 0, totalNet: detail?.totalNetPay || 0 };
-    }
-    const totalGross = detail.payslips.reduce((acc, p) => acc + (p.grossPay || 0), 0);
-    const totalDeductions = detail.payslips.reduce(
+    const slips = siteScopedPayslips;
+    const totalGross = slips.reduce((acc, p) => acc + (p.grossPay || 0), 0);
+    const totalDeductions = slips.reduce(
       (acc, p) => acc + (p.insuranceDeduction || 0) + (p.otherDeduction || 0) + (p.taxDeduction || 0),
       0
     );
+    const totalNet = siteFilter === 'all'
+      ? (detail?.totalNetPay ?? slips.reduce((acc, p) => acc + (p.netPay || 0), 0))
+      : slips.reduce((acc, p) => acc + (p.netPay || 0), 0);
     return {
+      employeeCount: slips.length,
       totalGross,
       totalDeductions,
-      totalNet: detail.totalNetPay,
+      totalNet,
     };
-  }, [detail]);
+  }, [siteScopedPayslips, siteFilter, detail?.totalNetPay]);
 
   const handleExportCsv = () => {
     if (!detail) return;
@@ -724,6 +753,7 @@ export default function PayrollPeriodDetailPage() {
       return;
     }
     const header = [
+      'Cơ sở',
       'Mã nhân viên',
       'Họ và tên',
       'Khoa phòng',
@@ -746,6 +776,7 @@ export default function PayrollPeriodDetailPage() {
     ];
 
     const rows = exportablePayslips.map((p) => [
+      `"${p.siteCode || ''}"`,
       `"${p.staffCode || ''}"`,
       `"${p.staffName || ''}"`,
       `"${p.departmentName || ''}"`,
@@ -772,7 +803,8 @@ export default function PayrollPeriodDetailPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `BangLuong_CS1_${detail.payMonth}_${todayVn()}.csv`);
+    const siteTag = siteFilter !== 'all' ? siteFilter : 'ToanPhongKham';
+    link.setAttribute('download', `BangLuong_${siteTag}_${detail.payMonth}_${todayVn()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -814,12 +846,28 @@ export default function PayrollPeriodDetailPage() {
                 />
               )}
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 flex-wrap">
+              {r.siteCode && (
+                <span
+                  className={`text-[10px] font-semibold px-1.5 py-0.2 rounded border ${
+                    r.siteCode === 'CS2'
+                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                      : 'bg-teal-50 text-teal-700 border-teal-200'
+                  }`}
+                >
+                  {r.siteCode}
+                </span>
+              )}
               <span className="font-mono">{r.staffCode || '—'}</span>
               {r.departmentName && <span>· {r.departmentName}</span>}
               {!r.hasContract && (
                 <span className="text-[10px] text-rose-600 bg-rose-50 px-1 rounded border border-rose-200">
                   Thiếu HĐ
+                </span>
+              )}
+              {(r.netPay || 0) < 0 && (
+                <span className="text-[10px] text-rose-700 bg-rose-50 px-1 rounded border border-rose-200 font-medium">
+                  Âm lương
                 </span>
               )}
             </div>
@@ -1216,7 +1264,7 @@ export default function PayrollPeriodDetailPage() {
             </button>
             <span className="text-slate-300 text-xs">/</span>
             <span className="text-[10px] font-bold uppercase tracking-widest text-teal-700">
-              QUẢN LÝ LƯƠNG &amp; ĐÃI NGỘ • CƠ SỞ 1
+              QUẢN LÝ LƯƠNG &amp; ĐÃI NGỘ • {siteFilter === 'CS1' ? 'CƠ SỞ 1' : siteFilter === 'CS2' ? 'CƠ SỞ 2' : 'TOÀN PHÒNG KHÁM (CS1 & CS2)'}
             </span>
           </div>
 
@@ -1258,7 +1306,7 @@ export default function PayrollPeriodDetailPage() {
                 }
                 onClick={() => void handleCalculatePayroll()}
                 disabled={calculating || confirming}
-                title="Tính toán lại toàn bộ bảng lương Cơ sở 1 từ dữ liệu công, ca trực và thủ thuật"
+                title="Tính toán lại toàn bộ bảng lương toàn phòng khám (CS1 & CS2) từ dữ liệu công, ca trực và thủ thuật"
               >
                 <Icon name="refresh" size={13} />
                 <span>{calculating ? 'Đang tính…' : hasPayslips ? 'Tính lại lương' : 'Tính lương tháng'}</span>
@@ -1439,15 +1487,72 @@ export default function PayrollPeriodDetailPage() {
             </div>
           </div>
 
+          {/* Site Filter Strip (Toàn phòng khám / CS1 / CS2) */}
+          {siteOptions.length > 0 && (
+            <div className="px-4 py-2 border-b border-slate-200/70 bg-white flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSiteFilter('all');
+                    setDepartmentFilter('all');
+                  }}
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    siteFilter === 'all'
+                      ? 'bg-teal-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                  }`}
+                >
+                  <span>Tất cả cơ sở</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${siteFilter === 'all' ? 'bg-white/20 text-white' : 'bg-white text-slate-600'}`}>
+                    {detail.employeeCount || 0}
+                  </span>
+                </button>
+                {siteOptions.map((s) => (
+                  <button
+                    key={s.code}
+                    type="button"
+                    onClick={() => {
+                      setSiteFilter(s.code);
+                      setDepartmentFilter('all');
+                    }}
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      siteFilter === s.code
+                        ? s.code === 'CS2'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'bg-teal-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                    }`}
+                  >
+                    <span>{s.label}</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${siteFilter === s.code ? 'bg-white/20 text-white' : 'bg-white text-slate-600'}`}>
+                      {s.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {siteFilter === 'all' && siteOptions.length > 1 && (
+                <div className="text-[11px] text-slate-500 flex items-center gap-3 flex-wrap">
+                  {siteOptions.map((s) => (
+                    <span key={s.code}>
+                      <strong className={s.code === 'CS2' ? 'text-indigo-700' : 'text-teal-700'}>{s.label}:</strong>{' '}
+                      <span className="tabular-nums font-medium text-slate-700">{formatVnd(s.totalNet)}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Lower Strip: 4 Compact Financial Metrics with Hairline Dividers */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             <div className="px-4 py-3 border-b sm:border-r lg:border-b-0 border-slate-200/70">
               <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
-                Nhân sự Cơ sở 1
+                {siteFilter === 'CS1' ? 'Nhân sự Cơ sở 1' : siteFilter === 'CS2' ? 'Nhân sự Cơ sở 2' : 'Tổng nhân sự (CS1 & CS2)'}
               </span>
               <div className="mt-1 flex items-baseline gap-2 flex-wrap">
                 <span className="text-lg font-bold text-slate-900 tabular-nums">
-                  {detail.employeeCount || 0} nhân sự
+                  {metrics.employeeCount} nhân sự
                 </span>
                 {reviewStats.flagged > 0 && (
                   <span className="text-xs text-rose-600 font-medium">
@@ -1576,18 +1681,20 @@ export default function PayrollPeriodDetailPage() {
               <option value="pending_review">Chờ rà soát</option>
               <option value="reviewed">Đã rà soát</option>
               <option value="needs_fix">Gắn cờ cần hiệu chỉnh</option>
+              <option value="negative_net">Âm thực lĩnh (&lt; 0đ)</option>
               <option value="has_exception">Có cảnh báo dữ liệu</option>
               <option value="no_contract">Thiếu HĐLĐ</option>
               <option value="unconfirmed_attendance">Chưa chốt công</option>
               <option value="unconfirmed_procedure">Chưa duyệt thủ thuật</option>
             </select>
 
-            {(searchTerm || departmentFilter !== 'all' || exceptionFilter !== 'all') && (
+            {(searchTerm || siteFilter !== 'all' || departmentFilter !== 'all' || exceptionFilter !== 'all') && (
               <button
                 type="button"
                 className="h-9 px-2.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1"
                 onClick={() => {
                   setSearchTerm('');
+                  setSiteFilter('all');
                   setDepartmentFilter('all');
                   setExceptionFilter('all');
                 }}
@@ -1618,10 +1725,14 @@ export default function PayrollPeriodDetailPage() {
               type="button"
               className="h-9 px-3.5 rounded-lg border border-emerald-600 text-emerald-700 dark:text-emerald-400 text-xs font-medium disabled:opacity-50"
               onClick={() => void handleExportMisa()}
-              disabled={exportingMisa || loading || !isFinalizedOrLocked || !detail?.payslips.length}
-              title="Xuất toàn bộ kỳ lương đã khóa sổ theo mẫu AMIS Kế toán; không áp dụng bộ lọc. Khoản công ty đóng để trống."
+              disabled={exportingMisa || loading || !isFinalizedOrLocked || !siteScopedPayslips.length}
+              title="Xuất Excel theo mẫu AMIS Kế toán cho cơ sở đang chọn (hoặc toàn kỳ khi chọn Tất cả cơ sở). Khoản công ty đóng để trống."
             >
-              {exportingMisa ? 'Đang xuất MISA...' : 'Xuất Excel MISA (toàn kỳ)'}
+              {exportingMisa
+                ? 'Đang xuất MISA...'
+                : siteFilter !== 'all'
+                  ? `Xuất Excel MISA (${siteFilter})`
+                  : 'Xuất Excel MISA (toàn kỳ)'}
             </button>
 
             <button
@@ -1660,9 +1771,9 @@ export default function PayrollPeriodDetailPage() {
             rows={filteredPayslips}
             rowKey={(r) => r.payslipId}
             emptyMessage={
-              searchTerm || departmentFilter !== 'all' || exceptionFilter !== 'all'
+              searchTerm || siteFilter !== 'all' || departmentFilter !== 'all' || exceptionFilter !== 'all'
                 ? 'Không có nhân sự nào phù hợp với bộ lọc.'
-                : 'Kỳ lương chưa có dữ liệu. Nhấn "Tính lương tháng (CS1)" để hệ thống tổng hợp tự động.'
+                : 'Kỳ lương chưa có dữ liệu. Nhấn "Tính lương tháng" để hệ thống tổng hợp tự động cho Cơ sở 1 & Cơ sở 2.'
             }
           />
         )}
@@ -1675,7 +1786,9 @@ export default function PayrollPeriodDetailPage() {
           subtitle={
             <span>
               Nhân viên: <strong className="text-slate-800">{selectedSummary.staffName}</strong> (
-              {selectedSummary.staffCode}) · {selectedSummary.departmentName || 'Chưa phân khoa'} · Kỳ{' '}
+              {selectedSummary.staffCode})
+              {selectedSummary.siteCode ? ` · ${selectedSummary.siteCode === 'CS1' ? 'Cơ sở 1' : selectedSummary.siteCode === 'CS2' ? 'Cơ sở 2' : selectedSummary.siteCode}` : ''}
+              {' '}· {selectedSummary.departmentName || 'Chưa phân khoa'} · Kỳ{' '}
               {formatMonthDisplay(detail.payMonth)}
             </span>
           }
@@ -2104,7 +2217,7 @@ export default function PayrollPeriodDetailPage() {
                 Bạn có chắc chắn muốn chốt và khóa bảng lương chính thức không?
               </div>
               <p className="text-amber-800/90">
-                Sau khi khóa sổ, toàn bộ {detail.employeeCount} phiếu lương của Cơ sở 1 sẽ chuyển sang chế độ chỉ đọc
+                Sau khi khóa sổ, toàn bộ {detail.employeeCount} phiếu lương toàn phòng khám (CS1 &amp; CS2) sẽ chuyển sang chế độ chỉ đọc
                 và cho phép nhân viên xem phiếu lương chính thức.
               </p>
             </div>
@@ -2125,12 +2238,12 @@ export default function PayrollPeriodDetailPage() {
               <div className="flex justify-between border-t border-slate-200 pt-1.5">
                 <span className="text-slate-600">Tổng nhân sự / Tổng Gross:</span>
                 <strong className="text-slate-800">
-                  {detail.employeeCount} người · {formatVnd(metrics.totalGross)}
+                  {detail.employeeCount} người · {formatVnd(detail.totalGrossPay)}
                 </strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Tổng Thực lĩnh chi trả (Net Pay):</span>
-                <strong className="text-emerald-700">{formatVnd(metrics.totalNet)}</strong>
+                <strong className="text-emerald-700">{formatVnd(detail.totalNetPay)}</strong>
               </div>
             </div>
 
@@ -2142,7 +2255,7 @@ export default function PayrollPeriodDetailPage() {
                 id="finalize-note"
                 rows={2}
                 className="w-full p-2.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 resize-none"
-                placeholder="VD: Đã đối chiếu xong toàn bộ chấm công và hoa hồng Cơ sở 1..."
+                placeholder="VD: Đã đối chiếu xong toàn bộ chấm công và hoa hồng Cơ sở 1 & Cơ sở 2..."
                 value={finalizeNote}
                 onChange={(e) => setFinalizeNote(e.target.value)}
                 disabled={finalizing}

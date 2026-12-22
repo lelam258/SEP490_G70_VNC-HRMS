@@ -9,7 +9,7 @@ namespace Vnc.HRMS.Repositories.Interfaces;
 public sealed record PayrollCalculationContext(
     bool AttendanceLocked,
     bool ProceduresVerified,
-    List<Staff> ActiveCs1Staff,
+    List<Staff> ActiveStaff,
     Dictionary<Guid, Contract> ActiveContractsByStaff,
     Dictionary<Guid, Position> PositionsById,
     Dictionary<Guid, Department> DepartmentsById,

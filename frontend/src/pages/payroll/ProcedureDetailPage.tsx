@@ -270,6 +270,16 @@ export default function ProcedureDetailPage() {
   const canShowEditButton =
     (detail.canEdit && !isReviewerRole) ||
     (isAccountant && (detail.status === 'pending' || detail.status === 'hr_checked') && !detail.isPeriodLocked);
+  const hasAssignedMachine = Boolean(
+    detail.assignedMachineId || detail.assignedMachineName || detail.activeOrLatestSession
+  );
+  const shouldShowMachineSection =
+    detail.serviceExecutionMode === 'machine_required' ||
+    (detail.serviceExecutionMode === 'machine_optional' && hasAssignedMachine) ||
+    Boolean(detail.activeOrLatestSession);
+  const canShowMachineSimulatorButton =
+    shouldShowMachineSection &&
+    (detail.status === 'verified' || detail.status === 'in_progress');
 
   return (
     <div className="space-y-4 workspace-content-page procedure-detail-page">
@@ -344,9 +354,7 @@ export default function ProcedureDetailPage() {
             </button>
           )}
 
-          {detail.serviceExecutionMode &&
-            detail.serviceExecutionMode !== 'manual' &&
-            (detail.status === 'verified' || detail.status === 'in_progress') && (
+          {canShowMachineSimulatorButton && (
               <Link
                 to="/machine-simulator"
                 target="_blank"
@@ -411,9 +419,7 @@ export default function ProcedureDetailPage() {
       {notice && <Alert variant="success">{notice}</Alert>}
 
       {/* Live Machine Execution Session Banner (Real-time SignalR sync) */}
-      {(detail.activeOrLatestSession ||
-        detail.assignedMachineName ||
-        (detail.serviceExecutionMode && detail.serviceExecutionMode !== 'manual')) && (() => {
+      {shouldShowMachineSection && (() => {
         const ses = detail.activeOrLatestSession;
         void liveTick;
         const elapsedSec = ses ? computeLiveElapsedSeconds(ses, clockOffsetMs) : 0;

@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Vnc.HRMS.Configurations;
 using Vnc.HRMS.Hubs;
 using Vnc.HRMS.Middlewares;
+using Vnc.HRMS.Persistence;
 using Vnc.HRMS.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -35,7 +38,24 @@ if (app.Configuration.GetValue("BootstrapOnly", false)) {
     await scope.ServiceProvider.GetRequiredService<BootstrapService>().InitializeAsync(CancellationToken.None);
     return;
 }
+if (app.Configuration.GetValue("AutoMigrateOnStartup", false)) {
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+    if (!string.IsNullOrWhiteSpace(app.Configuration["Bootstrap:Username"])
+        && !string.IsNullOrWhiteSpace(app.Configuration["Bootstrap:Password"])) {
+        await scope.ServiceProvider.GetRequiredService<BootstrapService>().InitializeAsync(CancellationToken.None);
+    }
+}
+var forwardedHeadersOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+forwardedHeadersOptions.KnownNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeadersOptions);
 app.UseMiddleware<GlobalExceptionMiddleware>();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseRouting();
 app.UseCors();
 app.UseAuthentication();
@@ -58,6 +78,24 @@ app.MapHub<ProcedureSessionHub>("/hubs/procedure-sessions", options =>
         | Microsoft.AspNetCore.Http.Connections.HttpTransportType.ServerSentEvents
         | Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
 });
+var spaIndexPath = string.IsNullOrWhiteSpace(app.Environment.WebRootPath)
+    ? null
+    : Path.Combine(app.Environment.WebRootPath, "index.html");
+if (!string.IsNullOrWhiteSpace(spaIndexPath) && File.Exists(spaIndexPath))
+{
+    app.MapFallback(async context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api")
+            || context.Request.Path.StartsWithSegments("/hubs")
+            || context.Request.Path.StartsWithSegments("/swagger"))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        context.Response.ContentType = "text/html; charset=utf-8";
+        await context.Response.SendFileAsync(spaIndexPath);
+    });
+}
 await app.RunAsync();
 
 public partial class Program { }

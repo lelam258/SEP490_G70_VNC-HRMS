@@ -256,9 +256,11 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             where ps.PayMonth == payMonth
             join s in db.Staff.AsNoTracking() on ps.StaffId equals s.StaffId into staffJoin
             from s in staffJoin.DefaultIfEmpty()
+            join si in db.Sites.AsNoTracking() on s.SiteId equals si.SiteId into siteJoin
+            from si in siteJoin.DefaultIfEmpty()
             join d in db.Departments.AsNoTracking() on ps.DepartmentId equals d.DepartmentId into deptJoin
             from d in deptJoin.DefaultIfEmpty()
-            orderby s != null ? s.StaffCode : "", ps.StaffName
+            orderby si != null ? si.SiteCode : "", s != null ? s.StaffCode : "", ps.StaffName
             select new
             {
                 ps.PayslipId,
@@ -267,6 +269,9 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
                 StaffName = ps.StaffName ?? (s != null ? s.FullName : null),
                 PositionId = s != null ? s.PositionId : (Guid?)null,
                 DepartmentName = d != null ? d.Name : null,
+                SiteId = s != null ? s.SiteId : (Guid?)null,
+                SiteCode = si != null ? si.SiteCode : null,
+                SiteName = si != null ? si.Name : null,
                 WorkDays = ps.WorkDays ?? 0m,
                 OnCallDays = ps.OnCallDays ?? 0m,
                 BasePay = ps.BasePay ?? 0m,
@@ -384,7 +389,10 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
                 resolvedNoonCount,
                 resolvedEveningCount,
                 noonDutyRate,
-                eveningDutyRate
+                eveningDutyRate,
+                p.SiteId,
+                p.SiteCode,
+                p.SiteName
             );
         }).ToList();
 
@@ -420,14 +428,15 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
 
         var (attendanceLocked, proceduresVerified) = await GetPeriodReadinessAsync(payMonth, ct);
 
-        var cs1Site = await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.SiteCode == "CS1", ct);
         // Tài khoản quản trị hệ thống không phải nhân sự hưởng lương nên không đưa vào bảng lương.
+        // Tổng hợp toàn bộ nhân sự đang làm việc trên tất cả cơ sở đang hoạt động (CS1, CS2, ...).
+        var activeSiteIds = db.Sites.Where(si => si.Status == "active").Select(si => si.SiteId);
         var adminUserIds = db.Users.Where(u => u.Role == "admin").Select(u => u.UserId);
-        var activeCs1Staff = await db.Staff.AsNoTracking()
+        var activeStaff = await db.Staff.AsNoTracking()
             .Where(s => s.Status == "active"
                 && s.DateJoined <= monthEnd
                 && (s.DateLeft == null || s.DateLeft >= monthStart)
-                && (cs1Site == null || s.SiteId == cs1Site.SiteId || s.SiteId == null)
+                && (s.SiteId == null || activeSiteIds.Contains(s.SiteId.Value))
                 && !adminUserIds.Contains(s.UserId))
             .OrderBy(s => s.StaffCode)
             .ToListAsync(ct);
@@ -444,7 +453,7 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             db.Payslips.RemoveRange(adminPayslips);
         }
 
-        var staffIds = activeCs1Staff.Select(s => s.StaffId).ToHashSet();
+        var staffIds = activeStaff.Select(s => s.StaffId).ToHashSet();
 
         var activeContracts = await db.Contracts.AsNoTracking()
             .Where(c => c.Status == "active" && staffIds.Contains(c.StaffId))
@@ -536,7 +545,7 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         return new PayrollCalculationContext(
             AttendanceLocked: attendanceLocked,
             ProceduresVerified: proceduresVerified,
-            ActiveCs1Staff: activeCs1Staff,
+            ActiveStaff: activeStaff,
             ActiveContractsByStaff: contractsByStaff,
             PositionsById: positionsById,
             DepartmentsById: departmentsById,
@@ -600,6 +609,9 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
 
         var staff = await db.Staff.AsNoTracking().SingleOrDefaultAsync(s => s.StaffId == ps.StaffId, ct);
+        var site = staff?.SiteId is Guid sSiteId
+            ? await db.Sites.AsNoTracking().SingleOrDefaultAsync(si => si.SiteId == sSiteId, ct)
+            : null;
         var dept = ps.DepartmentId.HasValue
             ? await db.Departments.AsNoTracking().SingleOrDefaultAsync(d => d.DepartmentId == ps.DepartmentId.Value, ct)
             : (staff?.DepartmentId is Guid sDeptId
@@ -818,7 +830,10 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             Deductions: deductions,
             TaxBrackets: formulaResult.Step5_BracketBreakdowns.ToList(),
             TaxCalculationNote: formulaResult.Step4_Note ?? formulaResult.Step5_Note,
-            OvertimeItems: split.OvertimeItems
+            OvertimeItems: split.OvertimeItems,
+            SiteId: site?.SiteId,
+            SiteCode: site?.SiteCode,
+            SiteName: site?.Name
         );
     }
 

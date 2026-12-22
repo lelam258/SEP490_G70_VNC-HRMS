@@ -123,8 +123,11 @@ export default function MyPayslipsPage() {
       setDownloadingPdf(false);
     }
   };
+  const extraOtherDeduction = payslip
+    ? Math.max(0, payslip.otherDeduction - payslip.unionFeeDeduction)
+    : 0;
   const totalDeductions = payslip
-    ? payslip.insuranceDeduction + payslip.unionFeeDeduction + payslip.taxDeduction + payslip.otherDeduction
+    ? payslip.insuranceDeduction + payslip.unionFeeDeduction + payslip.taxDeduction + extraOtherDeduction
     : 0;
 
   // Tách trợ cấp thai sản BHXH ra khỏi danh sách phụ cấp thường để hiển thị rõ ràng
@@ -546,18 +549,20 @@ export default function MyPayslipsPage() {
                       2. Các khoản khấu trừ &amp; Thuế TNCN
                     </div>
                     <div className="p-3.5 space-y-2 text-xs flex-1">
-                      {payslip.deductions.length > 0 ? (
-                        payslip.deductions.map((d) => (
-                          <div key={d.payslipDeductionId} className="flex justify-between gap-2">
-                            <span className="text-slate-700">
-                              {d.deductionName}
-                              {d.ratePercent != null ? ` (${d.ratePercent}%)` : ''}
-                            </span>
-                            <span className="font-medium text-rose-700 tabular-nums">
-                              -{formatVnd(d.amount)}
-                            </span>
-                          </div>
-                        ))
+                      {payslip.deductions.filter((d) => d.deductionType !== 'tax').length > 0 ? (
+                        payslip.deductions
+                          .filter((d) => d.deductionType !== 'tax')
+                          .map((d) => (
+                            <div key={d.payslipDeductionId} className="flex justify-between gap-2">
+                              <span className="text-slate-700">
+                                {d.deductionName}
+                                {d.ratePercent != null ? ` (${d.ratePercent}%)` : ''}
+                              </span>
+                              <span className="font-medium text-rose-700 tabular-nums">
+                                -{formatVnd(d.amount)}
+                              </span>
+                            </div>
+                          ))
                       ) : (
                         <>
                           <div className="flex justify-between gap-2">
@@ -574,11 +579,11 @@ export default function MyPayslipsPage() {
                               </span>
                             </div>
                           )}
-                          {payslip.otherDeduction > 0 && (
+                          {extraOtherDeduction > 0 && (
                             <div className="flex justify-between gap-2">
                               <span className="text-slate-700">Khấu trừ khác</span>
                               <span className="font-medium text-rose-700 tabular-nums">
-                                -{formatVnd(payslip.otherDeduction)}
+                                -{formatVnd(extraOtherDeduction)}
                               </span>
                             </div>
                           )}

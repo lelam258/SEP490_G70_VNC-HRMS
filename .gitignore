@@ -10,6 +10,11 @@ coverage/
 .env.*
 !.env.example
 appsettings.Local.json
+appsettings.Production.json
 *.tsbuildinfo
 .local/
 **/.nuget/
+backend/wwwroot/
+deploy/publish/
+deploy/*.zip
+deploy/*.sql

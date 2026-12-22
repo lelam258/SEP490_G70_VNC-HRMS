@@ -485,7 +485,7 @@ public sealed partial class PayrollPeriodService(
             policyBhxhUnpaidThreshold = await policyService.GetConfigValueAsync("bhxh_unpaid_days_threshold", monthEnd, 14m, ct);
         }
 
-        foreach (var staff in ctx.ActiveCs1Staff)
+        foreach (var staff in ctx.ActiveStaff)
         {
             var att = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
                 monthStart,
@@ -818,8 +818,8 @@ public sealed partial class PayrollPeriodService(
         auditHelper.Log("calculate", "PayrollLock", entity.LockId, null, new
         {
             entity.PayMonth,
-            Scope = "CS1",
-            StaffCount = ctx.ActiveCs1Staff.Count,
+            Scope = "ALL",
+            StaffCount = ctx.ActiveStaff.Count,
             CalculatedBy = userId,
             CalculatedAt = now
         });
@@ -1190,7 +1190,7 @@ public sealed partial class PayrollPeriodService(
             ?? throw new AppException(404, $"Không tìm thấy phiếu lương trong kỳ {normalizedMonth}.");
 
         var ctx = await repository.LoadCalculationContextAsync(normalizedMonth, ct);
-        var staff = ctx.ActiveCs1Staff.FirstOrDefault(s => s.StaffId == payslip.StaffId);
+        var staff = ctx.ActiveStaff.FirstOrDefault(s => s.StaffId == payslip.StaffId);
         ctx.ActiveContractsByStaff.TryGetValue(payslip.StaffId, out var contract);
 
         // Bảo hiểm và phương pháp thuế lấy theo lịch sử lương của tháng này, không theo mức lương hiện tại.
