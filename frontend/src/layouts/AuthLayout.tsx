@@ -40,12 +40,6 @@ export default function AuthLayout({
             </Link>
           )}
 
-          {/* Pill Badge */}
-          <div className="auth-pill-badge">
-            <span className="auth-pill-indicator" />
-            <span>CỔNG THÔNG TIN NHÂN SỰ</span>
-          </div>
-
           {/* Title & Description */}
           <h1 className="auth-heading">{title}</h1>
           <p className="auth-subheading">{description}</p>
