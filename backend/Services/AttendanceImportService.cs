@@ -125,9 +125,11 @@ public sealed class AttendanceImportService(AppDbContext db, AttendanceAccess ac
             && (string.IsNullOrEmpty(errorCode) || x.ErrorCode == errorCode
                 || (errorCode == "closed_period" && lockedReason is not null && x.AttendanceId is null && x.ValidationStatus != "excluded"))).ToArray();
         page = Math.Clamp(page, 1, 100000); pageSize = Math.Clamp(pageSize, 1, 100);
+        var missingScheduleCount = all.Count(IsMissingScheduleWarning);
         return new {
             batch = Summary(batch), version, lockedReason,
             sourceAvailable = batch.OriginalFile != null, employeeBlocks = all.Select(x => x.DeviceEnrollId).Distinct().Count(),
+            missingScheduleCount,
             counts = new { valid = all.Count(x => x.ValidationStatus == "valid"), warning = all.Count(x => x.ValidationStatus == "warning"),
                 error = all.Count(x => x.ValidationStatus == "error"), duplicate = all.Count(x => x.ValidationStatus == "duplicate"),
                 excluded = all.Count(x => x.ValidationStatus == "excluded"), committed = all.Count(x => x.AttendanceId != null) },
@@ -184,7 +186,21 @@ public sealed class AttendanceImportService(AppDbContext db, AttendanceAccess ac
         return new { message = "Đã loại dòng khỏi đợt nhập và kiểm tra lại các dòng còn lại. Dữ liệu gốc được giữ nguyên." };
     }
 
-    public async Task<object> Commit(ClaimsPrincipal user, Guid id, string version, bool includeWarnings, CancellationToken ct)
+    private static bool IsMissingScheduleWarning(AttendanceImportRow row)
+        => row.AttendanceId is null
+           && row.ValidationStatus == "warning"
+           && row.ShiftType == "main"
+           && row.ErrorCode == "needs_reconciliation"
+           && row.ValidationNote is not null
+           && row.ValidationNote.Contains("Chưa có lịch đã công bố", StringComparison.OrdinalIgnoreCase);
+
+    public async Task<object> Commit(
+        ClaimsPrincipal user,
+        Guid id,
+        string version,
+        bool includeWarnings,
+        CancellationToken ct,
+        bool autoCreateTemporarySchedule = false)
     {
         AttendanceAccess.RequireHrStaff(user);
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
@@ -194,29 +210,194 @@ public sealed class AttendanceImportService(AppDbContext db, AttendanceAccess ac
         await Validate(batch, rows, ct);
         Totals(batch, rows);
         if (version != BatchVersion(batch, rows)) throw new AppException(409, "Dữ liệu hoặc kết quả đối chiếu đã thay đổi. Tải lại bản xem trước và xác nhận lại trước khi lưu.");
+
+        var (start, end) = AttendanceRules.Month(batch.PayMonth);
+        var existingPlans = await PublishedPlans(start, end, ct);
+        var plansByStaffDay = existingPlans.ToLookup(x => (x.StaffId, x.Date));
+        var approvedLeaves = await db.LeaveRequests.AsNoTracking()
+            .Where(x => x.Status == "approved" && x.StartDate <= end && x.EndDate >= start)
+            .ToArrayAsync(ct);
+        var leaveByStaff = approvedLeaves.ToLookup(x => x.StaffId);
+
         var created = 0;
+        var tempSchedulesCreated = 0;
+        var skippedDraftWeeks = 0;
+        var actorId = AttendanceAccess.Actor(user);
+        var nowUtc = access.Now.UtcDateTime;
+
         var staffIds = rows.Where(x => x.StaffId.HasValue).Select(x => x.StaffId!.Value).Distinct().ToArray();
         var employees = await db.Staff.AsNoTracking().Where(x => staffIds.Contains(x.StaffId)).ToDictionaryAsync(x => x.StaffId, ct);
-        foreach (var row in rows.Where(x => x.AttendanceId is null && (x.ValidationStatus == "valid" || (includeWarnings && x.ValidationStatus == "warning")))) {
+        var deptNames = await db.Departments.AsNoTracking().ToDictionaryAsync(d => d.DepartmentId, d => d.Name, ct);
+
+        // Cache weeks and coverages during commit to avoid duplicate inserts in the same transaction
+        var weekCache = new Dictionary<(Guid DeptId, DateOnly Monday), ScheduleWeek>();
+        var coverageCache = new Dictionary<(Guid FacilityId, Guid DeptId), ScheduleCoverage>();
+
+        var rowsToCommit = rows.Where(x =>
+            x.AttendanceId is null
+            && (x.ValidationStatus == "valid"
+                || (includeWarnings && x.ValidationStatus == "warning")
+                || (autoCreateTemporarySchedule && IsMissingScheduleWarning(x)))).ToArray();
+
+        foreach (var row in rowsToCommit)
+        {
             var staff = employees[row.StaffId!.Value];
+            var workDate = row.WorkDate!.Value;
             var pairs = JsonSerializer.Deserialize<AttendanceTimePair[]>(row.TimePairsJson)!;
+            var dayPlans = plansByStaffDay[(staff.StaffId, workDate)].ToArray();
+
+            var mainShiftsForPenalty = dayPlans
+                .Where(p => p.Shift is "morning" or "afternoon")
+                .Select(p => p.Shift)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            string? extraNote = null;
+
+            // Optional guardrail-protected temporary schedule creation when no published schedule exists for this day
+            if (autoCreateTemporarySchedule
+                && row.ShiftType == "main"
+                && dayPlans.Length == 0
+                && staff.DepartmentId.HasValue
+                && !leaveByStaff[staff.StaffId].Any(l => l.StartDate <= workDate && l.EndDate >= workDate))
+            {
+                var inferredShifts = new[] { "morning", "afternoon" }.Where(shift =>
+                {
+                    var (from, to) = ScheduleRules.Hours(workDate, shift);
+                    return pairs.Any(pair => pair.In < workDate.ToDateTime(to) && pair.Out > workDate.ToDateTime(from));
+                }).ToArray();
+
+                if (inferredShifts.Length > 0)
+                {
+                    var deptId = staff.DepartmentId.Value;
+                    var monday = ScheduleRules.Monday(workDate);
+
+                    if (!weekCache.TryGetValue((deptId, monday), out var week))
+                    {
+                        week = await db.ScheduleWeeks.FirstOrDefaultAsync(w => w.DepartmentId == deptId && w.Monday == monday, ct);
+                        if (week is null)
+                        {
+                            week = new ScheduleWeek { Id = Guid.NewGuid(), DepartmentId = deptId, Monday = monday, Published = true };
+                            db.ScheduleWeeks.Add(week);
+                        }
+                        weekCache[(deptId, monday)] = week;
+                    }
+
+                    // Guardrail: never auto-publish a draft week that HR is currently editing
+                    if (!week.Published)
+                    {
+                        skippedDraftWeeks++;
+                        extraNote = "Tuần này đang có bản nháp lịch chưa chốt nên không tự tạo lịch tạm.";
+                    }
+                    else if (batch.FacilityId.HasValue)
+                    {
+                        var batchFacilityId = batch.FacilityId.Value;
+                        if (!coverageCache.TryGetValue((batchFacilityId, deptId), out var coverage))
+                        {
+                            coverage = await db.ScheduleCoverage.FirstOrDefaultAsync(c => c.FacilityId == batchFacilityId && c.DepartmentId == deptId, ct);
+                            if (coverage is null)
+                            {
+                                coverage = new ScheduleCoverage
+                                {
+                                    Id = Guid.NewGuid(),
+                                    FacilityId = batchFacilityId,
+                                    DepartmentId = deptId,
+                                    Name = deptNames.GetValueOrDefault(deptId, "Khoa/phòng")
+                                };
+                                db.ScheduleCoverage.Add(coverage);
+                            }
+                            coverageCache[(batchFacilityId, deptId)] = coverage;
+                        }
+
+                        var existingShiftsInDb = await db.ScheduleAssignments.AsNoTracking()
+                            .Where(a => a.StaffId == staff.StaffId && a.Date == workDate && !a.Cancelled)
+                            .Select(a => a.Shift)
+                            .ToListAsync(ct);
+
+                        foreach (var shift in inferredShifts)
+                        {
+                            if (existingShiftsInDb.Contains(shift, StringComparer.OrdinalIgnoreCase)) continue;
+                            var assignment = new ScheduleAssignment
+                            {
+                                Id = Guid.NewGuid(),
+                                WeekId = week.Id,
+                                StaffId = staff.StaffId,
+                                CoverageId = coverage.Id,
+                                Date = workDate,
+                                Shift = shift,
+                                Cancelled = false,
+                                IsTemporaryFromAttendance = true,
+                                Reason = $"[Lịch tạm từ chấm công] {batch.FileName}"
+                            };
+                            db.ScheduleAssignments.Add(assignment);
+                            db.ScheduleChanges.Add(new ScheduleChange
+                            {
+                                Id = Guid.NewGuid(),
+                                WeekId = week.Id,
+                                ActorId = actorId,
+                                At = nowUtc,
+                                Detail = $"Bổ sung lịch tạm từ chấm công ({batch.FileName}): {staff.FullName} · {workDate:dd/MM/yyyy} · {ScheduleRules.ShiftName(shift)}"
+                            });
+                            audit.Log("auto_create_temp_schedule", "ScheduleAssignment", assignment.Id, null, new
+                            {
+                                assignment.StaffId,
+                                assignment.Date,
+                                assignment.Shift,
+                                batch.FacilityId,
+                                batch.ImportId,
+                                assignment.IsTemporaryFromAttendance
+                            });
+                            tempSchedulesCreated++;
+                            mainShiftsForPenalty.Add(shift);
+                        }
+                        extraNote = $"Đã tự động bổ sung lịch tạm ({string.Join(" + ", inferredShifts.Select(ScheduleRules.ShiftName))}) từ file chấm công.";
+                    }
+                }
+            }
+
+            int? lateMin = null;
+            int? earlyMin = null;
+            if (row.ShiftType == "main")
+            {
+                var (computedLate, computedEarly) = AttendancePenaltyRules.ComputeLateEarlyMinutes(
+                    workDate,
+                    pairs,
+                    mainShiftsForPenalty.Count > 0 ? mainShiftsForPenalty : null,
+                    row.LateMinutes,
+                    row.EarlyMinutes);
+                lateMin = computedLate;
+                earlyMin = computedEarly;
+            }
+
+            var recordNote = extraNote is not null
+                ? (string.IsNullOrWhiteSpace(row.ValidationNote) ? extraNote : $"{extraNote} ({row.ValidationNote})")
+                : row.ValidationNote;
+
             var record = new AttendanceRecord { AttendanceId = Guid.NewGuid(), StaffId = staff.StaffId, StaffCode = staff.StaffCode,
                 DepartmentId = staff.DepartmentId, FacilityId = batch.FacilityId, DeviceEnrollId = row.DeviceEnrollId,
-                ImportId = batch.ImportId, WorkDate = row.WorkDate!.Value, ShiftType = row.ShiftType,
+                ImportId = batch.ImportId, WorkDate = workDate, ShiftType = row.ShiftType,
                 CheckIn = pairs.Min(x => x.In), CheckOut = pairs.Max(x => x.Out), TimePairsJson = row.TimePairsJson, ActualHours = row.ActualHours,
+                LateMinutes = lateMin, EarlyMinutes = earlyMin,
                 Source = row.CorrectionReason is null ? "machine" : "manual", ValidationStatus = "imported",
-                Note = row.ValidationNote, ReconcileNote = row.CorrectionReason };
+                Note = recordNote, ReconcileNote = row.CorrectionReason };
             db.AttendanceRecords.Add(record);
             row.AttendanceId = record.AttendanceId; row.ValidationStatus = "committed";
             audit.Log("import_record", "AttendanceRecord", record.AttendanceId, null, new { record.StaffId, record.DepartmentId, record.FacilityId,
-                record.WorkDate, status = record.ValidationStatus, record.ImportId, record.ActualHours, reason = row.CorrectionReason });
+                record.WorkDate, status = record.ValidationStatus, record.ImportId, record.ActualHours, record.LateMinutes, record.EarlyMinutes, reason = row.CorrectionReason });
             created++;
         }
         Totals(batch, rows);
         audit.Log("commit_import", "AttendanceImport", batch.ImportId, null, Summary(batch));
         await access.RequireOpenImportMonth(batch.PayMonth!, ct);
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
-        return new { created, message = created > 0 ? $"Đã lưu {created} dòng vào hàng chờ xác nhận. Chưa dùng để tính lương." : "Không có dòng mới đủ điều kiện. Tải lại kết quả để xem các xung đột hiện tại." };
+
+        var msgParts = new List<string>();
+        if (created > 0) msgParts.Add($"Đã lưu {created} dòng vào hàng chờ xác nhận. Chưa dùng để tính lương.");
+        else msgParts.Add("Không có dòng mới đủ điều kiện. Tải lại kết quả để xem các xung đột hiện tại.");
+        if (tempSchedulesCreated > 0) msgParts.Add($"Đã bổ sung {tempSchedulesCreated} ca lịch tạm thời từ file chấm công.");
+        if (skippedDraftWeeks > 0) msgParts.Add($"Bỏ qua tạo lịch tạm cho {skippedDraftWeeks} dòng vì tuần đó đang ở trạng thái bản nháp chưa chốt.");
+
+        return new { created, tempSchedulesCreated, skippedDraftWeeks, message = string.Join(" ", msgParts) };
     }
 
     public async Task<(byte[] Bytes, string Name)> Source(Guid id, CancellationToken ct)

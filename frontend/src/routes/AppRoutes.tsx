@@ -62,6 +62,7 @@ import AttendanceImportListPage from '../pages/attendance/AttendanceImportListPa
 import AttendanceImportUploadPage from '../pages/attendance/AttendanceImportUploadPage';
 import AttendanceImportPreviewPage from '../pages/attendance/AttendanceImportPreviewPage';
 import AttendanceDeviceMappingsPage from '../pages/attendance/AttendanceDeviceMappingsPage';
+import AttendanceExcuseRequestsPage from '../pages/attendance/AttendanceExcuseRequestsPage';
 import OnCallListPage from '../pages/attendance/OnCallListPage';
 import OnCallDetailPage from '../pages/attendance/OnCallDetailPage';
 import OnCallFormPage from '../pages/attendance/OnCallFormPage';
@@ -108,6 +109,9 @@ export default function AppRoutes() {
           <Route element={<ProtectedRoute roles={['admin', 'hr_manager', 'hr_staff', 'department_head', 'accountant']} />}>
             <Route path="/attendance/monthly" element={<MonthlyAttendancePage />} />
             <Route path="/attendance/history" element={<AuditLogPage history />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={['admin', 'accountant', 'hr_manager']} />}>
+            <Route path="/attendance/excuse-requests" element={<AttendanceExcuseRequestsPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={['hr_manager', 'department_head', 'admin']} />}>
             <Route path="/compliance" element={<ComplianceDashboardPage />} />

@@ -3,6 +3,7 @@ export type ScheduleRow = {
     id: string; staffId: string; coverageId: string; date: string; shift: string;
     cancelled: boolean; patientConfirmed: boolean; actualEndAt: string | null;
     reason?: string; transferConsent?: string | null;
+    isTemporaryFromAttendance?: boolean;
   };
   published: boolean; fullName: string; facility: string; facilityId: string; departmentId?: string; coverage: string;
   start: string; end: string; dutyCredit: boolean;

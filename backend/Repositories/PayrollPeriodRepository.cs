@@ -541,6 +541,16 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         var scheduledNightDatesByStaff = publishedPlans
             .Where(x => x.Shift == "evening")
             .ToLookup(x => x.StaffId, x => x.Date);
+        var scheduledMainShiftsByStaffDay = publishedPlans
+            .Where(x => x.Shift is "morning" or "afternoon")
+            .ToLookup(x => (x.StaffId, x.Date), x => x.Shift);
+        var validExcuses = await db.AttendanceExcuseRequests.AsNoTracking()
+            .Where(e => staffIds.Contains(e.StaffId)
+                        && e.Status == "recorded"
+                        && e.ExcuseDate >= monthStart
+                        && e.ExcuseDate <= monthEnd)
+            .ToListAsync(ct);
+        var validExcusesByStaff = validExcuses.ToLookup(e => e.StaffId);
 
         return new PayrollCalculationContext(
             AttendanceLocked: attendanceLocked,
@@ -570,7 +580,9 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             FlatTaxBase: taxPolicy.FlatTaxBase,
             ExistingPayslipsByStaff: existingPayslips,
             ScheduledNightDatesByStaff: scheduledNightDatesByStaff,
-            SalaryHistoriesByContract: salaryHistories
+            SalaryHistoriesByContract: salaryHistories,
+            ValidExcusesByStaff: validExcusesByStaff,
+            ScheduledMainShiftsByStaffDay: scheduledMainShiftsByStaffDay
         );
     }
 
@@ -686,13 +698,14 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             d.DeductionName,
             d.CalculationBase,
             d.RatePercent,
-            d.Amount
+            d.Amount,
+            d.Notes
         )).ToList();
 
         decimal unionFeeDeduction = rawDeductions
             .Where(d => d.DeductionType == "union_fee")
             .Sum(d => d.Amount);
-        if (unionFeeDeduction == 0m && (ps.OtherDeduction ?? 0m) > 0m)
+        if (rawDeductions.Count == 0 && (ps.OtherDeduction ?? 0m) > 0m)
         {
             unionFeeDeduction = ps.OtherDeduction ?? 0m;
         }

@@ -69,7 +69,7 @@ public sealed class AttendanceController(AttendanceService legacy, AttendanceRec
         => imports.Preview(id, status, errorCode, page, pageSize, ct);
     [HttpPost("imports/{id:guid}/commit"), Authorize(Roles = "hr_staff")]
     public Task<object> Commit(Guid id, CommitImportRequest request, CancellationToken ct)
-        => imports.Commit(User, id, request.Version, request.IncludeWarnings, ct);
+        => imports.Commit(User, id, request.Version, request.IncludeWarnings, ct, request.AutoCreateTemporarySchedule);
     [HttpPut("imports/{id:guid}/rows/{rowId:guid}"), Authorize(Roles = "hr_staff")]
     public Task<object> Correct(Guid id, Guid rowId, CorrectImportRowRequest request, CancellationToken ct)
         => imports.Correct(User, id, rowId, request, ct);

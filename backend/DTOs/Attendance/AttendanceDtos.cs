@@ -6,7 +6,7 @@ public sealed record AttendanceTimePair(DateTime? In, DateTime? Out);
 public sealed record TimePairInput(string? In, string? Out);
 public sealed record CorrectImportRowRequest(Guid StaffId, DateOnly WorkDate, string ShiftType,
     TimePairInput[] Pairs, [Required, StringLength(1000)] string Reason, [Required] string Version);
-public sealed record CommitImportRequest([Required] string Version, bool IncludeWarnings = false);
+public sealed record CommitImportRequest([Required] string Version, bool IncludeWarnings = false, bool AutoCreateTemporarySchedule = false);
 public sealed record ExcludeImportRowRequest([Required, StringLength(1000)] string Reason, [Required] string Version);
 public sealed record SaveOnCallRequest(Guid StaffId, Guid FacilityId, DateOnly Date, string Category,
     string Start, string End, string? Note, string? DeviationReason, string? SupervisorEvidence,
@@ -53,7 +53,8 @@ public sealed class AttendanceFilter
 public sealed record AttendanceItem(Guid Id, Guid StaffId, string StaffCode, string StaffName,
     Guid? DepartmentId, string? DepartmentName, Guid? FacilityId, string? FacilityName,
     DateOnly WorkDate, string? ShiftType, DateTime? CheckIn, DateTime? CheckOut, decimal? ActualHours,
-    string? Source, string? Status, Guid? ImportId, Guid? OnCallShiftId);
+    string? Source, string? Status, Guid? ImportId, Guid? OnCallShiftId,
+    int? LateMinutes = null, int? EarlyMinutes = null);
 
 public sealed record AuditFilter(DateOnly? From = null, DateOnly? To = null, string? Module = null,
     Guid? UserId = null, string? Action = null, Guid? FacilityId = null, Guid? DepartmentId = null,

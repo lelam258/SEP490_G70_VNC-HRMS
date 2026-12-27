@@ -25,4 +25,6 @@ public sealed class AttendanceRecord
     public DateTime? CreatedAt { get; set; }
     public Guid? FacilityId { get; set; }
     public string? TimePairsJson { get; set; }
+    public int? LateMinutes { get; set; }
+    public int? EarlyMinutes { get; set; }
 }

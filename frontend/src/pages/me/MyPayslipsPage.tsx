@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
+import AttendancePenaltyDropdownRow from '../../components/payroll/AttendancePenaltyDropdownRow';
 import { myPayslipApi } from '../../services/myPayslipApi';
 import type { MyPayslipMonthLookup, MyPayslipSummary } from '../../types/myPayslip';
 import { formatDate, formatVnd } from '../../utils/format';
@@ -552,17 +553,26 @@ export default function MyPayslipsPage() {
                       {payslip.deductions.filter((d) => d.deductionType !== 'tax').length > 0 ? (
                         payslip.deductions
                           .filter((d) => d.deductionType !== 'tax')
-                          .map((d) => (
-                            <div key={d.payslipDeductionId} className="flex justify-between gap-2">
-                              <span className="text-slate-700">
-                                {d.deductionName}
-                                {d.ratePercent != null ? ` (${d.ratePercent}%)` : ''}
-                              </span>
-                              <span className="font-medium text-rose-700 tabular-nums">
-                                -{formatVnd(d.amount)}
-                              </span>
-                            </div>
-                          ))
+                          .map((d) =>
+                            d.deductionType === 'attendance_penalty' ? (
+                              <AttendancePenaltyDropdownRow
+                                key={d.payslipDeductionId}
+                                deduction={d}
+                                formattedAmount={formatVnd(d.amount)}
+                                variant="employee"
+                              />
+                            ) : (
+                              <div key={d.payslipDeductionId} className="flex justify-between gap-2">
+                                <span className="text-slate-700">
+                                  {d.deductionName}
+                                  {d.ratePercent != null ? ` (${d.ratePercent}%)` : ''}
+                                </span>
+                                <span className="font-medium text-rose-700 tabular-nums">
+                                  -{formatVnd(d.amount)}
+                                </span>
+                              </div>
+                            )
+                          )
                       ) : (
                         <>
                           <div className="flex justify-between gap-2">

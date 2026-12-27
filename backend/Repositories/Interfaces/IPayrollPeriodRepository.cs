@@ -34,7 +34,9 @@ public sealed record PayrollCalculationContext(
     string FlatTaxBase,
     Dictionary<Guid, Payslip> ExistingPayslipsByStaff,
     ILookup<Guid, DateOnly>? ScheduledNightDatesByStaff = null,
-    ILookup<Guid, ContractSalaryHistory>? SalaryHistoriesByContract = null
+    ILookup<Guid, ContractSalaryHistory>? SalaryHistoriesByContract = null,
+    ILookup<Guid, AttendanceExcuseRequest>? ValidExcusesByStaff = null,
+    ILookup<(Guid StaffId, DateOnly Date), string>? ScheduledMainShiftsByStaffDay = null
 );
 
 public interface IPayrollPeriodRepository

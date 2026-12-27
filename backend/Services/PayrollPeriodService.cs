@@ -1,7 +1,9 @@
 using System.Data;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.Common.Utils;
+using Vnc.HRMS.DTOs.Attendance;
 using Vnc.HRMS.DTOs.Payroll;
 using Vnc.HRMS.Models;
 using Vnc.HRMS.Models.Employees;
@@ -45,6 +47,116 @@ public sealed partial class PayrollPeriodService(
             years--;
         }
         return Math.Max(0, years);
+    }
+
+    private static (decimal TotalPenalty, int PenaltyDays, string? SummaryNote) ComputeMonthlyAttendancePenalty(
+        Guid staffId,
+        bool isDoctorPos,
+        IEnumerable<AttendanceRecord> staffAttendanceRecords,
+        IEnumerable<AttendanceExcuseRequest>? validExcuses,
+        ILookup<(Guid StaffId, DateOnly Date), string>? scheduledMainShiftsByStaffDay,
+        ContractSalarySegmentDto[] salarySegments,
+        decimal clinicStdDays,
+        decimal fallbackDailyRate,
+        AttendancePenaltyRules.PenaltyPolicy policy)
+    {
+        var mainRecordsByDay = staffAttendanceRecords
+            .Where(r => string.Equals(r.ValidationStatus, "confirmed", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(r.ShiftType, "main", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(r => r.WorkDate)
+            .OrderBy(g => g.Key);
+
+        var excusesByDay = (validExcuses ?? [])
+            .GroupBy(e => e.ExcuseDate)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        decimal totalPenalty = 0m;
+        int penaltyDays = 0;
+        var detailParts = new List<string>();
+
+        foreach (var dayGroup in mainRecordsByDay)
+        {
+            var workDate = dayGroup.Key;
+            int totalLate = 0;
+            int totalEarly = 0;
+            var scheduledMain = scheduledMainShiftsByStaffDay?[(staffId, workDate)].ToArray();
+
+            foreach (var rec in dayGroup)
+            {
+                if (rec.LateMinutes.HasValue || rec.EarlyMinutes.HasValue)
+                {
+                    totalLate += Math.Max(0, rec.LateMinutes ?? 0);
+                    totalEarly += Math.Max(0, rec.EarlyMinutes ?? 0);
+                }
+                else
+                {
+                    AttendanceTimePair[] pairs = [];
+                    if (!string.IsNullOrWhiteSpace(rec.TimePairsJson))
+                    {
+                        try
+                        {
+                            pairs = JsonSerializer.Deserialize<AttendanceTimePair[]>(rec.TimePairsJson) ?? [];
+                        }
+                        catch
+                        {
+                            pairs = [];
+                        }
+                    }
+                    if (pairs.Length == 0 && rec.CheckIn.HasValue && rec.CheckOut.HasValue)
+                    {
+                        pairs = [new AttendanceTimePair(rec.CheckIn, rec.CheckOut)];
+                    }
+                    var (l, e) = AttendancePenaltyRules.ComputeLateEarlyMinutes(
+                        workDate,
+                        pairs,
+                        scheduledMain is { Length: > 0 } ? scheduledMain : null);
+                    totalLate += l;
+                    totalEarly += e;
+                }
+            }
+
+            if (totalLate == 0 && totalEarly == 0) continue;
+
+            var (excusesLate, excusesEarly) = excusesByDay.TryGetValue(workDate, out var dayExcuses)
+                ? AttendancePenaltyRules.MatchExcusesForDate(dayExcuses)
+                : (false, false);
+
+            decimal dayRate = fallbackDailyRate;
+            if (salarySegments.Length > 0)
+            {
+                var matchedSeg = salarySegments.FirstOrDefault(s => s.From <= workDate && workDate <= s.To);
+                if (matchedSeg is not null)
+                {
+                    dayRate = PayrollPeriodRules.DailyRateOf(matchedSeg, clinicStdDays);
+                }
+            }
+
+            var result = AttendancePenaltyRules.EvaluateDailyPenalty(
+                totalLate,
+                totalEarly,
+                excusesLate,
+                excusesEarly,
+                isDoctorPos,
+                dayRate,
+                policy);
+
+            if (result.Amount > 0m)
+            {
+                totalPenalty += result.Amount;
+                penaltyDays++;
+                var minParts = new List<string>(2);
+                if (result.UnexcusedLateMinutes > 0) minParts.Add($"Muộn {result.UnexcusedLateMinutes}p");
+                if (result.UnexcusedEarlyMinutes > 0) minParts.Add($"Sớm {result.UnexcusedEarlyMinutes}p");
+                var minSummary = minParts.Count == 2
+                    ? $"{string.Join(" + ", minParts)} = {result.TotalUnexcusedMinutes}p"
+                    : string.Join("", minParts);
+                detailParts.Add($"{workDate:dd/MM/yyyy}|{minSummary}|{result.Description}|{result.Amount:N0}đ");
+            }
+        }
+
+        if (totalPenalty <= 0m) return (0m, 0, null);
+
+        return (Math.Round(totalPenalty, 0, MidpointRounding.AwayFromZero), penaltyDays, string.Join("; ", detailParts));
     }
 
     private static string MapInsuranceDisplayName(string insType) => insType.ToLowerInvariant() switch
@@ -474,6 +586,7 @@ public sealed partial class PayrollPeriodService(
         decimal policyOtWeekendPct = 200m;
         decimal policyOtHolidayPct = 300m;
         decimal policyBhxhUnpaidThreshold = 14m;
+        int policyGraceMinutes = AttendancePenaltyRules.DefaultGraceMinutes;
 
         if (policyService is not null)
         {
@@ -483,7 +596,11 @@ public sealed partial class PayrollPeriodService(
             policyOtWeekendPct = await policyService.GetConfigValueAsync("ot_rate_weekend_percent", monthEnd, 200m, ct);
             policyOtHolidayPct = await policyService.GetConfigValueAsync("ot_rate_holiday_percent", monthEnd, 300m, ct);
             policyBhxhUnpaidThreshold = await policyService.GetConfigValueAsync("bhxh_unpaid_days_threshold", monthEnd, 14m, ct);
+            policyGraceMinutes = (int)Math.Round(
+                await policyService.GetConfigValueAsync("attendance_grace_minutes", monthEnd, AttendancePenaltyRules.DefaultGraceMinutes, ct),
+                MidpointRounding.AwayFromZero);
         }
+        var penaltyPolicy = new AttendancePenaltyRules.PenaltyPolicy(GraceMinutes: Math.Max(0, policyGraceMinutes));
 
         foreach (var staff in ctx.ActiveStaff)
         {
@@ -759,13 +876,24 @@ public sealed partial class PayrollPeriodService(
                 : 0m;
             bool isUnion = taxableGrossPay > unionFeeFixed && staff.IsUnionMember;
 
+            var (totalAttendancePenalty, penaltyDays, penaltySummaryNote) = ComputeMonthlyAttendancePenalty(
+                staff.StaffId,
+                isDoctorPos,
+                attendanceByStaff[staff.StaffId],
+                ctx.ValidExcusesByStaff?[staff.StaffId],
+                ctx.ScheduledMainShiftsByStaffDay,
+                salarySegments,
+                clinicStdDays,
+                dailyRate,
+                penaltyPolicy);
+
             var formulaResult = PayrollFormula.Calculate(new PayrollFormulaInput(
                 TotalIncome: taxableGrossPay,
                 InsuranceSalary: insSalary,
                 IsUnionMember: isUnion,
                 DependentCount: staff.DependentCount,
                 TaxMethod: taxMethod,
-                OtherDeductions: 0m,
+                OtherDeductions: totalAttendancePenalty,
                 InsuranceEmployeeRatePercent: ctx.EmployeeInsuranceRatePercent,
                 UnionFeeFixed: unionFeeFixed,
                 PersonalDeduction: ctx.PersonalDeduction,
@@ -781,6 +909,22 @@ public sealed partial class PayrollPeriodService(
             ));
 
             var deductionLines = BuildDeductionLines(payslip.PayslipId, insSalary, ctx, formulaResult, now);
+            if (totalAttendancePenalty > 0m)
+            {
+                deductionLines.Add(new PayslipDeduction
+                {
+                    PayslipDeductionId = Guid.NewGuid(),
+                    PayslipId = payslip.PayslipId,
+                    DeductionType = "attendance_penalty",
+                    DeductionName = $"Khấu trừ đi muộn / về sớm ({penaltyDays} ngày)",
+                    CalculationBase = penaltyDays,
+                    RatePercent = null,
+                    Amount = totalAttendancePenalty,
+                    Payer = "employee",
+                    Notes = penaltySummaryNote,
+                    CreatedAt = now
+                });
+            }
 
             payslip.StaffName = staff.FullName;
             payslip.DepartmentId = staff.DepartmentId;
@@ -799,7 +943,7 @@ public sealed partial class PayrollPeriodService(
             payslip.DependentDeduction = formulaResult.Step4_DependentDeductionAmount;
             payslip.TaxableIncome = formulaResult.Step4_TaxableIncome;
             payslip.TaxDeduction = Math.Round(formulaResult.Step5_PitTax, 0, MidpointRounding.AwayFromZero);
-            payslip.OtherDeduction = Math.Round(formulaResult.Step2_UnionFeeDeduction, 0, MidpointRounding.AwayFromZero);
+            payslip.OtherDeduction = Math.Round(formulaResult.Step2_UnionFeeDeduction + totalAttendancePenalty, 0, MidpointRounding.AwayFromZero);
             payslip.NetPay = formulaResult.Step6_TakeHome + maternityPay + taxExemptOtPremium;
             payslip.Status = "draft";
             payslip.IsLocked = false;

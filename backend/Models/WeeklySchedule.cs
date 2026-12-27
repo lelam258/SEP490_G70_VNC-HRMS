@@ -42,6 +42,7 @@ public sealed class ScheduleAssignment
     public Guid? EndRecordedBy { get; set; }
     public DateTime? EndRecordedAt { get; set; }
     public string? EndNote { get; set; }
+    public bool IsTemporaryFromAttendance { get; set; }
 }
 public sealed class ScheduleChange
 {

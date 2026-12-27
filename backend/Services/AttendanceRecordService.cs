@@ -54,7 +54,8 @@ public sealed class AttendanceRecordService(
            select new AttendanceItem(record.AttendanceId, record.StaffId, staff.StaffCode, staff.FullName,
                record.DepartmentId, department == null ? null : department.Name, record.FacilityId, facility == null ? null : facility.Name,
                record.WorkDate, record.ShiftType, record.CheckIn, record.CheckOut, record.ActualHours,
-               record.Source, record.ValidationStatus, record.ImportId, record.OnCallShiftId);
+               record.Source, record.ValidationStatus, record.ImportId, record.OnCallShiftId,
+               record.LateMinutes, record.EarlyMinutes);
 
     public async Task<object> List(ClaimsPrincipal user, AttendanceFilter filter, CancellationToken ct)
     {
@@ -313,6 +314,16 @@ public sealed class AttendanceRecordService(
             + (!string.IsNullOrWhiteSpace(sourceRef) ? $" [Tham chiếu: {sourceRef}]" : "")
             + (!string.IsNullOrWhiteSpace(supervisorEvidence) ? $" [Xác nhận quản lý: {supervisorEvidence}]" : "");
 
+        int? manualLateMin = null;
+        int? manualEarlyMin = null;
+        if (shiftType == "main")
+        {
+            var plannedMain = matchingPlans.Where(p => p.Shift is "morning" or "afternoon").Select(p => p.Shift).ToArray();
+            var (l, e) = AttendancePenaltyRules.ComputeLateEarlyMinutes(request.WorkDate, pairs, plannedMain.Length > 0 ? plannedMain : null);
+            manualLateMin = l;
+            manualEarlyMin = e;
+        }
+
         var actor = AttendanceAccess.Actor(user);
         var now = access.Now.UtcDateTime;
         var record = new AttendanceRecord {
@@ -328,6 +339,8 @@ public sealed class AttendanceRecordService(
             CheckOut = checkOut,
             TimePairsJson = JsonSerializer.Serialize(pairs),
             ActualHours = actualHours,
+            LateMinutes = manualLateMin,
+            EarlyMinutes = manualEarlyMin,
             Source = "manual",
             ValidationStatus = validationStatus,
             Note = noteParts.Count > 0 ? string.Join(" · ", noteParts) : "Nhập chấm công thủ công từ bảng công giấy.",
@@ -497,6 +510,16 @@ public sealed class AttendanceRecordService(
         record.CheckOut = checkOut;
         record.TimePairsJson = JsonSerializer.Serialize(resolvedPairs);
         record.ActualHours = actualHours;
+        if (record.ShiftType == "main")
+        {
+            var plannedMain = plans.Where(p => p.Shift is "morning" or "afternoon").Select(p => p.Shift).ToArray();
+            var (reconciledLate, reconciledEarly) = AttendancePenaltyRules.ComputeLateEarlyMinutes(
+                record.WorkDate,
+                resolvedPairs,
+                plannedMain.Length > 0 ? plannedMain : null);
+            record.LateMinutes = reconciledLate;
+            record.EarlyMinutes = reconciledEarly;
+        }
         if (action is "accept_manual" or "correct_time")
             record.Source = "manual";
         else if (action == "accept_machine")

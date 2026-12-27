@@ -7,6 +7,7 @@ export type AttendanceItem = {
   id: string; staffId: string; staffCode: string; staffName: string; departmentId: string | null; departmentName: string | null;
   facilityId: string | null; facilityName: string | null; workDate: string; shiftType: string; checkIn: string | null; checkOut: string | null;
   actualHours: number | null; source: string; status: string; importId: string | null; onCallShiftId: string | null;
+  lateMinutes?: number | null; earlyMinutes?: number | null;
 };
 export type AttendanceList = PageResult<AttendanceItem> & {
   month: string;
@@ -128,6 +129,7 @@ export type ImportRow = {
   correctedBy: string | null; correctedAt: string | null; attendanceId: string | null; version: string;
 };
 export type ImportPreview = PageResult<ImportRow> & { batch: ImportBatch; version: string; lockedReason: string | null; sourceAvailable: boolean; employeeBlocks: number;
+  missingScheduleCount?: number;
   counts: { valid: number; warning: number; error: number; duplicate: number; excluded: number; committed: number } };
 export type ImportAnalysisQuery = { status: string; errorCode: string; page: number; pageSize: number };
 export type ImportIdentity = { deviceEnrollId: string; rowCount: number; status: 'mapped' | 'unknown' | 'ambiguous' | 'missing';

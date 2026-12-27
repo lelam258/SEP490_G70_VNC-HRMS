@@ -16,6 +16,7 @@ export function loginDestination(role: string, from: unknown): string {
   const attendanceWrite = role === 'hr_staff' && (path === '/attendance/records/new' || path === '/attendance/imports/new' || path === '/attendance/on-call/new'
     || /^\/attendance\/on-call\/[a-f0-9-]{36}\/edit$/i.test(path));
   const historyRead = role !== 'employee' && (path === '/attendance/history' || path === '/attendance/monthly');
+  const excuseManageRead = ['admin', 'accountant', 'hr_manager'].includes(role) && path === '/attendance/excuse-requests';
   const deviceMappingsRead = ['admin', 'hr_manager', 'hr_staff'].includes(role) && path === '/attendance/device-mappings';
   const procedurePermitted =
     (role !== 'admin' && (path === '/procedures' || /^\/procedures\/[a-f0-9-]{36}$/i.test(path)))
@@ -27,6 +28,6 @@ export function loginDestination(role: string, from: unknown): string {
     || (role === 'department_head' && (path === '/compliance' || path === '/payroll/commission-results'))
     || (role === 'hr_manager' && (path === '/employees' || path.startsWith('/employees/') || ['/departments', '/organization', '/compliance', '/certificates', '/cme-records'].includes(path) || path.startsWith('/certificates/') || path.startsWith('/cme-records/')))
     || (role === 'accountant' && (path === '/payroll/parameters' || path === '/payroll/compensation' || path === '/payroll/periods' || path.startsWith('/payroll/periods/') || path === '/payroll/procedures' || path === '/payroll/commission-results' || path === '/payroll/procedure-services' || path.startsWith('/payroll/procedure-services/')))
-    || isSelfService || attendanceRead || importRead || attendanceWrite || historyRead || deviceMappingsRead;
+    || isSelfService || attendanceRead || importRead || attendanceWrite || historyRead || excuseManageRead || deviceMappingsRead;
   return permitted ? url.pathname + url.search + url.hash : roleHome(role);
 }

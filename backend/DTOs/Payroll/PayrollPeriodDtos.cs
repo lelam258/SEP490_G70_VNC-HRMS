@@ -92,7 +92,8 @@ public sealed record PayslipDeductionItemDto(
     string DeductionName,
     decimal CalculationBase,
     decimal? RatePercent,
-    decimal Amount
+    decimal Amount,
+    string? Notes = null
 );
 
 public sealed record PayslipDetailDto(

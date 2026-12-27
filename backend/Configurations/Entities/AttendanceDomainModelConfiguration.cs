@@ -62,6 +62,8 @@ public static class AttendanceDomainModelConfiguration
             entity.Property(x => x.ConfirmedBy).HasColumnName("confirmed_by").HasColumnType("uniqueidentifier");
             entity.Property(x => x.ConfirmedAt).HasColumnName("confirmed_at").HasColumnType("datetime2(0)");
             entity.Property(x => x.PayslipId).HasColumnName("payslip_id").HasColumnType("uniqueidentifier");
+            entity.Property(x => x.LateMinutes).HasColumnName("late_minutes").HasColumnType("int");
+            entity.Property(x => x.EarlyMinutes).HasColumnName("early_minutes").HasColumnType("int");
             entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
             entity.HasKey(x => x.AttendanceId);
             entity.HasIndex(x => new { x.StaffId, x.WorkDate, x.ShiftType }).IsUnique();
@@ -218,6 +220,30 @@ public static class AttendanceDomainModelConfiguration
             entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
             entity.HasIndex(x => new { x.StaffId, x.Year }).IsUnique().HasDatabaseName("IX_staff_annual_leave_ledgers_staff_year");
             entity.HasOne<Vnc.HRMS.Models.Employees.Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Cascade);
+        }
+
+        {
+            var entity = modelBuilder.Entity<AttendanceExcuseRequest>();
+            entity.ToTable("attendance_excuse_requests", "dbo");
+            entity.HasKey(x => x.ExcuseId);
+            entity.Property(x => x.ExcuseId).HasColumnName("excuse_id").HasColumnType("uniqueidentifier").HasDefaultValueSql("NEWID()");
+            entity.Property(x => x.StaffId).HasColumnName("staff_id").HasColumnType("uniqueidentifier");
+            entity.Property(x => x.DepartmentId).HasColumnName("department_id").HasColumnType("uniqueidentifier");
+            entity.Property(x => x.FacilityId).HasColumnName("facility_id").HasColumnType("uniqueidentifier");
+            entity.Property(x => x.ExcuseDate).HasColumnName("excuse_date").HasColumnType("date");
+            entity.Property(x => x.ExcuseType).HasColumnName("excuse_type").HasMaxLength(20).HasDefaultValue("late");
+            entity.Property(x => x.ShiftSession).HasColumnName("shift_session").HasMaxLength(20).HasDefaultValue("full_day");
+            entity.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(500);
+            entity.Property(x => x.ProofImageUrl).HasColumnName("proof_image_url").HasMaxLength(500);
+            entity.Property(x => x.Status).HasColumnName("status").HasMaxLength(20).HasDefaultValue("recorded");
+            entity.Property(x => x.ReviewedBy).HasColumnName("reviewed_by").HasColumnType("uniqueidentifier");
+            entity.Property(x => x.ReviewedAt).HasColumnName("reviewed_at").HasColumnType("datetime2(0)");
+            entity.Property(x => x.ReviewNote).HasColumnName("review_note").HasMaxLength(500);
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2(0)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.HasIndex(x => new { x.StaffId, x.ExcuseDate }).HasDatabaseName("IX_attendance_excuse_requests_staff_date");
+            entity.HasIndex(x => new { x.ExcuseDate, x.Status }).HasDatabaseName("IX_attendance_excuse_requests_date_status");
+            entity.HasOne<Vnc.HRMS.Models.Employees.Staff>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 }

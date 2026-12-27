@@ -79,6 +79,7 @@ export interface PayslipDeductionItem {
   calculationBase: number;
   ratePercent: number | null;
   amount: number;
+  notes?: string | null;
 }
 
 export interface TaxBracketBreakdownItem {

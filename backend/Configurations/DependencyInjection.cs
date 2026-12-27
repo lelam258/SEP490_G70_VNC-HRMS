@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<AttendanceImportService>();
         services.AddScoped<AttendanceDeviceMappingService>();
         services.AddScoped<AttendanceRecordService>();
+        services.AddScoped<AttendanceExcuseService>();
         services.AddScoped<OnCallService>();
         services.AddScoped<AuditViewerService>();
         services.AddScoped<PayrollRepository>(); services.AddScoped<PayrollService>();

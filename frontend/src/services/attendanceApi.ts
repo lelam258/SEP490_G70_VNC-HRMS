@@ -29,8 +29,12 @@ export const attendanceApi = {
     return (await axiosClient.post<ImportAnalysis>('/attendance/imports/analyze', importBody(file, facilityId, month, deviceSource, mapping, dateOrder),
       { params: query, signal, headers: { 'Content-Type': undefined }, timeout: 120_000 })).data;
   },
-  async commit(id: string, version: string, includeWarnings: boolean) {
-    return (await axiosClient.post<{ created: number; message: string }>(`/attendance/imports/${id}/commit`, { version, includeWarnings }, { timeout: 120_000 })).data;
+  async commit(id: string, version: string, includeWarnings: boolean, autoCreateTemporarySchedule = false) {
+    return (await axiosClient.post<{ created: number; tempSchedulesCreated?: number; skippedDraftWeeks?: number; message: string }>(
+      `/attendance/imports/${id}/commit`,
+      { version, includeWarnings, autoCreateTemporarySchedule },
+      { timeout: 120_000 }
+    )).data;
   },
   async correct(id: string, rowId: string, input: ImportRowInput) {
     return (await axiosClient.put<{ message: string; status: string }>(`/attendance/imports/${id}/rows/${rowId}`, input)).data;

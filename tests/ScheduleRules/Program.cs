@@ -1,4 +1,6 @@
 using Vnc.HRMS.Services;
+using Vnc.HRMS.Services.Rules;
+using Vnc.HRMS.DTOs.Attendance;
 using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.Controllers;
 using Microsoft.AspNetCore.Authorization;
@@ -153,3 +155,61 @@ var invalidTokenRejected = false;
 try { ScheduleRules.CheckAssignmentVersion(versionedAssignment, "invalid-token"); }
 catch (AppException error) { invalidTokenRejected = error.StatusCode == 409; }
 Check(invalidTokenRejected, "Malformed or mismatched version token returns 409");
+
+// ---- Late arrival / early leave penalty rules (Grace 5m, Cách A combined daily, Excuse waiver) ----
+decimal docDayRate = 1_000_000m;
+decimal staffDayRate = 400_000m;
+
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(5, 0, false, false, true, docDayRate).Amount == 0m,
+    "Grace period: 5m late incurs 0 VND");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(3, 2, false, false, false, staffDayRate).Amount == 0m,
+    "Grace period (Cách A): 3m late + 2m early = 5m incurs 0 VND");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(6, 0, false, false, true, docDayRate).Amount == 50_000m,
+    "Doctor 6m late (Tier 1: >5..10m) incurs 50,000 VND");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(10, 0, false, false, false, staffDayRate).Amount == 20_000m,
+    "Staff 10m late (Tier 1: >5..10m) incurs 20,000 VND");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(11, 0, false, false, true, docDayRate).Amount == 500_000m,
+    "Doctor 11m late (Tier 2: 11..20m) incurs 1/2 workday");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(20, 0, false, false, false, staffDayRate).Amount == 50_000m,
+    "Staff 20m late (Tier 2: 11..20m) incurs 50,000 VND");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(21, 0, false, false, true, docDayRate).Amount == 1_000_000m,
+    "Doctor 21m late (Tier 3: >20m) incurs 1 workday");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(25, 0, false, false, false, staffDayRate).Amount == 400_000m,
+    "Staff 25m late (Tier 3: >20m) incurs 1 workday");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(8, 8, false, false, true, docDayRate).Amount == 500_000m,
+    "Cách A Doctor: 8m late + 8m early = 16m -> single Tier 2 (1/2 workday)");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(8, 8, false, false, false, staffDayRate).Amount == 50_000m,
+    "Cách A Staff: 8m late + 8m early = 16m -> single Tier 2 (50,000 VND)");
+
+var recordedLate = new AttendanceExcuseRequest { ExcuseType = "late", Status = "recorded" };
+var invalidatedLate = new AttendanceExcuseRequest { ExcuseType = "late", Status = "invalidated" };
+var recordedBoth = new AttendanceExcuseRequest { ExcuseType = "both", Status = "recorded" };
+var (exLate1, exEarly1) = AttendancePenaltyRules.MatchExcusesForDate([recordedLate]);
+Check(exLate1 && !exEarly1, "Recorded late excuse waives late only");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(25, 0, exLate1, exEarly1, true, docDayRate).Amount == 0m,
+    "Valid late excuse waives 25m late penalty");
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(25, 7, exLate1, exEarly1, true, docDayRate).Amount == 50_000m,
+    "Valid late excuse leaves 7m unexcused early leave in Tier 1");
+var (exLateInv, exEarlyInv) = AttendancePenaltyRules.MatchExcusesForDate([invalidatedLate]);
+Check(!exLateInv && !exEarlyInv, "Invalidated excuse does NOT waive penalty");
+var (exLateBoth, exEarlyBoth) = AttendancePenaltyRules.MatchExcusesForDate([recordedBoth]);
+Check(AttendancePenaltyRules.EvaluateDailyPenalty(30, 30, exLateBoth, exEarlyBoth, true, docDayRate).Amount == 0m,
+    "Valid 'both' excuse waives both late and early leave");
+
+// Seasonal clinic hours: Summer (Jul) 07:00-11:30 & 13:30-17:00; Winter (Dec) 07:10-11:45
+var summerDay = new DateOnly(2026, 7, 15);
+var (sLate, sEarly) = AttendancePenaltyRules.ComputeLateEarlyMinutes(
+    summerDay,
+    [new AttendanceTimePair(summerDay.ToDateTime(new TimeOnly(7, 12)), summerDay.ToDateTime(new TimeOnly(11, 30))),
+     new AttendanceTimePair(summerDay.ToDateTime(new TimeOnly(13, 30)), summerDay.ToDateTime(new TimeOnly(16, 50)))],
+    ["morning", "afternoon"]);
+Check(sLate == 12 && sEarly == 10, $"Summer hours 07:12-11:30 & 13:30-16:50 => 12m late, 10m early (got {sLate}, {sEarly})");
+
+var winterDay = new DateOnly(2026, 12, 15);
+var (wLate, wEarly) = AttendancePenaltyRules.ComputeLateEarlyMinutes(
+    winterDay,
+    [new AttendanceTimePair(winterDay.ToDateTime(new TimeOnly(7, 17)), winterDay.ToDateTime(new TimeOnly(11, 45)))],
+    ["morning"]);
+Check(wLate == 7 && wEarly == 0, $"Winter hours 07:17-11:45 => 7m late, 0m early (got {wLate}, {wEarly})");
+
+Console.WriteLine("All schedule and attendance penalty rule checks passed.");

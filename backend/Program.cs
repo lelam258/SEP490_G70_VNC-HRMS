@@ -46,6 +46,12 @@ if (app.Configuration.GetValue("AutoMigrateOnStartup", false)) {
         await scope.ServiceProvider.GetRequiredService<BootstrapService>().InitializeAsync(CancellationToken.None);
     }
 }
+{
+    using var scope = app.Services.CreateScope();
+    await AttendanceSchemaInitializer.EnsureAsync(
+        scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+        app.Logger);
+}
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto

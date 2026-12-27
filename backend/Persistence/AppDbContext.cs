@@ -31,6 +31,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Times
     public DbSet<AttendanceImportRow> AttendanceImportRows => Set<AttendanceImportRow>();
     public DbSet<OnCallShift> OnCallShifts => Set<OnCallShift>();
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
+    public DbSet<AttendanceExcuseRequest> AttendanceExcuseRequests => Set<AttendanceExcuseRequest>();
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
     public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
     public DbSet<LeavePolicyRule> LeavePolicyRules => Set<LeavePolicyRule>();
@@ -85,6 +86,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Times
         modelBuilder.Entity<ScheduleAssignment>().Property(x => x.TransferConsent).HasMaxLength(1000);
         modelBuilder.Entity<ScheduleAssignment>().Property(x => x.PatientEvidence).HasMaxLength(1000);
         modelBuilder.Entity<ScheduleAssignment>().Property(x => x.EndNote).HasMaxLength(1000);
+        modelBuilder.Entity<ScheduleAssignment>().Property(x => x.IsTemporaryFromAttendance).HasDefaultValue(false);
         modelBuilder.Entity<ScheduleAssignment>().HasIndex(x => new { x.StaffId, x.Date, x.Shift, x.CoverageId }).IsUnique().HasFilter("[Cancelled] = 0");
         modelBuilder.Entity<ScheduleChange>().HasOne<ScheduleWeek>().WithMany().HasForeignKey(x => x.WeekId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<ScheduleChange>().Property(x => x.Detail).HasMaxLength(4000);

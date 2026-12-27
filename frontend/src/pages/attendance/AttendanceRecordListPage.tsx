@@ -167,6 +167,22 @@ export default function AttendanceRecordListPage() {
                 { key: 'facility', label: 'Cơ sở', render: item => item.facilityName || 'Chưa xác định' },
                 { key: 'time', label: 'Vào / ra', render: item => `${clockTime(item.checkIn)} – ${clockTime(item.checkOut)}` },
                 { key: 'hours', label: 'Giờ ghi nhận', render: item => item.actualHours?.toLocaleString('vi-VN') ?? '—' },
+                {
+                  key: 'lateEarly',
+                  label: 'Muộn / sớm',
+                  render: item => {
+                    if (item.shiftType !== 'main') return '—';
+                    const late = item.lateMinutes ?? 0;
+                    const early = item.earlyMinutes ?? 0;
+                    if (late === 0 && early === 0) return <small className="table-secondary">Đúng giờ</small>;
+                    const total = late + early;
+                    return (
+                      <span style={{ color: total > 5 ? '#b45309' : '#64748b', fontWeight: total > 5 ? 600 : 400, fontSize: 12.5 }}>
+                        {late > 0 ? `M:${late}p` : ''}{late > 0 && early > 0 ? ' · ' : ''}{early > 0 ? `S:${early}p` : ''}
+                      </span>
+                    );
+                  },
+                },
                 { key: 'source', label: 'Nguồn', render: item => attendanceLabel(item.source) },
                 {
                   key: 'status',

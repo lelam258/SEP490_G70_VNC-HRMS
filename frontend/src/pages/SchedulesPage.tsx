@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { axiosClient as api } from '../services/axiosClient';
+import { attendanceExcuseApi } from '../services/attendanceExcuseApi';
 import { useAuthStore } from '../store/useAuthStore';
 import Icon from '../components/ui/Icon';
 import Modal from '../components/ui/Modal';
 import ScheduleTimetable from '../components/schedules/ScheduleTimetable';
 import ScheduleAssignmentForm from '../components/schedules/ScheduleAssignmentForm';
+import AttendanceExcuseModal from '../components/schedules/AttendanceExcuseModal';
 import type { ScheduleDraft, ScheduleOptions, ScheduleRow, ScheduleWeekStatus } from '../types/schedules';
+import type { MyAttendanceExcuseOverview } from '../types/attendanceExcuse';
 import { addDays, canChangeShift, clinicToday, scheduleDepartments, schedulePermissions, scheduleStaff, shiftNames, shortDate, weekStart } from '../utils/schedule';
 import { formatVietnamDateTime } from '../utils/leaveRules';
 
@@ -18,6 +21,10 @@ export default function SchedulesPage() {
   const user = useAuthStore(state => state.session?.user);
   const manager = user?.role === 'hr_staff';
   const globalReader = ['admin', 'hr_manager', 'hr_staff', 'department_head'].includes(user?.role || '');
+  const canSubmitExcuse = !!user && user.role !== 'admin';
+  const canManageExcuses = ['admin', 'accountant', 'hr_manager'].includes(user?.role || '');
+  const [excuseOpen, setExcuseOpen] = useState(false);
+  const [excuseOverview, setExcuseOverview] = useState<MyAttendanceExcuseOverview | null>(null);
   const [searchParams] = useSearchParams();
   const [date, setDate] = useState(() => {
     const linked = searchParams.get('date');
@@ -108,6 +115,16 @@ export default function SchedulesPage() {
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (!canSubmitExcuse) return;
+    let active = true;
+    void attendanceExcuseApi.getMyOverview().then(data => {
+      if (active) setExcuseOverview(data);
+    }).catch(() => {
+      // Ignore if account has no linked staff profile
+    });
+    return () => { active = false; };
+  }, [canSubmitExcuse, user?.id]);
 
   function closeDialog() { if (saving) return; setEditor(null); setInspect(null); setAction(null); setDialogError(''); }
   function openEditor(existing?: ScheduleRow, slot?: Editor['slot']) {
@@ -159,10 +176,30 @@ export default function SchedulesPage() {
   const actionRow = action?.row;
   return <section className="schedule-page schedule-workspace workspace-list-page">
     <header className="schedule-page-header"><div><h1>Lịch làm việc</h1></div>
-      {manager && <div className="schedule-primary-actions">{currentStatus?.closed
-        ? <button id="schedule-reopen" disabled={unavailable || !permissions.canReopen} onClick={() => openAction('reopen')}><Icon name="edit" size={16} />Mở lại tuần</button>
-        : <button disabled={unavailable || !permissions.canPublish} onClick={() => openAction('publish')}><Icon name="check" size={16} />{currentStatus?.isCorrection ? 'Chốt lại tuần' : 'Chốt tuần'}</button>}
-        <button id="schedule-create" className="schedule-primary-button" disabled={unavailable || !options || !canEdit} onClick={() => openEditor()}><Icon name="plus" size={17} />Phân công</button></div>}
+      <div className="schedule-primary-actions">
+        {canSubmitExcuse && (
+          <button
+            id="schedule-excuse-btn"
+            type="button"
+            className="schedule-excuse-button"
+            onClick={() => setExcuseOpen(true)}
+          >
+            <Icon name="clock" size={16} />
+            Xin phép đi muộn / về sớm
+            {excuseOverview ? ` (còn ${excuseOverview.remainingCount}/${excuseOverview.monthlyLimit})` : ''}
+          </button>
+        )}
+        {canManageExcuses && (
+          <Link to="/attendance/excuse-requests" className="schedule-excuse-manage-link">
+            <Icon name="fileText" size={15} />
+            Đơn xin đi muộn / về sớm
+          </Link>
+        )}
+        {manager && (currentStatus?.closed
+          ? <button id="schedule-reopen" disabled={unavailable || !permissions.canReopen} onClick={() => openAction('reopen')}><Icon name="edit" size={16} />Mở lại tuần</button>
+          : <button disabled={unavailable || !permissions.canPublish} onClick={() => openAction('publish')}><Icon name="check" size={16} />{currentStatus?.isCorrection ? 'Chốt lại tuần' : 'Chốt tuần'}</button>)}
+        {manager && <button id="schedule-create" className="schedule-primary-button" disabled={unavailable || !options || !canEdit} onClick={() => openEditor()}><Icon name="plus" size={17} />Phân công</button>}
+      </div>
     </header>
       <div className="workspace-section-body workspace-list-body">
     {notice && <div className="alert success" role="status"><Icon name="check" size={17} /><span>{notice}</span><button className="schedule-dismiss" aria-label="Đóng thông báo" onClick={() => setNotice('')}>×</button></div>}
@@ -180,7 +217,8 @@ export default function SchedulesPage() {
       : `Lập lịch từ ${formatVietnamDateTime(currentStatus.planningStartsAt)} · Phải chốt lần đầu trước ${formatVietnamDateTime(currentStatus.publishDeadline)} (giờ Việt Nam).`}</p>}
     <ScheduleTimetable date={date} rows={visibleRows} head={manager} canEdit={canEdit} now={serverNow} busy={saving || !!error} loading={loading || (!ready && !error)} onDateChange={setDate} onInspect={row => { setInspect(row); setDialogError(''); }} onCreateSlot={canEdit ? slot => openEditor(undefined, slot) : undefined} onEdit={row => openEditor(row)} onCancel={row => openAction('cancel', row)} onConfirmPatient={row => openAction('patient', row)} onEndDuty={row => openAction('end', row)} />
     {editor && options && <Modal className="schedule-dialog" title={editor.existing ? 'Sửa phân công' : 'Phân công làm việc'} busy={saving} onClose={closeDialog}><ScheduleAssignmentForm date={editor.date} options={options} existing={editor.existing} slot={editor.slot} initialFacilityId={facilityId} initialDepartmentId={departmentId} now={serverNow} busy={saving || !canEdit} error={!canEdit ? 'Đã hết thời hạn phân công cho tuần này. Vui lòng đóng và tải lại lịch.' : dialogError} onSave={saveAssignment} onClose={closeDialog} /></Modal>}
-    {inspect && <Modal className="schedule-detail-dialog" title="Chi tiết phân công" busy={saving} onClose={closeDialog}><div className="schedule-page schedule-action-body"><div className="schedule-person-heading"><span className="avatar">{inspect.fullName.split(' ').slice(-2).map(part => part[0]).join('')}</span><div><h3>{inspect.fullName}</h3><p>{inspect.assignment.cancelled ? 'Đã hủy' : inspect.published ? 'Đã chốt' : 'Nháp'}{inspect.onLeave && !inspect.assignment.cancelled ? ' · Nghỉ phép đã duyệt' : ''}</p></div></div><dl className="schedule-detail-grid"><div><dt>Ngày · ca</dt><dd>{shortDate(inspect.assignment.date, true)} · {shiftNames[inspect.assignment.shift]}</dd></div><div><dt>Giờ dự kiến</dt><dd>{inspect.start}–{inspect.end}</dd></div><div><dt>Cơ sở</dt><dd>{inspect.facility}</dd></div><div><dt>Khoa/phòng · vị trí</dt><dd>{inspect.coverage}</dd></div>{['noon', 'evening'].includes(inspect.assignment.shift) && <><div><dt>Công trực</dt><dd>{inspect.dutyCredit ? 'Đã ghi nhận' : 'Chưa ghi nhận'}</dd></div><div><dt>Kết thúc thực tế</dt><dd>{inspect.assignment.actualEndAt ? new Date(inspect.assignment.actualEndAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' }) : 'Chưa ghi nhận'}</dd></div></>}{inspect.assignment.reason && <div className="wide"><dt>Lý do</dt><dd>{inspect.assignment.reason}</dd></div>}{inspect.assignment.transferConsent && <div className="wide"><dt>Xác nhận điều chuyển</dt><dd>{inspect.assignment.transferConsent}</dd></div>}</dl><div className="schedule-modal-actions"><button onClick={closeDialog}>Đóng</button>{canEdit && canChangeShift(inspect.assignment.date, inspect.assignment.shift, serverNow) && !inspect.assignment.cancelled && !inspect.assignment.patientConfirmed && !inspect.assignment.actualEndAt && <button className="schedule-primary-button" onClick={() => openEditor(inspect)}>Sửa phân công</button>}</div></div></Modal>}
+    {inspect && <Modal className="schedule-detail-dialog" title="Chi tiết phân công" busy={saving} onClose={closeDialog}><div className="schedule-page schedule-action-body"><div className="schedule-person-heading"><span className="avatar">{inspect.fullName.split(' ').slice(-2).map(part => part[0]).join('')}</span><div><h3>{inspect.fullName}</h3><p>{inspect.assignment.cancelled ? 'Đã hủy' : inspect.published ? 'Đã chốt' : 'Nháp'}{(inspect.assignment.isTemporaryFromAttendance || inspect.assignment.reason?.startsWith('[Lịch tạm')) && !inspect.assignment.cancelled ? ' · Lịch tạm (Excel)' : ''}{inspect.onLeave && !inspect.assignment.cancelled ? ' · Nghỉ phép đã duyệt' : ''}</p></div></div><dl className="schedule-detail-grid"><div><dt>Ngày · ca</dt><dd>{shortDate(inspect.assignment.date, true)} · {shiftNames[inspect.assignment.shift]}</dd></div><div><dt>Giờ dự kiến</dt><dd>{inspect.start}–{inspect.end}</dd></div><div><dt>Cơ sở</dt><dd>{inspect.facility}</dd></div><div><dt>Khoa/phòng · vị trí</dt><dd>{inspect.coverage}</dd></div>{['noon', 'evening'].includes(inspect.assignment.shift) && <><div><dt>Công trực</dt><dd>{inspect.dutyCredit ? 'Đã ghi nhận' : 'Chưa ghi nhận'}</dd></div><div><dt>Kết thúc thực tế</dt><dd>{inspect.assignment.actualEndAt ? new Date(inspect.assignment.actualEndAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' }) : 'Chưa ghi nhận'}</dd></div></>}{inspect.assignment.reason && <div className="wide"><dt>Lý do</dt><dd>{inspect.assignment.reason}</dd></div>}{inspect.assignment.transferConsent && <div className="wide"><dt>Xác nhận điều chuyển</dt><dd>{inspect.assignment.transferConsent}</dd></div>}</dl><div className="schedule-modal-actions"><button onClick={closeDialog}>Đóng</button>{canEdit && canChangeShift(inspect.assignment.date, inspect.assignment.shift, serverNow) && !inspect.assignment.cancelled && !inspect.assignment.patientConfirmed && !inspect.assignment.actualEndAt && <button className="schedule-primary-button" onClick={() => openEditor(inspect)}>Sửa phân công</button>}</div></div></Modal>}
+    <AttendanceExcuseModal open={excuseOpen} onClose={() => setExcuseOpen(false)} onUpdated={setExcuseOverview} />
     {action && <Modal title={actionTitles[action.type]} busy={saving} onClose={closeDialog}><div className="schedule-page schedule-action-body"><form onSubmit={event => void submitAction(event)}>
       {dialogError && <p className="alert error" role="alert">{dialogError}</p>}
       {action.type === 'publish' ? <><p>Công bố <strong>{currentStatus?.assignmentCount} phân công</strong> trong tuần <strong>{shortDate(monday)}–{shortDate(addDays(monday, 6), true)}</strong>.</p><p>Áp dụng cho tất cả khoa/phòng và cả hai cơ sở, bao gồm các phân công ngoài bộ lọc hiện tại.</p><p className="schedule-action-warning">{currentStatus?.isCorrection ? 'Trong tuần làm việc, cả ca cũ và ca mới bị ảnh hưởng phải bắt đầu ít nhất 24 giờ sau khi lưu và chốt lại. ' : `Chốt lần đầu trước ${formatVietnamDateTime(currentStatus?.publishDeadline)} (giờ Việt Nam). `}Sau khi chốt, nhân viên xem được lịch cá nhân. Không thể tạo, sửa hoặc hủy khi tuần đang chốt. Nếu nhập sai, HR Staff có thể mở lại tuần trong thời hạn chỉnh sửa.</p></>

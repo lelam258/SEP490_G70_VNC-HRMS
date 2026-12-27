@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
 import DataTable, { type Column } from '../../components/ui/DataTable';
 import Icon from '../../components/ui/Icon';
+import AttendancePenaltyDropdownRow from '../../components/payroll/AttendancePenaltyDropdownRow';
 import Modal from '../../components/ui/Modal';
 import { payrollPeriodApi } from '../../services/payrollPeriodApi';
 import type {
@@ -1848,11 +1849,15 @@ export default function PayrollPeriodDetailPage() {
                     <strong className="text-sm font-bold text-rose-800 block mt-0.5 tabular-nums">
                       {formatVnd(
                         payslipDetail.insuranceDeduction +
-                        payslipDetail.unionFeeDeduction +
+                        Math.max(payslipDetail.otherDeduction, payslipDetail.unionFeeDeduction) +
                         payslipDetail.taxDeduction
                       )}
                     </strong>
-                    <span className="text-[10px] text-rose-600/90">BHXH, Công đoàn &amp; Thuế</span>
+                    <span className="text-[10px] text-rose-600/90">
+                      {payslipDetail.otherDeduction > payslipDetail.unionFeeDeduction
+                        ? 'BHXH, CĐ, Thuế & Phạt'
+                        : 'BHXH, Công đoàn & Thuế'}
+                    </span>
                   </div>
 
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5">
@@ -2024,15 +2029,24 @@ export default function PayrollPeriodDetailPage() {
                       </h4>
                       <div className="space-y-1.5 text-xs">
                         {payslipDetail.deductions.length > 0 ? (
-                          payslipDetail.deductions.map((d) => (
-                            <div key={d.payslipDeductionId + d.deductionName} className="flex justify-between py-1 border-b border-dashed border-slate-200">
-                              <span className="text-slate-600">
-                                {d.deductionName}
-                                {d.ratePercent ? ` (${d.ratePercent}%)` : ''}:
-                              </span>
-                              <strong className="text-slate-800 tabular-nums">{formatVnd(d.amount)}</strong>
-                            </div>
-                          ))
+                          payslipDetail.deductions.map((d) =>
+                            d.deductionType === 'attendance_penalty' ? (
+                              <AttendancePenaltyDropdownRow
+                                key={d.payslipDeductionId + d.deductionName}
+                                deduction={d}
+                                formattedAmount={formatVnd(d.amount)}
+                                variant="accountant"
+                              />
+                            ) : (
+                              <div key={d.payslipDeductionId + d.deductionName} className="flex justify-between py-1 border-b border-dashed border-slate-200">
+                                <span className="text-slate-600">
+                                  {d.deductionName}
+                                  {d.ratePercent ? ` (${d.ratePercent}%)` : ''}:
+                                </span>
+                                <strong className="text-slate-800 tabular-nums">{formatVnd(d.amount)}</strong>
+                              </div>
+                            )
+                          )
                         ) : (
                           <div className="text-slate-400 italic py-1">Không phát sinh khoản khấu trừ nào.</div>
                         )}
@@ -2078,7 +2092,7 @@ export default function PayrollPeriodDetailPage() {
                         <span className="text-rose-700 tabular-nums">
                           {formatVnd(
                             payslipDetail.insuranceDeduction +
-                            payslipDetail.unionFeeDeduction +
+                            Math.max(payslipDetail.otherDeduction, payslipDetail.unionFeeDeduction) +
                             payslipDetail.taxDeduction
                           )}
                         </span>
