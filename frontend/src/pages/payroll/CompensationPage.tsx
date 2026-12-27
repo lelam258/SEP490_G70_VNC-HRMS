@@ -21,7 +21,7 @@ import ContractCompensationForm from '../../components/payroll/ContractCompensat
 import StaffAllowanceForm from '../../components/payroll/StaffAllowanceForm';
 import DeactivateModal from '../../components/payroll/DeactivateModal';
 import { useStandardWorkingDays } from '../../hooks/useStandardWorkingDays';
-import { contractTypeLabel } from '../../types/contract';
+import { contractTypeLabel, employmentGroupLabel } from '../../types/contract';
 
 /** Phụ cấp mới chỉ gán từ ngày sau kỳ lương đã chốt gần nhất và không trước ngày bắt đầu hợp đồng. */
 function allowanceMinDate(contract: { effectiveFrom: string; lockedThrough?: string | null }): string {
@@ -265,6 +265,7 @@ export default function CompensationPage() {
       'Khoa phòng',
       'Cơ sở',
       'Loại hợp đồng',
+      'Nhóm nhân sự',
       'Kiểu lương',
       'Lương tháng (VND)',
       'Lương ngày (VND)',
@@ -272,7 +273,7 @@ export default function CompensationPage() {
       'Đóng BHXH',
       'Lương đóng BHXH (VND)',
       'Phương pháp thuế',
-      'Đoàn viên',
+      'Phí công đoàn',
       'Từ ngày',
       'Đến ngày',
       'Trạng thái'
@@ -285,6 +286,7 @@ export default function CompensationPage() {
       `"${c.departmentName || ''}"`,
       `"${c.siteName || ''}"`,
       `"${contractTypeLabel(c.contractType)}"`,
+      employmentGroupLabel(c.employmentGroup),
       c.salaryType === 'daily' ? 'Lương ngày' : 'Lương tháng',
       c.monthlySalary ?? '',
       c.dailyRate ?? '',
@@ -292,7 +294,7 @@ export default function CompensationPage() {
       c.isInsuranceEligible ? 'Có' : 'Không',
       c.insuranceSalaryBasis ?? '',
       c.taxMethod === 'flat_10' ? 'Khấu trừ 10%' : 'Biểu lũy tiến',
-      c.isUnionMember ? 'Đoàn viên' : 'Không',
+      c.isUnionMember ? 'Có' : 'Không',
       c.effectiveFrom || '',
       c.effectiveTo || '',
       c.status === 'active' ? 'Đang hoạt động' : 'Đã kết thúc'
@@ -499,7 +501,7 @@ export default function CompensationPage() {
                 render: c => (
                   <div>
                     <span className="font-mono text-xs font-semibold">{c.contractCode || 'Chưa có mã'}</span>
-                    <div className="text-xs text-slate-600">{contractTypeLabel(c.contractType)}</div>
+                    <div className="text-xs text-slate-600">{contractTypeLabel(c.contractType)} · {employmentGroupLabel(c.employmentGroup)}</div>
                   </div>
                 ),
               },
@@ -581,9 +583,9 @@ export default function CompensationPage() {
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500">Đoàn: </span>
+                      <span className="text-slate-500">Phí CĐ: </span>
                       <span className={c.isUnionMember ? 'text-blue-700 font-medium' : 'text-slate-400'}>
-                        {c.isUnionMember ? 'Đoàn viên' : 'Không'}
+                        {c.isUnionMember ? 'Có' : 'Không'}
                       </span>
                     </div>
                   </div>

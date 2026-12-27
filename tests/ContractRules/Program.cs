@@ -15,6 +15,31 @@ static void Reject(Action action, int status, string name)
 
 var today = new DateOnly(2026, 11, 4);
 
+// The contract group overrides stale insurance flags in salary history.
+foreach (var (group, type, expected) in new[]
+{
+    (ContractRules.Official, ContractRules.FixedTerm, true),
+    (ContractRules.Official, ContractRules.Indefinite, true),
+    (ContractRules.Official, ContractRules.Probation, false),
+    (ContractRules.PartTime, ContractRules.FixedTerm, false),
+    (ContractRules.Intern, ContractRules.FixedTerm, false)
+})
+{
+    var contract = new Vnc.HRMS.Models.Employees.Contract { EmploymentGroup = group, ContractType = type, IsInsuranceEligible = !expected };
+    var history = new Vnc.HRMS.Models.Employees.ContractSalaryHistory { InsuranceSalaryBasis = 5_000_000m, IsInsuranceEligible = !expected };
+    var basis = ContractSalaryRules.InsuranceBasis(contract, history);
+    var (salary, chargeUnion) = PayrollPeriodRules.ContributionInputs(basis, 10_000_000m, false, PayrollDefaults.UnionFee);
+    var result = PayrollFormula.Calculate(new PayrollFormulaInput(10_000_000m, salary, chargeUnion, 0));
+    Check(result.Step2_InsuranceDeduction == (expected ? 525_000m : 0m)
+        && result.Step2_UnionFeeDeduction == (expected ? PayrollDefaults.UnionFee : 0m), $"Group {group}, {type} deductions");
+}
+Check(ContractSalaryRules.InsuranceBasis(null, null) is null, "No deductions without a contract");
+Check(PayrollPeriodRules.ContributionInputs(5_000_000m, 0m, false, 100_000m) == (0m, false), "No deductions without earnings");
+Check(PayrollPeriodRules.ContributionInputs(5_000_000m, 1_000_000m, true, 100_000m) == (0m, true), "Insurance exemption preserves union fee");
+Check(ContractRules.DefaultGroup("Hợp đồng bán thời gian / CTV") == ContractRules.PartTime
+    && ContractRules.DefaultGroup("Hợp đồng thực tập") == ContractRules.Intern, "Legacy contract types keep their groups");
+Reject(() => ContractRules.ValidateGroup("unknown"), 400, "Invalid employment group rejected");
+
 // ---- Displayed status (task 20 list, task 22 detail) ----
 Check(ContractRules.DisplayStatus("active", new(2025, 1, 1), null, today) == "active", "Indefinite contract stays active");
 Check(ContractRules.DisplayStatus("active", new(2025, 1, 1), new(2026, 11, 3), today) == "expired", "Ended yesterday is expired");
@@ -92,6 +117,30 @@ Check(PayrollPeriodRules.IsInsuranceExemptMonth(paidMaternity) && paidMaternity.
 var paidPersonal = RangeMetrics(LeaveRange("personal_paid", 1, 31));
 Check(!PayrollPeriodRules.IsInsuranceExemptMonth(paidPersonal), "Paid leave keeps insurance");
 
+// Payslip rows use the same month boundaries and leave shares as payroll.
+var leaveCatalog = new Vnc.HRMS.Models.LeaveType[]
+{
+    new() { Code = "annual", Name = "Nghỉ phép năm", IsPaid = true },
+    new() { Code = "personal_paid", Name = "Nghỉ việc riêng hưởng lương", IsPaid = true },
+    new() { Code = "maternity", Name = "Nghỉ thai sản", Status = "inactive" },
+    new() { Code = "unpaid", Name = "Nghỉ không lương" },
+    new() { Code = "retired", Name = "Loại nghỉ đã ngừng", Status = "inactive" }
+};
+var leaveRows = PayrollPeriodRules.PayslipLeaves(mixed, leaveCatalog).ToDictionary(x => x.Code);
+Check(leaveRows["annual"].Days == 0m && leaveRows["annual"].IsPaid == true && leaveRows["holiday"].Days is null,
+    "Unused leave shows zero, missing holiday data stays unknown");
+Check(leaveRows["maternity"].Days == 12m && leaveRows["unpaid"].Days == 2m && !leaveRows.ContainsKey("retired"),
+    "Archived leave appears only when taken, with scheduled days");
+Check(PayrollPeriodRules.PayslipLeaves(unknownType, leaveCatalog).Any(l => l.Code == "legacy_type" && l.Days == 1m),
+    "Historical leave without a catalogue entry is still visible");
+var spanningLeave = LeaveRange("personal_paid", 30, 31, 1.5m);
+spanningLeave.EndDate = octEnd.AddDays(1);
+var overlapping = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd,
+    [new() { WorkDate = octEnd, ValidationStatus = "confirmed", ShiftType = "main", ActualHours = 8m }],
+    [], [spanningLeave, spanningLeave], new Dictionary<string, bool> { ["personal_paid"] = true });
+Check(PayrollPeriodRules.PayslipLeaves(overlapping, leaveCatalog).Single(l => l.Code == "personal_paid").Days == 0.5m
+    && overlapping.TotalWorkDays == 1.5m, "Clip at month end and avoid counting duplicate leave or paid leave on a worked day");
+
 // ---- Leave days follow the employee's published schedule (unpublished weeks count every day Mon–Sun) ----
 var nov30 = new DateOnly(2026, 11, 30); // Thứ Hai
 var weekDates = Enumerable.Range(0, 7).Select(i => nov30.AddDays(i)).ToArray();
@@ -166,6 +215,16 @@ Vnc.HRMS.Models.AttendanceRecord Worked(DateOnly d) => new() { AttendanceId = Gu
 var worked = octDays.Where(d => d.Day <= 12).Take(10).Concat(octDays.Where(d => d.Day >= 16).Take(10)).Select(Worked).ToList();
 Vnc.HRMS.DTOs.Payroll.ContractSalarySegmentDto Seg(int from, int to, decimal monthly)
     => new(new(2026, 10, from), new(2026, 10, to), "monthly", 0m, monthly, 26m, null, "progressive", null);
+// A shift on Sunday has the same base pay and overtime hours as the same shift on Monday.
+foreach (var date in new[] { new DateOnly(2026, 10, 4), new DateOnly(2026, 10, 5) })
+{
+    var shift = Worked(date);
+    shift.CheckIn = date.ToDateTime(new TimeOnly(8, 0));
+    shift.CheckOut = date.ToDateTime(new TimeOnly(18, 0));
+    var pay = PayrollPeriodRules.BasePayBySegments([Seg(1, 31, 13_000_000m)], 26m, [shift], [], new Dictionary<string, bool>());
+    Check(pay == 500_000m && OvertimeRules.ConfirmedHours([shift], []) == 1m, $"{date.DayOfWeek} pays one ordinary day plus one OT hour");
+}
+
 var raised = PayrollPeriodRules.BasePayBySegments([Seg(1, 15, 13_000_000m), Seg(16, 31, 15_600_000m)], 26m, worked, [], new Dictionary<string, bool>());
 Check(raised == 11_000_000m, $"Mid-month raise pays 10 days x 500,000 + 10 days x 600,000 (got {raised:N0})");
 var unchanged = PayrollPeriodRules.BasePayBySegments([Seg(1, 31, 13_000_000m)], 26m, worked, [], new Dictionary<string, bool>());

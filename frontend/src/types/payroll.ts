@@ -1,3 +1,5 @@
+import type { EmploymentGroup } from './contract';
+
 export interface AllowanceType {
   id: string;
   code: string;
@@ -291,6 +293,7 @@ export interface SiteOption {
 }
 
 export interface ContractSummary {
+  employmentGroup: EmploymentGroup | null;
   contractId: string;
   staffId: string;
   contractCode: string | null;

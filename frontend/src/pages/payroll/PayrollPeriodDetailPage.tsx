@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
+import PayslipAttendance from '../../components/payroll/PayslipAttendance';
 import DataTable, { type Column } from '../../components/ui/DataTable';
 import Icon from '../../components/ui/Icon';
 import Modal from '../../components/ui/Modal';
@@ -1758,18 +1759,9 @@ export default function PayrollPeriodDetailPage() {
                       Chấm công &amp; Ca trực xác nhận
                     </div>
                     <div className="flex justify-between gap-2">
-                      <span
-                        className="text-slate-500 whitespace-nowrap shrink-0"
-                        title="Ngày công tính lương (theo ngày đi làm thực tế)"
-                      >
-                        Ngày công tính lương:
-                      </span>
+                      <span className="text-slate-500">Ngày công tính lương:</span>
                       <strong className="text-slate-800 text-right whitespace-nowrap">
-                        {payslipDetail.paidLeaveDays > 0
-                          ? `${payslipDetail.workDays} công (${payslipDetail.paidLeaveDays} phép, ${payslipDetail.unpaidLeaveDays} không lương)`
-                          : payslipDetail.unpaidLeaveDays > 0
-                          ? `${payslipDetail.workDays} công (Nghỉ: ${payslipDetail.unpaidLeaveDays} ngày)`
-                          : `${payslipDetail.workDays} công`}
+                        {payslipDetail.workDays} công
                       </strong>
                     </div>
                     <div className="flex justify-between gap-2">
@@ -1794,6 +1786,8 @@ export default function PayrollPeriodDetailPage() {
                     </div>
                   </div>
                 </div>
+
+                <PayslipAttendance slip={payslipDetail} />
 
                 {/* Block 2: Thu nhập (+) & Khấu trừ (-) với chiều cao cân bằng & tổng căn đáy */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">

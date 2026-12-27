@@ -13,13 +13,13 @@ const employees = [
   { id: 's2', code: 'T02', name: 'Nhân viên Hai', departmentId: 'd2', department: 'Khoa Bác sĩ', email: null, status: 'active' },
   { id: 's3', code: 'T03', name: 'Nhân viên Đã nghỉ', departmentId: null, department: 'Chưa phân khoa', email: null, status: 'inactive' },
 ];
-const row = (id, code, staff, type, from, to, displayStatus, extra = {}) => ({ contractId: id, contractCode: code, staffId: staff.id, staffCode: staff.code, staffName: staff.name, departmentId: staff.departmentId, departmentName: staff.departmentId ? staff.department : null, positionName: 'Kỹ thuật viên', siteName: 'Cơ sở 1', contractType: type, salaryType: 'monthly', effectiveFrom: from, effectiveTo: to, status: displayStatus === 'inactive' ? 'inactive' : 'active', fileUrl: null, displayStatus, ...extra });
+const row = (id, code, staff, type, from, to, displayStatus, extra = {}) => ({ contractId: id, contractCode: code, staffId: staff.id, staffCode: staff.code, staffName: staff.name, departmentId: staff.departmentId, departmentName: staff.departmentId ? staff.department : null, positionName: 'Kỹ thuật viên', siteName: 'Cơ sở 1', contractType: type, employmentGroup: 'official', salaryType: 'monthly', effectiveFrom: from, effectiveTo: to, status: displayStatus === 'inactive' ? 'inactive' : 'active', fileUrl: null, displayStatus, ...extra });
 let contracts = [
   row('c1', 'HD-2026/T01', employees[0], 'Hợp đồng không xác định thời hạn', '2026-01-01', null, 'active'),
   row('c2', 'HD-2025/T02', employees[1], 'Hợp đồng xác định thời hạn', '2025-01-01', '2025-06-30', 'expired'),
   row('c3', 'HD-2026/T02', employees[1], 'Hợp đồng xác định thời hạn', '2026-01-01', '2026-11-20', 'expiring', { fileUrl: 'https://files.test/c3.pdf' }),
 ];
-const detailOf = c => ({ ...c, staffEmail: null, dailyRate: 181488.46, monthlySalary: 4718700, standardWorkingDays: 26, isInsuranceEligible: true, insuranceSalaryBasis: 4718700, taxMethod: 'progressive', createdAt: '2026-11-01T02:00:00', updatedAt: '2026-11-01T02:00:00' });
+const detailOf = c => ({ ...c, staffEmail: null, dailyRate: 181488.46, monthlySalary: 4718700, standardWorkingDays: 26, isInsuranceEligible: c.employmentGroup === 'official', insuranceSalaryBasis: c.employmentGroup === 'official' ? 4718700 : null, taxMethod: 'progressive', createdAt: '2026-11-01T02:00:00', updatedAt: '2026-11-01T02:00:00' });
 let lastCreate, lastUpdate, socket; const runtimeErrors = [];
 try {
   let pages; for (let i = 0; i < 50; i++) { try { pages = await (await fetch('http://127.0.0.1:9341/json/list')).json(); if (pages.length) break } catch { } await new Promise(r => setTimeout(r, 150)) }
@@ -36,7 +36,7 @@ try {
     else if (path === '/api/contracts' && request.method === 'GET') data = contracts;
     else if (path === '/api/contracts' && request.method === 'POST') {
       lastCreate = JSON.parse(request.postData); const staff = employees.find(e => e.id === lastCreate.staffId);
-      const created = row('c-new', lastCreate.contractCode.toUpperCase(), staff, lastCreate.contractType, lastCreate.effectiveFrom, lastCreate.effectiveTo, 'active');
+      const created = row('c-new', lastCreate.contractCode.toUpperCase(), staff, lastCreate.contractType, lastCreate.effectiveFrom, lastCreate.effectiveTo, 'active', { employmentGroup: lastCreate.employmentGroup });
       contracts = [created, ...contracts]; data = detailOf(created); code = 201;
     } else if (path.startsWith('/api/contracts/') && request.method === 'GET') {
       const found = contracts.find(c => c.contractId === path.split('/').at(-1)); if (found) data = detailOf(found); else { code = 404; data = { message: 'Không tìm thấy hợp đồng lao động.' } }
@@ -92,10 +92,18 @@ try {
   check(await evaluate(`document.querySelector('#contract-to').disabled`), 'End date is disabled for an indefinite contract');
   await click('form .form-actions .primary'); await waitFor(`!!document.querySelector('form .alert.error')`);
   check(await evaluate(`document.querySelector('form .alert.error').textContent.includes('chọn nhân viên')`) && !lastCreate, 'Missing staff is reported without calling the API');
+  await value('#contract-group', 'part_time', true);
+  check(await evaluate("document.querySelector('#contract-salary-type').value === 'daily' && document.querySelector('form').textContent.includes('Đơn giá ngày thỏa thuận')"),
+    'Part-time contracts default to agreed daily pay');
+  await value('#contract-group', 'official', true);
+  check(await evaluate("document.querySelector('#contract-salary-type').value === 'monthly'"), 'Official contracts default to monthly pay');
   await value('#contract-staff', 's1', true); await value('#contract-code', '0925/hđlđ-vn'); await value('#contract-from', '2026-12-01'); await value('#contract-base-salary', '4718700');
+  check(await evaluate("document.querySelector('#contract-group').value === 'official'"), 'Official group is the default');
+  await value('#contract-group', 'part_time', true);
+  check(await evaluate("document.querySelector('#contract-salary-type').value === 'monthly'"), 'Keeping entered monthly amount when switching to part-time');
   await screenshot('contract-create-desktop');
   await click('form .form-actions .primary'); await waitFor(`location.pathname==='/contracts/c-new'`);
-  check(lastCreate.staffId === 's1' && lastCreate.contractCode === '0925/hđlđ-vn' && lastCreate.contractType === 'Hợp đồng không xác định thời hạn' && lastCreate.salaryType === 'monthly' && lastCreate.baseSalary === 4718700 && lastCreate.effectiveTo === null && lastCreate.standardWorkingDays === null, 'Create sends the entered contract with base salary and no end date');
+  check(lastCreate.employmentGroup === 'part_time' && lastCreate.staffId === 's1' && lastCreate.contractCode === '0925/hđlđ-vn' && lastCreate.contractType === 'Hợp đồng không xác định thời hạn' && lastCreate.salaryType === 'monthly' && lastCreate.baseSalary === 4718700 && lastCreate.effectiveTo === null && lastCreate.standardWorkingDays === null, 'Create sends the entered contract with base salary and no end date');
   await waitFor(`!!document.querySelector('.alert.success')`);
   check(await evaluate(`document.querySelector('.alert.success').textContent.includes('Đã tạo hợp đồng 0925/HĐLĐ-VN')`), 'After creating, the new contract opens with a success notice');
 
@@ -106,9 +114,11 @@ try {
   await click('form .form-actions .primary'); await waitFor(`!!document.querySelector('form .alert.error')`);
   check(await evaluate(`document.querySelector('form .alert.error').textContent.includes('phải có ngày kết thúc')`) && !lastUpdate, 'Fixed-term contract requires an end date before saving');
   await value('#contract-to', '2027-11-30'); await value('#contract-status', 'inactive', true);
+  check(await evaluate("document.querySelector('#contract-group').value === 'part_time'"), 'Edit keeps the selected group');
+  await value('#contract-group', 'intern', true);
   await screenshot('contract-edit-desktop');
   await click('form .form-actions .primary'); await waitFor(`document.querySelector('.page-heading h1')?.textContent==='Chi tiết hợp đồng'`);
-  check(lastUpdate.contractType === 'Hợp đồng xác định thời hạn' && lastUpdate.effectiveTo === '2027-11-30' && lastUpdate.status === 'inactive' && !('baseSalary' in lastUpdate) && !('staffId' in lastUpdate), 'Edit sends only permitted fields');
+  check(lastUpdate.employmentGroup === 'intern' && lastUpdate.contractType === 'Hợp đồng xác định thời hạn' && lastUpdate.effectiveTo === '2027-11-30' && lastUpdate.status === 'inactive' && !('baseSalary' in lastUpdate) && !('staffId' in lastUpdate), 'Edit sends only permitted fields');
   check(await evaluate(`document.querySelector('.alert.success').textContent.includes('Đã cập nhật hợp đồng')&&document.querySelector('#cd-to').value==='30/11/2027'`), 'Saved changes appear on the detail page');
 
   // ---- Responsive ----

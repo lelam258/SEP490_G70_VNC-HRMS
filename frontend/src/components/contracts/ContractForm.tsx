@@ -5,7 +5,7 @@ import MoneyInput from '../ui/MoneyInput';
 import { fileApi } from '../../services/fileApi';
 import type { Employee } from '../../types/accounts';
 import {
-  CONTRACT_TYPES, contractTypeLabel, isIndefiniteContract, salaryTypeLabels,
+  CONTRACT_TYPES, employmentGroupLabels, grossPayFormula, type EmploymentGroup, contractTypeLabel, isIndefiniteContract, salaryTypeLabels,
   type ContractDetail, type CreateContractInput, type UpdateContractInput,
 } from '../../types/contract';
 import { formatVnd } from '../../utils/format';
@@ -25,8 +25,10 @@ export default function ContractForm(props: Props) {
 
   const [staffId, setStaffId] = useState('');
   const [contractCode, setContractCode] = useState(contract?.contractCode || '');
+  const [employmentGroup, setEmploymentGroup] = useState<EmploymentGroup | null>(isCreate ? 'official' : contract.employmentGroup);
   const [contractType, setContractType] = useState(initialType);
-  const [salaryType, setSalaryType] = useState('monthly');
+  const [chosenSalaryType, setSalaryType] = useState<string | null>(null);
+  const salaryType = contract?.salaryType ?? chosenSalaryType ?? (employmentGroup === 'part_time' ? 'daily' : 'monthly');
   const [baseSalary, setBaseSalary] = useState<number | null>(null);
   const [standardWorkingDays, setStandardWorkingDays] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState(contract?.effectiveFrom || '');
@@ -41,8 +43,8 @@ export default function ContractForm(props: Props) {
   const typeOptions = CONTRACT_TYPES.includes(initialType as typeof CONTRACT_TYPES[number]) ? [...CONTRACT_TYPES] : [initialType, ...CONTRACT_TYPES];
   const activeEmployees = props.employees?.filter(e => e.status === 'active') || [];
   const isDirty = isCreate
-    ? !!(staffId || contractCode || baseSalary || effectiveFrom || effectiveTo || fileUrl)
-    : contractCode !== (contract.contractCode || '') || contractType !== contract.contractType || effectiveFrom !== contract.effectiveFrom
+    ? employmentGroup !== 'official' || salaryType !== 'monthly' || !!(staffId || contractCode || baseSalary || effectiveFrom || effectiveTo || fileUrl)
+    : employmentGroup !== contract.employmentGroup || contractCode !== (contract.contractCode || '') || contractType !== contract.contractType || effectiveFrom !== contract.effectiveFrom
       || effectiveTo !== (contract.effectiveTo || '') || status !== contract.status || fileUrl !== (contract.fileUrl || '');
 
   function handleBack() {
@@ -87,7 +89,7 @@ export default function ContractForm(props: Props) {
     if (invalid) { setError(invalid); return; }
     setSaving(true); setError('');
     try {
-      const common = { contractCode: contractCode.trim(), contractType, effectiveFrom, effectiveTo: indefinite ? null : effectiveTo || null, fileUrl: fileUrl || null };
+      const common = { contractCode: contractCode.trim(), contractType, employmentGroup, effectiveFrom, effectiveTo: indefinite ? null : effectiveTo || null, fileUrl: fileUrl || null };
       const err = props.mode === 'create'
         ? await props.onSave({ ...common, staffId, salaryType, baseSalary: baseSalary!, standardWorkingDays: standardWorkingDays ? Number(standardWorkingDays) : null })
         : await props.onSave({ ...common, status });
@@ -145,6 +147,18 @@ export default function ContractForm(props: Props) {
                   {typeOptions.map(t => <option key={t} value={t}>{contractTypeLabel(t)}</option>)}
                 </select>
               </div>
+              <div>
+                <label htmlFor="contract-group">Nhóm nhân sự <span className="required">*</span></label>
+                <select id="contract-group" required={isCreate} value={employmentGroup ?? ''} onChange={e => setEmploymentGroup((e.target.value || null) as EmploymentGroup | null)}>
+                  {!isCreate && !contract.employmentGroup && <option value="">Chưa phân nhóm</option>}
+                  {Object.entries(employmentGroupLabels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                </select>
+                <small className="directory-secondary">
+                  {employmentGroup === 'official' && !['hợp đồng thử việc', 'probation'].includes(contractType.toLowerCase())
+                    ? 'Có đóng bảo hiểm và phí công đoàn.'
+                    : 'Không trừ bảo hiểm và phí công đoàn.'}
+                </small>
+              </div>
               {!isCreate && (
                 <div>
                   <label htmlFor="contract-status">Trạng thái <span className="required">*</span></label>
@@ -183,8 +197,12 @@ export default function ContractForm(props: Props) {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="contract-base-salary">{salaryType === 'daily' ? 'Lương ngày' : 'Lương cơ bản / tháng'} <span className="required">*</span></label>
-                  <MoneyInput id="contract-base-salary" value={baseSalary} onChange={setBaseSalary} placeholder="Ví dụ: 4.718.700" />
+                  <label htmlFor="contract-base-salary">{salaryType === 'daily' ? 'Tiền công thỏa thuận / ngày' : 'Lương cơ bản / tháng'} <span className="required">*</span></label>
+                  <MoneyInput id="contract-base-salary" value={baseSalary} onChange={value => {
+                    // Changing the group must not reinterpret an amount already entered.
+                    if (value != null) setSalaryType(salaryType);
+                    setBaseSalary(value);
+                  }} placeholder={salaryType === 'daily' ? 'Ví dụ: 900.000' : 'Ví dụ: 4.718.700'} />
                 </div>
                 <div>
                   <label htmlFor="contract-standard-days">Ngày công chuẩn</label>
@@ -203,6 +221,7 @@ export default function ContractForm(props: Props) {
                 </div>
               </div>
             )}
+            <p className="field-hint">{grossPayFormula(salaryType)}</p>
           </div>
 
           <div className="panel-heading divided">

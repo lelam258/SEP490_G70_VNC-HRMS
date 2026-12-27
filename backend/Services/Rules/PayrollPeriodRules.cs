@@ -11,6 +11,21 @@ namespace Vnc.HRMS.Services.Rules;
 /// </summary>
 public static class PayrollPeriodRules
 {
+    // Duty and overtime lines are already included in the payslip allowance total.
+    public static (decimal Gross, decimal TaxableGross) Income(
+        decimal basePay, decimal commission, decimal allowancesAndDuties, decimal maternityPay)
+    {
+        var gross = Math.Round(basePay + commission + allowancesAndDuties, 2, MidpointRounding.AwayFromZero);
+        return (gross, Math.Max(0m, gross - maternityPay));
+    }
+
+    public static (decimal InsuranceSalary, bool ChargeUnionFee) ContributionInputs(
+        decimal? insuranceBasis, decimal taxableGrossPay, bool insuranceExempt, decimal unionFee)
+    {
+        if (insuranceBasis is null || taxableGrossPay <= 0m) return (0m, false);
+        return (insuranceExempt ? 0m : insuranceBasis.Value, taxableGrossPay > unionFee);
+    }
+
     public static readonly string[] ValidReviewStatuses =
     [
         "pending",
@@ -174,8 +189,32 @@ public static class PayrollPeriodRules
         bool HasUnconfirmedAttendance,
         decimal MaternityCalendarDays = 0m,
         decimal MaternityMonthRatio = 0m,
-        decimal LeaveDaysWithoutSalary = 0m
+        decimal LeaveDaysWithoutSalary = 0m,
+        IReadOnlyDictionary<string, decimal>? LeaveDaysByType = null
     );
+
+    public static List<PayslipLeaveDto> PayslipLeaves(
+        StaffAttendanceCalculationMetrics metrics, IEnumerable<LeaveType> types)
+    {
+        var days = metrics.LeaveDaysByType ?? new Dictionary<string, decimal>();
+        var catalog = types.ToDictionary(t => t.Code, StringComparer.OrdinalIgnoreCase);
+        string[] preferred = ["annual", "personal_paid", "holiday", "sick", "maternity", "unpaid"];
+        var rows = new List<PayslipLeaveDto>();
+        foreach (var code in preferred.Concat(catalog.Keys).Concat(days.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            catalog.TryGetValue(code, out var type);
+            var used = days.TryGetValue(code, out var count);
+            if (!used && type?.Status != "active")
+            {
+                if (code == "holiday" && !catalog.ContainsKey("public_holiday") && !days.ContainsKey("public_holiday"))
+                    rows.Add(new(code, "Nghỉ lễ, Tết", null, null));
+                continue;
+            }
+            rows.Add(new(code, type?.Name ?? code, type?.IsPaid ?? false,
+                Math.Round(count, 2, MidpointRounding.AwayFromZero)));
+        }
+        return rows;
+    }
 
     /// <summary>Số ngày làm việc nghỉ không hưởng lương (kể cả nghỉ thai sản) từ mức này trở lên thì tháng đó không đóng bảo hiểm.</summary>
     public const decimal InsuranceExemptLeaveDays = 14m;
@@ -219,6 +258,7 @@ public static class PayrollPeriodRules
 
         var leaveDates = new HashSet<DateOnly>();
         var maternityDates = new HashSet<DateOnly>();
+        var daysByType = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
         decimal paidLeaveDays = 0m;
         decimal unpaidLeaveDays = 0m;
         decimal leaveDaysWithoutSalary = 0m;
@@ -247,17 +287,11 @@ public static class PayrollPeriodRules
                     leaveDaysWithoutSalary += singleHalfDay;
                 }
 
-                if (isPaid)
-                {
-                    if (!mainDates.Contains(d))
-                    {
-                        paidLeaveDays += singleHalfDay;
-                    }
-                }
-                else
-                {
-                    unpaidLeaveDays += singleHalfDay;
-                }
+                // Count each share in exactly the same bucket used by the payslip totals.
+                if (isPaid && mainDates.Contains(d)) continue;
+                daysByType[lv.LeaveType] = daysByType.GetValueOrDefault(lv.LeaveType) + singleHalfDay;
+                if (isPaid) paidLeaveDays += singleHalfDay;
+                else unpaidLeaveDays += singleHalfDay;
             }
         }
 
@@ -300,7 +334,8 @@ public static class PayrollPeriodRules
             HasUnconfirmedAttendance: hasUnconfirmed,
             MaternityCalendarDays: maternityCalendarDays,
             MaternityMonthRatio: maternityMonthRatio,
-            LeaveDaysWithoutSalary: Math.Round(leaveDaysWithoutSalary, 2, MidpointRounding.AwayFromZero)
+            LeaveDaysWithoutSalary: Math.Round(leaveDaysWithoutSalary, 2, MidpointRounding.AwayFromZero),
+            LeaveDaysByType: daysByType
         );
     }
 

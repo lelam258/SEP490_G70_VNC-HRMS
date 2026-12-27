@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, type FormEvent } from 'react';
+import { employmentGroupLabel, grossPayFormula } from '../../types/contract';
 import Alert from '../ui/Alert';
 import MoneyInput from '../ui/MoneyInput';
 import { formatDateOnly, formatVnd, todayVn } from '../../utils/format';
@@ -40,7 +41,6 @@ export default function ContractCompensationForm({
     monthlySalary: pending ? pending.monthlySalary : contract.monthlySalary,
     standardWorkingDays: (pending ? pending.standardWorkingDays : contract.standardWorkingDays) || defaultWorkingDays,
     taxMethod: ((pending?.taxMethod ?? contract.taxMethod) || 'progressive') as 'progressive' | 'flat_10',
-    isInsuranceEligible: pending ? pending.insuranceSalaryBasis != null : contract.isInsuranceEligible,
     insuranceSalaryBasis: (pending ? pending.insuranceSalaryBasis : contract.insuranceSalaryBasis) ?? null,
   }), [contract, pending, defaultWorkingDays]);
 
@@ -52,8 +52,7 @@ export default function ContractCompensationForm({
   );
   const [taxMethod, setTaxMethod] = useState<'progressive' | 'flat_10'>(base.taxMethod);
   const [siteId, setSiteId] = useState<string>(contract.siteId || (sites[0]?.id || ''));
-  const [isUnionMember, setIsUnionMember] = useState<boolean>(contract.isUnionMember ?? true);
-  const [isInsuranceEligible, setIsInsuranceEligible] = useState<boolean>(base.isInsuranceEligible);
+  const { isInsuranceEligible, isUnionMember } = contract;
   const [insuranceSalaryBasis, setInsuranceSalaryBasis] = useState<number | null>(base.insuranceSalaryBasis);
 
   const today = todayVn();
@@ -102,13 +101,11 @@ export default function ContractCompensationForm({
     if (monthlySalary !== (base.monthlySalary ?? base.dailyRate * base.standardWorkingDays)) return true;
     if (taxMethod !== base.taxMethod) return true;
     if ((siteId || '') !== (contract.siteId || (sites[0]?.id || ''))) return true;
-    if (isUnionMember !== (contract.isUnionMember ?? true)) return true;
-    if (isInsuranceEligible !== base.isInsuranceEligible) return true;
     if (insuranceSalaryBasis !== base.insuranceSalaryBasis) return true;
     if (note.trim() !== '') return true;
 
     return false;
-  }, [contract, base, salaryType, standardWorkingDays, dailyRate, monthlySalary, taxMethod, siteId, sites, isUnionMember, isInsuranceEligible, insuranceSalaryBasis, note]);
+  }, [contract, base, salaryType, standardWorkingDays, dailyRate, monthlySalary, taxMethod, siteId, sites, insuranceSalaryBasis, note]);
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -196,7 +193,7 @@ export default function ContractCompensationForm({
 
             <div>
               <label htmlFor="comp-dailyrate" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Đơn giá lương ngày {salaryType === 'daily' ? <span className="text-rose-500">*</span> : <span className="text-slate-400">(Tự quy đổi)</span>}
+                {salaryType === 'daily' ? 'Tiền công thỏa thuận / ngày' : 'Lương ngày'} {salaryType === 'daily' ? <span className="text-rose-500">*</span> : <span className="text-slate-400">(Tự quy đổi)</span>}
               </label>
               <MoneyInput
                 id="comp-dailyrate"
@@ -219,6 +216,8 @@ export default function ContractCompensationForm({
             </div>
           </div>
         </div>
+
+        <p className="text-xs text-slate-600 dark:text-slate-300">{grossPayFormula(salaryType)}</p>
 
         {/* GROUP 2: THUẾ, BẢO HIỂM & CƠ SỞ */}
         <div>
@@ -257,65 +256,11 @@ export default function ContractCompensationForm({
               </select>
             </div>
 
-            {/* Toggles */}
-            <div className="col-span-1 sm:col-span-2 space-y-4 pt-1">
-              <div className="flex items-start gap-3">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={isUnionMember}
-                  onClick={() => setIsUnionMember(!isUnionMember)}
-                  className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 ${
-                    isUnionMember ? 'bg-sky-600' : 'bg-slate-300 dark:bg-slate-600'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      isUnionMember ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-                <div className="flex flex-col">
-                  <span
-                    onClick={() => setIsUnionMember(!isUnionMember)}
-                    className="text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer select-none"
-                  >
-                    Đoàn viên công đoàn
-                  </span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                    Thu đoàn phí công đoàn 100.000 ₫/tháng vào quỹ công đoàn cơ sở
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={isInsuranceEligible}
-                  onClick={() => setIsInsuranceEligible(!isInsuranceEligible)}
-                  className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 ${
-                    isInsuranceEligible ? 'bg-sky-600' : 'bg-slate-300 dark:bg-slate-600'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      isInsuranceEligible ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-                <div className="flex flex-col">
-                  <span
-                    onClick={() => setIsInsuranceEligible(!isInsuranceEligible)}
-                    className="text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer select-none"
-                  >
-                    Đóng bảo hiểm bắt buộc
-                  </span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                    Tham gia đóng BHXH, BHYT, BHTN theo tỷ lệ quy định
-                  </span>
-                </div>
-              </div>
+            <div className="col-span-1 sm:col-span-2 text-sm text-slate-700 dark:text-slate-300">
+              <strong>{employmentGroupLabel(contract.employmentGroup)}</strong>
+              <p>{isInsuranceEligible
+                ? 'Đóng BHXH, BHYT, BHTN và phí công đoàn theo cấu hình lương.'
+                : 'Không trừ bảo hiểm và phí công đoàn.'}</p>
             </div>
 
             {/* Insurance basis if eligible */}

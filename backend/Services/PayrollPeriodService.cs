@@ -512,8 +512,7 @@ public sealed partial class PayrollPeriodService(
             // Các điều khoản tính theo tháng (bảo hiểm, thuế, lương làm cơ sở phụ cấp %) lấy tại ngày cuối hợp đồng trong tháng.
             var termsDate = contract?.EffectiveTo is { } contractEnd && contractEnd < monthEnd ? contractEnd : monthEnd;
             var termsEntry = contract is null ? null : ContractSalaryRules.EntryOn(salaryHistories, termsDate);
-            bool insuranceEligible = termsEntry?.IsInsuranceEligible ?? contract?.IsInsuranceEligible ?? false;
-            decimal? insuranceBasis = termsEntry is not null ? termsEntry.InsuranceSalaryBasis : contract?.InsuranceSalaryBasis;
+            var insuranceBasis = ContractSalaryRules.InsuranceBasis(contract, termsEntry);
             decimal? monthlySalaryTerms = termsEntry is not null ? termsEntry.MonthlySalary : contract?.MonthlySalary;
             string taxMethod = termsEntry?.TaxMethod ?? contract?.TaxMethod ?? "progressive";
 
@@ -620,10 +619,10 @@ public sealed partial class PayrollPeriodService(
             }
 
             decimal maternityPay = 0m;
-            if (att.MaternityMonthRatio > 0m && contract is not null && insuranceEligible)
+            if (att.MaternityMonthRatio > 0m && insuranceBasis.HasValue)
             {
                 int daysInMonth = DateTime.DaysInMonth(y, m);
-                decimal maternityInsBase = insuranceBasis ?? 5_061_100m;
+                decimal maternityInsBase = insuranceBasis.Value;
                 maternityPay = Math.Round(maternityInsBase * att.MaternityMonthRatio, 0, MidpointRounding.AwayFromZero);
                 if (maternityPay > 0m)
                 {
@@ -642,14 +641,11 @@ public sealed partial class PayrollPeriodService(
             decimal commissionTotal = Math.Round(
                 ctx.ProcedureCommissionsByStaff[staff.StaffId].Where(x => x.IsVerified).Sum(x => x.CommissionAmount),
                 2, MidpointRounding.AwayFromZero);
-            decimal grossPay = basePay + allowanceTotal + commissionTotal;
-            decimal taxableGrossPay = Math.Max(0m, basePay + (allowanceTotal - maternityPay) + commissionTotal);
+            var (grossPay, taxableGrossPay) = PayrollPeriodRules.Income(basePay, commissionTotal, allowanceTotal, maternityPay);
 
             // Nghỉ không hưởng lương (kể cả thai sản) từ 14 ngày làm việc trở lên trong tháng thì không đóng bảo hiểm.
-            decimal insSalary = (taxableGrossPay > 0m && !PayrollPeriodRules.IsInsuranceExemptMonth(att) && contract is not null && insuranceEligible)
-                ? (insuranceBasis ?? 5_061_100m)
-                : 0m;
-            bool isUnion = taxableGrossPay > unionFeeFixed && staff.IsUnionMember;
+            var (insSalary, isUnion) = PayrollPeriodRules.ContributionInputs(
+                insuranceBasis, taxableGrossPay, PayrollPeriodRules.IsInsuranceExemptMonth(att), unionFeeFixed);
 
             var formulaResult = PayrollFormula.Calculate(new PayrollFormulaInput(
                 TotalIncome: taxableGrossPay,
@@ -1092,8 +1088,7 @@ public sealed partial class PayrollPeriodService(
         var termsEntry = contract is null
             ? null
             : ContractSalaryRules.EntryOn(ctx.SalaryHistoriesByContract?[contract.ContractId] ?? [], termsDate);
-        bool insuranceEligible = termsEntry?.IsInsuranceEligible ?? contract?.IsInsuranceEligible ?? false;
-        decimal? insuranceBasis = termsEntry is not null ? termsEntry.InsuranceSalaryBasis : contract?.InsuranceSalaryBasis;
+        var insuranceBasis = ContractSalaryRules.InsuranceBasis(contract, termsEntry);
         string taxMethod = termsEntry?.TaxMethod ?? contract?.TaxMethod ?? "progressive";
 
         Position? position = null;
@@ -1128,7 +1123,6 @@ public sealed partial class PayrollPeriodService(
         decimal basePay = Math.Round(request.BasePay, 2, MidpointRounding.AwayFromZero);
         decimal allowanceTotal = Math.Round(request.AllowanceAndDutyTotal, 2, MidpointRounding.AwayFromZero);
         decimal commissionTotal = Math.Round(request.CommissionTotal, 2, MidpointRounding.AwayFromZero);
-        decimal grossPay = Math.Round(basePay + allowanceTotal + commissionTotal, 2, MidpointRounding.AwayFromZero);
 
         var existingAllowances = await repository.GetPayslipAllowancesAsync(payslip.PayslipId, ct);
         (decimal EveningCount, decimal NoonCount, decimal EveningRate, decimal NoonRate)? explicitDuty =
@@ -1140,20 +1134,12 @@ public sealed partial class PayrollPeriodService(
 
         // Trợ cấp thai sản do BHXH chi trả: không tính thuế TNCN, không đóng bảo hiểm, cộng thẳng vào thực lĩnh.
         decimal maternityPay = PayrollPeriodRules.SplitPayslipAllowances(syncedAllowances, allowanceTotal).MaternityPay;
-        decimal taxableGrossPay = Math.Max(0m, grossPay - maternityPay);
+        var (grossPay, taxableGrossPay) = PayrollPeriodRules.Income(basePay, commissionTotal, allowanceTotal, maternityPay);
         var inlineLeaveMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
             new DateOnly(inlineYear, inlineMonth, 1), inlineMonthEnd, [], [],
             ctx.ApprovedLeavesInMonth.Where(x => x.StaffId == payslip.StaffId), ctx.LeaveTypesIsPaid);
-        bool insuranceExempt = PayrollPeriodRules.IsInsuranceExemptMonth(inlineLeaveMetrics);
-
-        decimal insSalary = taxableGrossPay > 0m && !insuranceExempt
-            ? (contract is not null
-                ? (insuranceEligible ? (insuranceBasis ?? 5_061_100m) : 0m)
-                : (payslip.InsuranceSalaryBase ?? 0m))
-            : 0m;
-
-        bool isUnionMember = staff?.IsUnionMember ?? ((payslip.OtherDeduction ?? 0m) > 0m);
-        bool isUnion = taxableGrossPay > unionFeeFixed && isUnionMember;
+        var (insSalary, isUnion) = PayrollPeriodRules.ContributionInputs(
+            insuranceBasis, taxableGrossPay, PayrollPeriodRules.IsInsuranceExemptMonth(inlineLeaveMetrics), unionFeeFixed);
         int dependentCount = staff?.DependentCount ?? payslip.DependentCount ?? 0;
 
         var formulaResult = PayrollFormula.Calculate(new PayrollFormulaInput(

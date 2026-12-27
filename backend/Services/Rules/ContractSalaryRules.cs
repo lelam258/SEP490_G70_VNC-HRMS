@@ -9,6 +9,13 @@ namespace Vnc.HRMS.Services.Rules;
 /// </summary>
 public static class ContractSalaryRules
 {
+    // Salary history supplies the amount. The contract group decides whether it applies.
+    public static decimal? InsuranceBasis(Contract? contract, ContractSalaryHistory? entry)
+    {
+        if (contract is null || !ContractRules.PaysContributions(contract.EmploymentGroup, contract.ContractType)) return null;
+        return entry?.InsuranceSalaryBasis ?? contract.InsuranceSalaryBasis ?? PayrollDefaults.InsuranceSalaryBasis;
+    }
+
     /// <summary>The history entry in force on <paramref name="date"/>, or null if none covers it.</summary>
     public static ContractSalaryHistory? EntryOn(IEnumerable<ContractSalaryHistory> histories, DateOnly date)
         => histories
@@ -57,7 +64,7 @@ public static class ContractSalaryRules
             if (segFrom > cursor) segments.Add(FromContract(contract, cursor, segFrom.AddDays(-1)));
             segments.Add(new ContractSalarySegmentDto(
                 segFrom, segTo, h.SalaryType, h.DailyRate, h.MonthlySalary, h.StandardWorkingDays,
-                h.IsInsuranceEligible ? h.InsuranceSalaryBasis : null, h.TaxMethod, h.HistoryId));
+                InsuranceBasis(contract, h), h.TaxMethod, h.HistoryId));
             cursor = segTo.AddDays(1);
         }
 
@@ -67,7 +74,7 @@ public static class ContractSalaryRules
 
     private static ContractSalarySegmentDto FromContract(Contract c, DateOnly from, DateOnly to)
         => new(from, to, c.SalaryType ?? "daily", c.DailyRate, c.MonthlySalary, c.StandardWorkingDays,
-            c.IsInsuranceEligible ? c.InsuranceSalaryBasis : null, c.TaxMethod ?? "progressive", null);
+            InsuranceBasis(c, null), c.TaxMethod ?? "progressive", null);
 
     private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 }

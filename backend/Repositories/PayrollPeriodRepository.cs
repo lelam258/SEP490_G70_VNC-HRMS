@@ -637,8 +637,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         var leaves = await db.LeaveRequests.AsNoTracking()
             .Where(l => l.StaffId == ps.StaffId && l.Status == "approved" && l.StartDate <= monthEnd && l.EndDate >= monthStart)
             .ToListAsync(ct);
-        var leaveTypesIsPaid = await db.LeaveTypes.AsNoTracking()
-            .ToDictionaryAsync(x => x.Code, x => x.IsPaid, ct);
+        var leaveTypes = await db.LeaveTypes.AsNoTracking().OrderBy(x => x.Code).ToListAsync(ct);
+        var leaveTypesIsPaid = leaveTypes.ToDictionary(x => x.Code, x => x.IsPaid);
         var publishedPlans = await Vnc.HRMS.Services.PublishedAttendancePlans.Load(db, monthStart, monthEnd, ct);
         var scheduledNightDates = publishedPlans
             .Where(x => x.StaffId == ps.StaffId && x.Shift == "evening")
@@ -738,7 +738,6 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         string salaryType = salaryTerms?.SalaryType ?? contract?.SalaryType ?? "monthly";
         decimal? termsMonthlySalary = salaryTerms is not null ? salaryTerms.MonthlySalary : contract?.MonthlySalary;
         decimal termsDailyRate = salaryTerms?.DailyRate ?? contract?.DailyRate ?? 0m;
-        bool termsInsuranceEligible = salaryTerms?.IsInsuranceEligible ?? contract?.IsInsuranceEligible ?? false;
         decimal dailyRate = contract is null
             ? 0m
             : (string.Equals(salaryType, "daily", StringComparison.OrdinalIgnoreCase)
@@ -766,13 +765,15 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             MonthlySalary: termsMonthlySalary,
             StandardWorkingDays: stdDays,
             TaxMethod: termsTaxMethod,
-            IsInsuranceEligible: termsInsuranceEligible,
+            IsInsuranceEligible: hasInsurance,
             InsuranceSalaryBase: insBase,
-            IsUnionMember: staff?.IsUnionMember ?? (unionFeeDeduction > 0m),
+            IsUnionMember: unionFeeDeduction > 0m,
             DependentCount: ps.DependentCount ?? staff?.DependentCount ?? 0,
             WorkDays: ps.WorkDays ?? attMetrics.TotalWorkDays,
+            MainWorkDays: attMetrics.MainWorkDays,
             PaidLeaveDays: attMetrics.PaidLeaveDays,
             UnpaidLeaveDays: attMetrics.UnpaidLeaveDays,
+            LeaveBreakdown: PayrollPeriodRules.PayslipLeaves(attMetrics, leaveTypes),
             NoonDutyCount: (ps.OnCallDays ?? attMetrics.OnCallDays) <= 0m
                 ? 0m
                 : (split.NoonDutyCount > 0m || split.EveningDutyCount > 0m ? split.NoonDutyCount : attMetrics.NoonDutyCount),
@@ -791,7 +792,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             GrossPay: grossPay,
             InsuranceDeduction: ps.InsuranceDeduction ?? 0m,
             UnionFeeDeduction: unionFeeDeduction,
-            OtherDeduction: ps.OtherDeduction ?? 0m,
+            // The stored other-deduction total includes the union fee shown separately above.
+            OtherDeduction: Math.Max(0m, (ps.OtherDeduction ?? 0m) - unionFeeDeduction),
             PersonalDeduction: ps.PersonalDeduction ?? formulaResult.Step4_PersonalDeductionAmount,
             DependentDeduction: ps.DependentDeduction ?? formulaResult.Step4_DependentDeductionAmount,
             TaxableIncome: ps.TaxableIncome ?? formulaResult.Step4_TaxableIncome,

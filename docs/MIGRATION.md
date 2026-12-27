@@ -16,6 +16,12 @@ Script sao lưu database đã tồn tại bằng `COPY_ONLY, CHECKSUM` trước 
 
 Các bảng nguồn lịch sử trong schema `auth`, `employees`, `organization`, `users` có thể còn trên máy đã chạy bản cũ. Chúng không được runtime đọc và không bị migration này xóa. Trong SSMS, xem **dbo.users**, **dbo.staff** và các bảng `dbo` để đối chiếu dữ liệu đang dùng. Importer cũ dành cho microservice đã được bỏ.
 
+## Nhóm nhân sự trên hợp đồng
+
+Migration `ContractEmploymentGroup` bổ sung `dbo.contracts.employment_group`. Hợp đồng cũ ghi rõ bán thời gian, hợp tác chuyên môn hoặc thực tập được xếp theo loại tương ứng. Với hợp đồng còn lại, nếu cả bảo hiểm và công đoàn đang bật và hợp đồng không phải thử việc, hệ thống tạm xếp vào nhóm chính thức. Các trường hợp chưa xác định hiển thị **Chưa phân nhóm**.
+
+Trước khi tính lương, HR kiểm tra **Hợp đồng → Chỉnh sửa → Nhóm nhân sự**. Chỉ nhóm chính thức ngoài thời gian hợp đồng thử việc chịu khấu trừ bảo hiểm và phí công đoàn. Hợp đồng bao phủ kỳ đã khóa giữ nguyên nhóm. Khi thay đổi nhóm từ kỳ mới, kết thúc hợp đồng cũ và tạo hợp đồng mới theo ngày hiệu lực. Migration không tính lại phiếu lương đã lưu.
+
 ## Máy mới
 
 Chạy cùng lệnh khởi tạo ở trên. EF áp dụng toàn bộ chuỗi migration; không cần scaffold hoặc chạy script SQL bằng tay. Script tạo admin ban đầu khi chưa có admin được cấp tài khoản. Thông tin riêng nằm trong `backend/.local/admin-credentials.txt`, không đưa lên Git.

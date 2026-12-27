@@ -120,6 +120,37 @@ public static class PayslipPdfGenerator
                         SummaryBox(row.RelativeItem(), "Thực lĩnh (Net Pay)", FormatVnd(detail.NetPay), "#F0FDFA", "#99F6E4", "#0F766E");
                     });
 
+                    col.Item().Border(1).BorderColor("#E2E8F0").Column(box =>
+                    {
+                        box.Item().Background("#F0FDFA").PaddingVertical(5).PaddingHorizontal(10).Row(r =>
+                        {
+                            r.RelativeItem().Text("CHI TIẾT NGÀY CÔNG VÀ NGHỈ PHÉP").FontSize(9).Bold().FontColor("#115E59");
+                            r.AutoItem().Text($"Tổng công hưởng lương: {FormatNum(detail.WorkDays)}").FontSize(9).Bold().FontColor("#115E59");
+                        });
+                        box.Item().PaddingHorizontal(10).PaddingVertical(6).Row(row =>
+                        {
+                            row.Spacing(18);
+                            row.RelativeItem().Column(days =>
+                            {
+                                days.Spacing(2);
+                                AmountRow(days, "Công chuẩn", $"{FormatNum(detail.StandardWorkingDays)} ngày", fontSize: 9);
+                                AmountRow(days, "Thực tế làm việc", $"{FormatNum(detail.MainWorkDays)} ngày", fontSize: 9);
+                                AmountRow(days, "Nghỉ hưởng lương", $"{FormatNum(detail.PaidLeaveDays)} ngày", fontSize: 9);
+                                AmountRow(days, "Nghỉ không hưởng lương", $"{FormatNum(detail.UnpaidLeaveDays)} ngày", fontSize: 9);
+                                var difference = detail.WorkDays - detail.MainWorkDays - detail.PaidLeaveDays;
+                                if (difference != 0m)
+                                    AmountRow(days, "Chênh lệch với công hiện tại", $"{FormatNum(difference)} công", fontSize: 9);
+                            });
+                            row.RelativeItem().Column(leaves =>
+                            {
+                                leaves.Spacing(2);
+                                foreach (var item in detail.LeaveBreakdown)
+                                    AmountRow(leaves, item.Name, item.Days is decimal count ? $"{FormatNum(count)} ngày" : "Chưa có dữ liệu",
+                                        item.Days > 0, fontSize: 9);
+                            });
+                        });
+                    });
+
                     // 3. Bảng 1: Các khoản thu nhập & Phụ cấp
                     col.Item().Border(1).BorderColor("#E2E8F0").Column(box =>
                     {
