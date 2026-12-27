@@ -18,3 +18,4 @@ backend/wwwroot/
 deploy/publish/
 deploy/*.zip
 deploy/*.sql
+deploy/*.bak
