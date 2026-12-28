@@ -22,6 +22,10 @@ Migration `ContractEmploymentGroup` bổ sung `dbo.contracts.employment_group`. 
 
 Trước khi tính lương, HR kiểm tra **Hợp đồng → Chỉnh sửa → Nhóm nhân sự**. Chỉ nhóm chính thức ngoài thời gian hợp đồng thử việc chịu khấu trừ bảo hiểm và phí công đoàn. Hợp đồng bao phủ kỳ đã khóa giữ nguyên nhóm. Khi thay đổi nhóm từ kỳ mới, kết thúc hợp đồng cũ và tạo hợp đồng mới theo ngày hiệu lực. Migration không tính lại phiếu lương đã lưu.
 
+## Tỷ lệ lương thử việc
+
+Migration `ContractProbationPercent` bổ sung cột `dbo.contracts.probation_percent`. Hợp đồng thử việc cũ có giá trị trống tiếp tục dùng mức lương đã nhập, tránh áp dụng tỷ lệ lần thứ hai. Hợp đồng thử việc mới mặc định 85% của lương gốc. Không thay đổi phiếu đã chốt. Trước khi tính lại kỳ mở, kiểm tra các hợp đồng đã xếp nhóm thực tập sinh vì nhóm này được loại khỏi kỳ trả lương.
+
 ## Máy mới
 
 Chạy cùng lệnh khởi tạo ở trên. EF áp dụng toàn bộ chuỗi migration; không cần scaffold hoặc chạy script SQL bằng tay. Script tạo admin ban đầu khi chưa có admin được cấp tài khoản. Thông tin riêng nằm trong `backend/.local/admin-credentials.txt`, không đưa lên Git.

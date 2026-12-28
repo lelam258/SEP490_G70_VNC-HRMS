@@ -294,6 +294,7 @@ export interface SiteOption {
 }
 
 export interface ContractSummary {
+  probationPercent: number | null;
   employmentGroup: EmploymentGroup | null;
   contractId: string;
   staffId: string;

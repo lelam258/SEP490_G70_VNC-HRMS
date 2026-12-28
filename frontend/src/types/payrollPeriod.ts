@@ -106,6 +106,7 @@ export interface PayslipDetail {
   contractCode: string | null;
   contractType: string | null;
   salaryType: string | null;
+  probationPercent: number | null;
   dailyRate: number;
   monthlySalary: number | null;
   standardWorkingDays: number;

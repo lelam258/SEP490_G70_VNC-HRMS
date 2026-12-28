@@ -27,10 +27,25 @@ public static class ContractRules
         _ => throw new AppException(400, "Nhóm nhân sự không hợp lệ.", "employmentGroup")
     };
 
+    public static bool IsProbation(string? type)
+        => string.Equals(type, Probation, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(type, "probation", StringComparison.OrdinalIgnoreCase);
+
     public static bool PaysContributions(string? group, string? contractType)
-        => group == Official
-            && !string.Equals(contractType, Probation, StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(contractType, "probation", StringComparison.OrdinalIgnoreCase);
+        => group == Official && !IsProbation(contractType);
+
+    public static decimal? ResolveProbationPercent(string? group, string type, decimal? percent, bool keepLegacy = false)
+    {
+        if (!IsProbation(type)) return null;
+        if (group == Intern)
+            throw new AppException(400, "Thực tập không lương không áp dụng hợp đồng thử việc.", "contractType");
+        // Older contracts stored the actual agreed pay. Never discount it again by default.
+        if (keepLegacy && percent is null) return null;
+        var value = percent ?? 85m;
+        if (value is < 85m or > 100m || decimal.Round(value, 2) != value)
+            throw new AppException(400, "Tỷ lệ thử việc từ 85% đến 100%, tối đa hai chữ số thập phân.", "probationPercent");
+        return value;
+    }
 
     /// <summary>Days before the end date at which a contract counts as expiring.</summary>
     public const int ExpiringWithinDays = 30;
@@ -76,8 +91,10 @@ public static class ContractRules
     }
 
     /// <summary>Daily rate and monthly salary derived from the agreed base salary, as compensation settings do.</summary>
-    public static (decimal DailyRate, decimal MonthlySalary) SalaryFromBase(string salaryType, decimal baseSalary, decimal standardWorkingDays)
+    public static (decimal DailyRate, decimal MonthlySalary) SalaryFromBase(string salaryType, decimal baseSalary, decimal standardWorkingDays, bool unpaidIntern = false)
     {
+        if (unpaidIntern && baseSalary != 0m) throw new AppException(400, "Thực tập sinh không hưởng lương. Mức lương phải bằng 0.", "baseSalary");
+        if (unpaidIntern) return (0m, 0m);
         if (baseSalary <= 0) throw new AppException(400, "Mức lương cơ bản phải lớn hơn 0.", "baseSalary");
         PayrollParameterRules.EnsureMoney(baseSalary, "Mức lương cơ bản");
         if (standardWorkingDays is <= 0 or > 31) throw new AppException(400, "Số ngày công chuẩn phải nằm trong khoảng từ 1 đến 31.", "standardWorkingDays");

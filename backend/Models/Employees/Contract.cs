@@ -7,6 +7,7 @@ public sealed class Contract
     public string? ContractCode { get; set; }
     public string ContractType { get; set; } = string.Empty;
     public string? EmploymentGroup { get; set; }
+    public decimal? ProbationPercent { get; set; }
     public string SalaryType { get; set; } = "daily";
     public decimal DailyRate { get; set; }
     public decimal? MonthlySalary { get; set; }

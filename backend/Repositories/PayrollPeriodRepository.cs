@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Vnc.HRMS.Common.Utils;
+using Vnc.HRMS.Common.Exceptions;
+using Vnc.HRMS.Models.Employees;
 using Vnc.HRMS.DTOs.Payroll;
 using Vnc.HRMS.Models;
 using Vnc.HRMS.Persistence;
@@ -121,6 +123,22 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             .Where(x => x.PayMonth == period.PayMonth)
             .ToListAsync(ct);
 
+        await RemovePayslipsAsync(payslips, ct);
+        db.PayrollLocks.Remove(period);
+    }
+
+    public async Task RemoveUnpaidInternDraftsAsync(List<Payslip> slips, CancellationToken ct)
+    {
+        if (slips.Count == 0) return;
+        var ids = slips.Select(p => p.PayslipId).ToArray();
+        if (slips.Any(p => p.IsLocked == true || p.PaymentDate != null || p.Status != "draft")
+            || await db.Complaints.AnyAsync(c => c.PayslipId.HasValue && ids.Contains(c.PayslipId.Value), ct))
+            throw new AppException(409, "Có phiếu lương đã phát hành hoặc có thắc mắc. Hãy rà soát trước khi chuyển sang thực tập không lương.");
+        await RemovePayslipsAsync(slips, ct);
+    }
+
+    private async Task RemovePayslipsAsync(List<Payslip> payslips, CancellationToken ct)
+    {
         if (payslips.Count > 0)
         {
             var payslipIds = payslips.Select(x => x.PayslipId).ToList();
@@ -152,8 +170,6 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
 
             db.Payslips.RemoveRange(payslips);
         }
-
-        db.PayrollLocks.Remove(period);
     }
 
     public Task<List<Payslip>> GetPayslipsByMonthAsync(string payMonth, CancellationToken ct)
@@ -453,12 +469,16 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             .ToListAsync(ct);
 
         // Chỉ dùng hợp đồng có hiệu lực trong tháng lương; hợp đồng đã hết hạn hoặc chưa bắt đầu không được tính lương.
-        var contractsByStaff = activeContracts
-            .Where(c => c.EffectiveFrom <= monthEnd && (c.EffectiveTo == null || c.EffectiveTo >= monthStart))
-            .GroupBy(c => c.StaffId)
-            .ToDictionary(g => g.Key, g => g.First());
+        var monthContracts = activeContracts
+            .Where(c => c.EffectiveFrom <= monthEnd && (c.EffectiveTo == null || c.EffectiveTo >= monthStart)).ToArray();
+        var paid = monthContracts.Where(c => c.EmploymentGroup != ContractRules.Intern).ToLookup(c => c.StaffId);
+        var contractsByStaff = monthContracts.GroupBy(c => c.StaffId)
+            .ToDictionary(g => g.Key, g => paid[g.Key].FirstOrDefault() ?? g.First());
+        var internships = monthContracts.Where(c => c.EmploymentGroup == ContractRules.Intern).ToLookup(c => c.StaffId);
+        var internshipDates = internships.ToDictionary(g => g.Key, g => InternshipDates(g, monthStart, monthEnd));
+        bool IsInternDay(Guid id, DateOnly date) => internshipDates.TryGetValue(id, out var dates) && dates.Contains(date);
 
-        var contractIds = contractsByStaff.Values.Select(c => c.ContractId).ToArray();
+        var contractIds = monthContracts.Select(c => c.ContractId).ToArray();
         var salaryHistories = (await db.ContractSalaryHistories.AsNoTracking()
                 .Where(h => contractIds.Contains(h.ContractId)
                     && h.EffectiveFrom <= monthEnd && (h.EffectiveTo == null || h.EffectiveTo >= monthStart))
@@ -482,7 +502,10 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             select new { sa, at }
         ).ToListAsync(ct);
 
-        var allowancesByStaff = allowanceRows.ToLookup(x => x.sa.StaffId, x => (x.sa, x.at));
+        var allowancesByStaff = allowanceRows
+            .Where(x => !internships.Contains(x.sa.StaffId) || paid[x.sa.StaffId].Any(c =>
+                PayrollParameterRules.PeriodsOverlap(c.EffectiveFrom, c.EffectiveTo, x.sa.EffectiveFrom, x.sa.EffectiveTo)))
+            .ToLookup(x => x.sa.StaffId, x => (x.sa, x.at));
 
         var monthAttendance = await db.AttendanceRecords.AsNoTracking()
             .Where(r => staffIds.Contains(r.StaffId) && r.WorkDate >= monthStart && r.WorkDate <= monthEnd)
@@ -496,6 +519,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             .Where(l => staffIds.Contains(l.StaffId) && l.Status == "approved" && l.StartDate <= monthEnd && l.EndDate >= monthStart)
             .ToListAsync(ct);
 
+        monthAttendance.RemoveAll(r => IsInternDay(r.StaffId, r.WorkDate));
+        monthOnCall.RemoveAll(r => IsInternDay(r.StaffId, r.ShiftDate));
         var leaveTypesIsPaid = await db.LeaveTypes.AsNoTracking()
             .ToDictionaryAsync(x => x.Code, x => x.IsPaid, ct);
 
@@ -504,10 +529,11 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             join ps in db.ProcedureSlips.AsNoTracking() on pa.SlipId equals ps.SlipId
             where staffIds.Contains(pa.StaffId)
                 && ps.ProcedureDate >= monthStart && ps.ProcedureDate <= monthEnd
-            select new { pa.StaffId, pa.CommissionAmount, pa.Status, SlipStatus = ps.Status }
+            select new { pa.StaffId, ps.ProcedureDate, pa.CommissionAmount, pa.Status, SlipStatus = ps.Status }
         ).ToListAsync(ct);
 
         var commissionsByStaff = procedureRows
+            .Where(x => !IsInternDay(x.StaffId, x.ProcedureDate))
             .Where(x => IsClosedSlipStatus(x.SlipStatus)
                 ? IsVerifiedSlipStatus(x.SlipStatus)
                 : true)
@@ -561,8 +587,23 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             FlatTaxBase: taxPolicy.FlatTaxBase,
             ExistingPayslipsByStaff: existingPayslips,
             ScheduledNightDatesByStaff: scheduledNightDatesByStaff,
+            InternshipDates: internshipDates,
+            PaidContractsByStaff: paid,
             SalaryHistoriesByContract: salaryHistories
         );
+    }
+
+    // Exclude only the internship dates. Keep leave sessions and policy snapshots intact.
+    private static HashSet<DateOnly> InternshipDates(IEnumerable<Contract> contracts, DateOnly start, DateOnly end)
+    {
+        var dates = new HashSet<DateOnly>();
+        foreach (var c in contracts)
+        {
+            var from = c.EffectiveFrom > start ? c.EffectiveFrom : start;
+            var to = c.EffectiveTo is { } last && last < end ? last : end;
+            for (var day = from; day <= to; day = day.AddDays(1)) dates.Add(day);
+        }
+        return dates;
     }
 
     public async Task ReplacePayslipLinesAsync(
@@ -637,6 +678,11 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         var leaves = await db.LeaveRequests.AsNoTracking()
             .Where(l => l.StaffId == ps.StaffId && l.Status == "approved" && l.StartDate <= monthEnd && l.EndDate >= monthStart)
             .ToListAsync(ct);
+        var internships = await db.Contracts.AsNoTracking().Where(c => c.StaffId == ps.StaffId && c.Status == "active"
+            && c.EmploymentGroup == ContractRules.Intern && c.EffectiveFrom <= monthEnd && (c.EffectiveTo == null || c.EffectiveTo >= monthStart)).ToListAsync(ct);
+        var internshipDates = InternshipDates(internships, monthStart, monthEnd);
+        records.RemoveAll(r => internshipDates.Contains(r.WorkDate));
+        onCalls.RemoveAll(r => internshipDates.Contains(r.ShiftDate));
         var leaveTypes = await db.LeaveTypes.AsNoTracking().OrderBy(x => x.Code).ToListAsync(ct);
         var leaveTypesIsPaid = leaveTypes.ToDictionary(x => x.Code, x => x.IsPaid);
         var publishedPlans = await Vnc.HRMS.Services.PublishedAttendancePlans.Load(db, monthStart, monthEnd, ct);
@@ -649,7 +695,7 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             .Select(h => h.HolidayDate).ToListAsync(ct);
         var attMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
             monthStart, monthEnd, records, onCalls, leaves, leaveTypesIsPaid, scheduledNightDates,
-            holidayDates.ToHashSet());
+            holidayDates.ToHashSet(), internshipDates);
 
         var hasUnverifiedProc = await (
             from pa in db.ProcedureAssignments.AsNoTracking()
@@ -776,6 +822,7 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             ContractCode: contract?.ContractCode,
             ContractType: ps.ContractType ?? contract?.ContractType,
             SalaryType: salaryType,
+            ProbationPercent: contract?.ProbationPercent,
             DailyRate: Math.Round(dailyRate, 2, MidpointRounding.AwayFromZero),
             MonthlySalary: termsMonthlySalary,
             StandardWorkingDays: stdDays,

@@ -107,6 +107,7 @@ public sealed record PayslipDetailDto(
     string? ContractCode,
     string? ContractType,
     string? SalaryType,
+    decimal? ProbationPercent,
     decimal DailyRate,
     decimal? MonthlySalary,
     decimal StandardWorkingDays,

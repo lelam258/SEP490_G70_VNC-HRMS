@@ -244,7 +244,8 @@ public static class PayrollPeriodRules
         IEnumerable<LeaveRequest> approvedLeaves,
         IReadOnlyDictionary<string, bool> leaveTypesIsPaid,
         IEnumerable<DateOnly>? scheduledNightDates = null,
-        IReadOnlySet<DateOnly>? holidayDates = null)
+        IReadOnlySet<DateOnly>? holidayDates = null,
+        IReadOnlySet<DateOnly>? internshipDates = null)
     {
         var recList = records as IReadOnlyList<AttendanceRecord> ?? records.ToArray();
         var shiftList = onCallShifts as IReadOnlyList<OnCallShift> ?? onCallShifts.ToArray();
@@ -305,6 +306,7 @@ public static class PayrollPeriodRules
 
             for (var d = from; d <= to; d = d.AddDays(1))
             {
+                if (internshipDates?.Contains(d) == true) continue;
                 bool isSunday = d.DayOfWeek == DayOfWeek.Sunday;
                 bool isHoliday = holidayDates is not null && holidayDates.Contains(d);
 
@@ -357,7 +359,7 @@ public static class PayrollPeriodRules
         {
             foreach (var h in holidayDates)
             {
-                if (h < monthStart || h > monthEnd) continue;
+                if (h < monthStart || h > monthEnd || internshipDates?.Contains(h) == true) continue;
                 if (h.DayOfWeek == DayOfWeek.Sunday) continue;
                 if (mainDayCredits.ContainsKey(h)) continue;
                 if (maternityCalendarDates.Contains(h)) continue;
@@ -531,7 +533,8 @@ public static class PayrollPeriodRules
                 segment.From, segment.To,
                 recordList.Where(r => r.WorkDate >= segment.From && r.WorkDate <= segment.To),
                 [], leaveList, leaveTypesIsPaid, holidayDates: holidayDates).TotalWorkDays;
-            total += DailyRateOf(segment, clinicStandardDays) * workDays;
+            // Only the basic wage is prorated. Duty rates, commissions and allowances use their full bases.
+            total += DailyRateOf(segment, clinicStandardDays) * workDays * ((segment.ProbationPercent ?? 100m) / 100m);
         }
         return Math.Round(total, 2, MidpointRounding.AwayFromZero);
     }

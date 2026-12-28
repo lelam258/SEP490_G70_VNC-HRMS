@@ -77,6 +77,14 @@ PayrollParameterRules.EnsureRateConfigValue("vnd", 200_000m, "Giá trị tham s�
 Check(true, "VND duty rate accepted");
 Reject(() => PayrollParameterRules.EnsureTypedValue("percent", 150m, "Tỷ lệ"), 400, "Insurance/tax/allowance percent still capped at 100%");
 
+Check(ContractRules.ResolveProbationPercent(ContractRules.Official, ContractRules.Probation, null) == 85m, "Probation defaults to 85%");
+Check(ContractRules.ResolveProbationPercent(ContractRules.Official, "probation", 95m) == 95m, "Higher negotiated probation percentage");
+Reject(() => ContractRules.ResolveProbationPercent(ContractRules.Official, "probation", 84m), 400, "Reject below 85%");
+Reject(() => ContractRules.ResolveProbationPercent(ContractRules.Intern, "probation", 85m), 400, "Internship cannot be probation");
+Check(ContractRules.ResolveProbationPercent(ContractRules.Official, "probation", null, true) is null, "Legacy contracts are not reduced twice");
+Check(ContractRules.SalaryFromBase("monthly", 0, 26m, true) == (0m, 0m), "Zero wage allowed for interns");
+Reject(() => ContractRules.SalaryFromBase("daily", 100m, 26m, true), 400, "Reject a paid rate on unpaid internship");
+
 // ---- Approved leave is unpaid unless its leave type is configured as paid ----
 var octStart = new DateOnly(2026, 10, 1); var octEnd = new DateOnly(2026, 10, 31);
 Vnc.HRMS.Models.LeaveRequest Leave(string type) => new()
@@ -142,6 +150,13 @@ var policyDays = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octE
 var policyRows = PayrollPeriodRules.PayslipLeaves(policyDays, leaveCatalog).ToDictionary(x => x.Code);
 Check(policyRows["annual"].Days == 0.5m && policyRows["holiday"].Days == 1m && policyDays.TotalWorkDays == 2m,
     "Payslip matches half a shift, approved half-day leave and a paid holiday without duplicates");
+var transferLeave = LeaveRange("annual", 5, 7, 3m);
+transferLeave.PayerTypeSnapshot = "employer";
+var transferDays = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd, [], [], [transferLeave],
+    new Dictionary<string, bool>(), holidayDates: new HashSet<DateOnly> { new(2026, 10, 6) },
+    internshipDates: new HashSet<DateOnly> { new(2026, 10, 5), new(2026, 10, 6) });
+Check(transferDays.TotalWorkDays == 1m && transferDays.LeaveDaysByType!["holiday"] == 0m
+    && transferDays.LeaveDaysByType["annual"] == 1m, "Exclude paid leave and holidays during internship, preserve payer after transition");
 var spanningLeave = LeaveRange("personal_paid", 30, 31, 1.5m);
 spanningLeave.EndDate = octEnd.AddDays(1);
 var overlapping = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd,
@@ -241,6 +256,8 @@ foreach (var date in new[] { new DateOnly(2026, 10, 4), new DateOnly(2026, 10, 5
     Check(pay == 500_000m && OvertimeRules.ConfirmedHours([shift], []) == 1m, $"{date.DayOfWeek} pays one ordinary day plus one OT hour");
 }
 
+var splitProbation = PayrollPeriodRules.BasePayBySegments([Seg(1, 15, 13_000_000m) with { ProbationPercent = 85m }, Seg(16, 31, 13_000_000m)], 26m, worked, [], new Dictionary<string, bool>());
+Check(splitProbation == 9_250_000m, "Apply the probation percentage only to work during probation");
 var raised = PayrollPeriodRules.BasePayBySegments([Seg(1, 15, 13_000_000m), Seg(16, 31, 15_600_000m)], 26m, worked, [], new Dictionary<string, bool>());
 Check(raised == 11_000_000m, $"Mid-month raise pays 10 days x 500,000 + 10 days x 600,000 (got {raised:N0})");
 var unchanged = PayrollPeriodRules.BasePayBySegments([Seg(1, 31, 13_000_000m)], 26m, worked, [], new Dictionary<string, bool>());

@@ -510,8 +510,9 @@ export default function CompensationPage() {
                 label: 'Kiểu & Mức lương',
                 sortable: true,
                 sortValue: c => (c.salaryType === 'monthly' ? (c.monthlySalary || 0) : ((c.dailyRate || 0) * (c.standardWorkingDays || defaultWorkingDays))),
-                render: c => (
+                render: c => c.employmentGroup === 'intern' ? <span className="font-semibold text-slate-600">Không hưởng lương</span> : (
                   <div>
+                    {c.probationPercent != null && <div className="font-medium text-teal-800">Thử việc {c.probationPercent}% · {formatVnd((c.salaryType === 'daily' ? c.dailyRate : c.monthlySalary ?? 0) * c.probationPercent / 100)}</div>}
                     <div className="mb-0.5">
                       <span className={`inline-block text-[11px] px-1.5 py-0.5 rounded font-semibold ${c.salaryType === 'daily' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
                         {c.salaryType === 'daily' ? 'Lương ngày' : 'Lương tháng'}
@@ -628,7 +629,7 @@ export default function CompensationPage() {
                       className="text-button text-xs font-medium text-sky-700 hover:underline cursor-pointer"
                       onClick={() => void openDetails(c.contractId)}
                     >
-                      Đãi ngộ & Phụ cấp
+                      {c.employmentGroup === 'intern' ? 'Xem chế độ thực tập' : 'Đãi ngộ & Phụ cấp'}
                     </button>
                     <button
                       type="button"
@@ -675,6 +676,9 @@ export default function CompensationPage() {
           onClose={() => setDetailsModalOpen(false)}
         >
           <div className="px-6 py-4 space-y-5">
+            {selectedContract.employmentGroup === 'intern' ? (
+              <p>Thực tập không lương. Nhân viên vẫn được xếp lịch, chấm công và xin nghỉ. Không gán lương hoặc phụ cấp trong thời gian thực tập.</p>
+            ) : <>
             {/* Part 1: Contract base compensation form */}
             <div>
               <h3 className="font-semibold text-slate-900 border-b border-slate-200 pb-2 mb-3">1. Mức lương & Bảo hiểm hợp đồng</h3>
@@ -799,6 +803,7 @@ export default function CompensationPage() {
                 </div>
               );
             })()}
+            </>}
           </div>
         </Modal>
       )}

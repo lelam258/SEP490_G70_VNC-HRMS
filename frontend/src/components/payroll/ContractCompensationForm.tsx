@@ -217,7 +217,8 @@ export default function ContractCompensationForm({
           </div>
         </div>
 
-        <p className="text-xs text-slate-600 dark:text-slate-300">{grossPayFormula(salaryType)}</p>
+        {contract.probationPercent != null && <p className="text-sm font-medium text-teal-800">Nhập mức lương gốc 100%. Thử việc hưởng {contract.probationPercent}% · {formatVnd(((salaryType === 'daily' ? dailyRate : monthlySalary) ?? 0) * contract.probationPercent / 100)} / {salaryType === 'daily' ? 'ngày' : 'tháng'}. Tiền trực, thủ thuật và phụ cấp hưởng đủ.</p>}
+        <p className="text-xs text-slate-600 dark:text-slate-300">{grossPayFormula(salaryType, contract.probationPercent)}</p>
 
         {/* GROUP 2: THUẾ, BẢO HIỂM & CƠ SỞ */}
         <div>

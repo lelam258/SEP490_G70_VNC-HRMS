@@ -1255,6 +1255,11 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("decimal(15,2)")
                         .HasColumnName("monthly_salary");
 
+                    b.Property<decimal?>("ProbationPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)")
+                        .HasColumnName("probation_percent");
+
                     b.Property<string>("SalaryType")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

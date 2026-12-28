@@ -125,6 +125,7 @@ export interface StaffLeaveQuotaSummaryDto {
 }
 
 export interface LeaveConflictPreviewDto {
+  includesUnpaidInternship: boolean;
   calculatedDays: number;
   countingMode: LeaveCountingMode;
   excludedSundays: number;

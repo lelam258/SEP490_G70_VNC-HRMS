@@ -92,6 +92,13 @@ try {
   check(await evaluate(`document.querySelector('#contract-to').disabled`), 'End date is disabled for an indefinite contract');
   await click('form .form-actions .primary'); await waitFor(`!!document.querySelector('form .alert.error')`);
   check(await evaluate(`document.querySelector('form .alert.error').textContent.includes('chọn nhân viên')`) && !lastCreate, 'Missing staff is reported without calling the API');
+  await value('#contract-type', 'Hợp đồng thử việc', true);
+  check(await evaluate("document.querySelector('#contract-probation-percent').value === '85'"), 'Probation starts at 85% of basic wage');
+  await value('#contract-base-salary', '10000000');
+  check(await evaluate("document.querySelector('#contract-probation-pay').textContent.includes('8.500.000')"), 'Preview probation pay without discounting other income');
+  await value('#contract-group', 'intern', true);
+  check(await evaluate("!document.querySelector('#contract-base-salary') && document.querySelector('form').textContent.includes('chấm công và xin nghỉ')"), 'Unpaid internship hides salary and retains attendance and leave');
+  await send('Page.reload', {ignoreCache:true}); await waitFor(`!!document.querySelector('#contract-staff option[value="s1"]')`);
   await value('#contract-group', 'part_time', true);
   check(await evaluate("document.querySelector('#contract-salary-type').value === 'daily' && document.querySelector('form').textContent.includes('Đơn giá ngày thỏa thuận')"),
     'Part-time contracts default to agreed daily pay');

@@ -42,6 +42,7 @@ public static class ContractSalaryRules
     {
         if (to < from) throw new ArgumentException("Range end must not be before its start.", nameof(to));
 
+        if (contract.EmploymentGroup == ContractRules.Intern) return [];
         var segments = new List<ContractSalarySegmentDto>();
         var ordered = histories
             .Where(h => PayrollParameterRules.PeriodsOverlap(h.EffectiveFrom, h.EffectiveTo, from, to))
@@ -64,7 +65,7 @@ public static class ContractSalaryRules
             if (segFrom > cursor) segments.Add(FromContract(contract, cursor, segFrom.AddDays(-1)));
             segments.Add(new ContractSalarySegmentDto(
                 segFrom, segTo, h.SalaryType, h.DailyRate, h.MonthlySalary, h.StandardWorkingDays,
-                InsuranceBasis(contract, h), h.TaxMethod, h.HistoryId));
+                InsuranceBasis(contract, h), h.TaxMethod, h.HistoryId, contract.ProbationPercent));
             cursor = segTo.AddDays(1);
         }
 
@@ -74,7 +75,7 @@ public static class ContractSalaryRules
 
     private static ContractSalarySegmentDto FromContract(Contract c, DateOnly from, DateOnly to)
         => new(from, to, c.SalaryType ?? "daily", c.DailyRate, c.MonthlySalary, c.StandardWorkingDays,
-            InsuranceBasis(c, null), c.TaxMethod ?? "progressive", null);
+            InsuranceBasis(c, null), c.TaxMethod ?? "progressive", null, c.ProbationPercent);
 
     private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 }

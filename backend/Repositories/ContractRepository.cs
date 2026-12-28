@@ -41,7 +41,7 @@ public sealed class ContractRepository(AppDbContext db) : IContractRepository
                 dept != null ? dept.Name : null, pos != null ? pos.Name : null, st != null ? st.Name : null,
                 c.ContractType, c.EmploymentGroup, c.SalaryType, c.DailyRate, c.MonthlySalary, c.StandardWorkingDays,
                 c.IsInsuranceEligible, c.InsuranceSalaryBasis, c.TaxMethod,
-                c.EffectiveFrom, c.EffectiveTo, c.Status, c.FileUrl, c.CreatedAt, c.UpdatedAt, ""))
+                c.EffectiveFrom, c.EffectiveTo, c.Status, c.FileUrl, c.CreatedAt, c.UpdatedAt, c.ProbationPercent, ""))
             .FirstOrDefaultAsync(ct);
 
     public Task<Contract?> FindAsync(Guid contractId, CancellationToken ct)

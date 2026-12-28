@@ -483,7 +483,11 @@ public sealed partial class PayrollPeriodService(
             policyBhxhUnpaidThreshold = await policyService.GetConfigValueAsync("bhxh_unpaid_days_threshold", monthEnd, 14m, ct);
         }
 
-        foreach (var staff in ctx.ActiveCs1Staff)
+        var unpaidInterns = ctx.ActiveContractsByStaff.Values.Where(c => c.EmploymentGroup == ContractRules.Intern)
+            .Select(c => c.StaffId).ToHashSet();
+        await repository.RemoveUnpaidInternDraftsAsync(ctx.ExistingPayslipsByStaff.Values
+            .Where(p => unpaidInterns.Contains(p.StaffId)).ToList(), ct);
+        foreach (var staff in ctx.ActiveCs1Staff.Where(s => !unpaidInterns.Contains(s.StaffId)))
         {
             var att = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
                 monthStart,
@@ -493,7 +497,7 @@ public sealed partial class PayrollPeriodService(
                 leavesByStaff[staff.StaffId],
                 ctx.LeaveTypesIsPaid,
                 ctx.ScheduledNightDatesByStaff?[staff.StaffId],
-                monthHolidays);
+                monthHolidays, ctx.InternshipDates?.GetValueOrDefault(staff.StaffId));
 
             ctx.ActiveContractsByStaff.TryGetValue(staff.StaffId, out var contract);
             Position? position = null;
@@ -521,12 +525,11 @@ public sealed partial class PayrollPeriodService(
                 ctx.PositionsById, isDoctorPos, PayrollDefaults.UnionFee);
 
             // Lương lấy theo lịch sử lương của chính tháng này, không lấy mức lương đang áp dụng hôm nay.
-            var salaryHistories = contract is null
-                ? []
-                : (ctx.SalaryHistoriesByContract?[contract.ContractId] ?? []).ToArray();
-            var salarySegments = contract is null
-                ? []
-                : ContractSalaryRules.SegmentsFor(contract, salaryHistories, monthStart, monthEnd);
+            IEnumerable<ContractSalaryHistory> Histories(Contract c) => ctx.SalaryHistoriesByContract?[c.ContractId] ?? [];
+            var salaryHistories = contract is null ? [] : Histories(contract);
+            IEnumerable<Contract> paidContracts = ctx.PaidContractsByStaff?[staff.StaffId] ?? (contract is null ? [] : [contract]);
+            var salarySegments = paidContracts.OrderBy(c => c.EffectiveFrom)
+                .SelectMany(c => ContractSalaryRules.SegmentsFor(c, Histories(c), monthStart, monthEnd)).ToArray();
             // Các điều khoản tính theo tháng (bảo hiểm, thuế, lương làm cơ sở phụ cấp %) lấy tại ngày cuối hợp đồng trong tháng.
             var termsDate = contract?.EffectiveTo is { } contractEnd && contractEnd < monthEnd ? contractEnd : monthEnd;
             var termsEntry = contract is null ? null : ContractSalaryRules.EntryOn(salaryHistories, termsDate);
@@ -793,7 +796,7 @@ public sealed partial class PayrollPeriodService(
         {
             entity.PayMonth,
             Scope = "CS1",
-            StaffCount = ctx.ActiveCs1Staff.Count,
+            StaffCount = ctx.ActiveCs1Staff.Count - unpaidInterns.Count,
             CalculatedBy = userId,
             CalculatedAt = now
         });
@@ -1166,6 +1169,8 @@ public sealed partial class PayrollPeriodService(
         var ctx = await repository.LoadCalculationContextAsync(normalizedMonth, ct);
         var staff = ctx.ActiveCs1Staff.FirstOrDefault(s => s.StaffId == payslip.StaffId);
         ctx.ActiveContractsByStaff.TryGetValue(payslip.StaffId, out var contract);
+        if (contract?.EmploymentGroup == ContractRules.Intern)
+            throw new AppException(400, "Thực tập không lương. Hãy tính lại kỳ lương để cập nhật danh sách.");
 
         // Bảo hiểm và phương pháp thuế lấy theo lịch sử lương của tháng này, không theo mức lương hiện tại.
         var (inlineYear, inlineMonth) = PayrollPeriodRules.ParsePayMonth(normalizedMonth);
@@ -1226,7 +1231,8 @@ public sealed partial class PayrollPeriodService(
         decimal? threshold = policyService is null ? null : await policyService.GetConfigValueAsync("bhxh_unpaid_days_threshold", inlineMonthEnd, 14m, ct);
         var inlineLeaveMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
             inlineMonthStart, inlineMonthEnd, ctx.MonthAttendanceRecords.Where(x => x.StaffId == payslip.StaffId), [],
-            ctx.ApprovedLeavesInMonth.Where(x => x.StaffId == payslip.StaffId), ctx.LeaveTypesIsPaid, holidayDates: holidays);
+            ctx.ApprovedLeavesInMonth.Where(x => x.StaffId == payslip.StaffId), ctx.LeaveTypesIsPaid,
+            holidayDates: holidays, internshipDates: ctx.InternshipDates?.GetValueOrDefault(payslip.StaffId));
         var (insSalary, isUnion) = PayrollPeriodRules.ContributionInputs(
             insuranceBasis, taxableGrossPay, PayrollPeriodRules.IsInsuranceExemptMonth(inlineLeaveMetrics, threshold), unionFeeFixed);
         int dependentCount = staff?.DependentCount ?? payslip.DependentCount ?? 0;

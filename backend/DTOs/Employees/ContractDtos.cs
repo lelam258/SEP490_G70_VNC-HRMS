@@ -45,6 +45,7 @@ public sealed record ContractDetailDto(
     string? FileUrl,
     DateTime CreatedAt,
     DateTime UpdatedAt,
+    decimal? ProbationPercent,
     string DisplayStatus = "");
 
 public sealed record CreateContractRequest(
@@ -57,7 +58,8 @@ public sealed record CreateContractRequest(
     DateOnly EffectiveFrom,
     DateOnly? EffectiveTo,
     string? FileUrl,
-    string? EmploymentGroup = null);
+    string? EmploymentGroup = null,
+    decimal? ProbationPercent = null);
 
 /// <summary>Fields HR may change on an existing contract. Salary changes go through compensation settings.</summary>
 public sealed record UpdateContractRequest(
@@ -67,4 +69,5 @@ public sealed record UpdateContractRequest(
     DateOnly? EffectiveTo,
     string? Status,
     string? FileUrl,
-    string? EmploymentGroup = null);
+    string? EmploymentGroup = null,
+    decimal? ProbationPercent = null);

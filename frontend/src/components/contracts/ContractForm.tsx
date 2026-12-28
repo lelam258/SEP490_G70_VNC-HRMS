@@ -29,6 +29,11 @@ export default function ContractForm(props: Props) {
   const [contractType, setContractType] = useState(initialType);
   const [chosenSalaryType, setSalaryType] = useState<string | null>(null);
   const salaryType = contract?.salaryType ?? chosenSalaryType ?? (employmentGroup === 'part_time' ? 'daily' : 'monthly');
+  const intern = employmentGroup === 'intern';
+  const probation = ['hợp đồng thử việc', 'probation'].includes(contractType.toLowerCase());
+  const legacyProbation = !!contract && ['hợp đồng thử việc', 'probation'].includes(contract.contractType.toLowerCase()) && contract.probationPercent == null;
+  const [percent, setPercent] = useState(String(contract?.probationPercent ?? 85));
+  const probationPercent = probation && !legacyProbation ? Number(percent) : null;
   const [baseSalary, setBaseSalary] = useState<number | null>(null);
   const [standardWorkingDays, setStandardWorkingDays] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState(contract?.effectiveFrom || '');
@@ -42,9 +47,10 @@ export default function ContractForm(props: Props) {
   const indefinite = isIndefiniteContract(contractType);
   const typeOptions = CONTRACT_TYPES.includes(initialType as typeof CONTRACT_TYPES[number]) ? [...CONTRACT_TYPES] : [initialType, ...CONTRACT_TYPES];
   const activeEmployees = props.employees?.filter(e => e.status === 'active') || [];
+  const referencePay = isCreate ? baseSalary : salaryType === 'daily' ? contract.dailyRate : contract.monthlySalary;
   const isDirty = isCreate
     ? employmentGroup !== 'official' || salaryType !== 'monthly' || !!(staffId || contractCode || baseSalary || effectiveFrom || effectiveTo || fileUrl)
-    : employmentGroup !== contract.employmentGroup || contractCode !== (contract.contractCode || '') || contractType !== contract.contractType || effectiveFrom !== contract.effectiveFrom
+    : percent !== String(contract.probationPercent ?? 85) || employmentGroup !== contract.employmentGroup || contractCode !== (contract.contractCode || '') || contractType !== contract.contractType || effectiveFrom !== contract.effectiveFrom
       || effectiveTo !== (contract.effectiveTo || '') || status !== contract.status || fileUrl !== (contract.fileUrl || '');
 
   function handleBack() {
@@ -76,9 +82,11 @@ export default function ContractForm(props: Props) {
     if (!effectiveFrom) return 'Ngày bắt đầu hiệu lực là bắt buộc.';
     if (!indefinite && !effectiveTo) return 'Hợp đồng có thời hạn phải có ngày kết thúc.';
     if (effectiveTo && effectiveTo < effectiveFrom) return 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.';
-    if (isCreate && (!baseSalary || baseSalary <= 0)) return 'Mức lương cơ bản phải lớn hơn 0.';
+    if (intern && probation) return 'Hãy chọn loại hợp đồng khác cho thực tập sinh không lương.';
+    if (probationPercent != null && (probationPercent < 85 || probationPercent > 100)) return 'Tỷ lệ thử việc từ 85% đến 100%.';
+    if (isCreate && !intern && (!baseSalary || baseSalary <= 0)) return 'Mức lương cơ bản phải lớn hơn 0.';
     const days = Number(standardWorkingDays);
-    if (isCreate && standardWorkingDays && (!(days > 0) || days > 31)) return 'Số ngày công chuẩn phải từ 1 đến 31.';
+    if (isCreate && !intern && standardWorkingDays && (!(days > 0) || days > 31)) return 'Số ngày công chuẩn phải từ 1 đến 31.';
     return '';
   }
 
@@ -89,9 +97,9 @@ export default function ContractForm(props: Props) {
     if (invalid) { setError(invalid); return; }
     setSaving(true); setError('');
     try {
-      const common = { contractCode: contractCode.trim(), contractType, employmentGroup, effectiveFrom, effectiveTo: indefinite ? null : effectiveTo || null, fileUrl: fileUrl || null };
+      const common = { contractCode: contractCode.trim(), contractType, employmentGroup, probationPercent, effectiveFrom, effectiveTo: indefinite ? null : effectiveTo || null, fileUrl: fileUrl || null };
       const err = props.mode === 'create'
-        ? await props.onSave({ ...common, staffId, salaryType, baseSalary: baseSalary!, standardWorkingDays: standardWorkingDays ? Number(standardWorkingDays) : null })
+        ? await props.onSave({ ...common, staffId, salaryType: intern ? 'monthly' : salaryType, baseSalary: intern ? 0 : baseSalary!, standardWorkingDays: !intern && standardWorkingDays ? Number(standardWorkingDays) : null })
         : await props.onSave({ ...common, status });
       if (err) setError(err);
     } finally {
@@ -144,12 +152,15 @@ export default function ContractForm(props: Props) {
               <div>
                 <label htmlFor="contract-type">Loại hợp đồng <span className="required">*</span></label>
                 <select id="contract-type" value={contractType} onChange={e => changeType(e.target.value)}>
-                  {typeOptions.map(t => <option key={t} value={t}>{contractTypeLabel(t)}</option>)}
+                  {typeOptions.map(t => <option key={t} value={t} disabled={intern && ['hợp đồng thử việc', 'probation'].includes(t.toLowerCase())}>{contractTypeLabel(t)}</option>)}
                 </select>
               </div>
               <div>
                 <label htmlFor="contract-group">Nhóm nhân sự <span className="required">*</span></label>
-                <select id="contract-group" required={isCreate} value={employmentGroup ?? ''} onChange={e => setEmploymentGroup((e.target.value || null) as EmploymentGroup | null)}>
+                <select id="contract-group" required={isCreate} value={employmentGroup ?? ''} onChange={e => {
+                    setEmploymentGroup((e.target.value || null) as EmploymentGroup | null);
+                    if (e.target.value === 'intern' && probation) changeType('Hợp đồng xác định thời hạn');
+                  }}>
                   {!isCreate && !contract.employmentGroup && <option value="">Chưa phân nhóm</option>}
                   {Object.entries(employmentGroupLabels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
                 </select>
@@ -184,10 +195,12 @@ export default function ContractForm(props: Props) {
 
           <div className="panel-heading divided">
             <span className="section-number">02</span>
-            <div><h2>Mức lương thỏa thuận</h2><p>{isCreate ? 'Mức lương cơ bản ghi trên hợp đồng.' : 'Điều chỉnh lương do Kế toán thực hiện ở màn Đãi ngộ hợp đồng.'}</p></div>
+            <div><h2>Mức lương thỏa thuận</h2><p>{intern ? 'Thực tập không hưởng lương.' : probationPercent ? 'Nhập mức lương 100% của vị trí trước khi áp dụng tỷ lệ thử việc.' : isCreate ? 'Mức lương cơ bản ghi trên hợp đồng.' : 'Điều chỉnh lương do Kế toán thực hiện ở màn Đãi ngộ hợp đồng.'}</p></div>
           </div>
           <div className="form-section">
-            {isCreate ? (
+            {intern ? (
+              <p className="rounded-lg bg-teal-50 p-3 text-teal-900">Vẫn được xếp lịch, chấm công và xin nghỉ. Không tính lương, tiền trực, thủ thuật, phụ cấp hoặc phát hành phiếu lương cho thời gian thực tập.</p>
+            ) : isCreate ? (
               <div className="form-grid" style={{ marginTop: 0 }}>
                 <div>
                   <label htmlFor="contract-salary-type">Kiểu lương <span className="required">*</span></label>
@@ -221,7 +234,22 @@ export default function ContractForm(props: Props) {
                 </div>
               </div>
             )}
-            <p className="field-hint">{grossPayFormula(salaryType)}</p>
+            {probation && !intern && (legacyProbation ? (
+              <p className="field-hint">Hợp đồng cũ dùng mức lương đã thỏa thuận, giữ nguyên số tiền đã nhập.</p>
+            ) : (
+              <div className="form-grid">
+                <div>
+                  <label htmlFor="contract-probation-percent">Tỷ lệ lương thử việc (%)</label>
+                  <input id="contract-probation-percent" type="number" min={85} max={100} step="0.01" required value={percent} onChange={e => setPercent(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="contract-probation-pay">Lương cơ bản thử việc / {salaryType === 'daily' ? 'ngày' : 'tháng'}</label>
+                  <output id="contract-probation-pay" className="block font-bold text-teal-800">{referencePay && probationPercent ? formatVnd(referencePay * probationPercent / 100) : '—'}</output>
+                  <small>Tiền trực, thủ thuật và phụ cấp hưởng đủ 100%.</small>
+                </div>
+              </div>
+            ))}
+            {!intern && <p className="field-hint">{grossPayFormula(salaryType, probationPercent)}</p>}
           </div>
 
           <div className="panel-heading divided">

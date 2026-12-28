@@ -199,7 +199,14 @@ try
     var intern = await Run(s => s.UpdateAsync(partTime.ContractId, Edit(partTime, today, partTime.EffectiveTo)
         with { EmploymentGroup = ContractRules.Intern }, ct));
     Check(intern.EmploymentGroup == ContractRules.Intern && !intern.IsInsuranceEligible, "Intern group persists");
-    await VerifyPayroll(ContractRules.Intern, false);
+    await using (var db = new AppDbContext(options))
+    {
+        var payroll = new PayrollPeriodService(new PayrollPeriodRepository(db), new UnitOfWork(db),
+            new AuditLogHelper(db, new HttpContextAccessor()));
+        var recalculated = await payroll.CalculatePeriodAsync(hrUser, payMonth, ct);
+        Check(!recalculated.Payslips.Any(x => x.StaffId == staff2) && await db.AttendanceRecords.AnyAsync(x => x.StaffId == staff2, ct),
+            "Unpaid internship removes the old draft even with allowances, duties and commissions, retaining attendance");
+    }
     var official = await Run(s => s.UpdateAsync(intern.ContractId, Edit(intern, today, intern.EffectiveTo)
         with { EmploymentGroup = ContractRules.Official }, ct));
     await using (var db = new AppDbContext(options))
@@ -223,6 +230,23 @@ try
             "Agreed daily rate takes precedence over a stale monthly estimate");
     }
     await VerifyPayroll(ContractRules.PartTime, false, daily: true);
+    var trial = await Run(s => s.UpdateAsync(partTime.ContractId, Edit(partTime, today, partTime.EffectiveTo, type: ContractRules.Probation)
+        with { EmploymentGroup = ContractRules.Official }, ct));
+    Check(trial.ProbationPercent == 85m, "Trial rate persisted");
+    await using (var db = new AppDbContext(options))
+    {
+        var payroll = new PayrollPeriodService(new PayrollPeriodRepository(db), new UnitOfWork(db),
+            new AuditLogHelper(db, new HttpContextAccessor()));
+        var recalculated = await payroll.CalculatePeriodAsync(hrUser, payMonth, ct);
+        var p = recalculated.Payslips.Single(x => x.StaffId == staff2);
+        Check(p.BasePay == 765_000m && p.OnCallPay == 150_000m && p.AllowanceTotal == 200_000m && p.CommissionTotal == 1_570_000m
+            && p.GrossPay == 765_000m + 150_000m + 200_000m + 1_570_000m + 168_750m, "85% of base pay only, full duties, commissions, allowances and OT");
+        var trialDetail = await payroll.GetPayslipDetailAsync(payMonth, p.PayslipId, ct);
+        Check(trialDetail.ProbationPercent == 85m && trialDetail.BasePay == p.BasePay, "Trial payslip includes the agreed percent");
+    }
+    var training = await Run(s => s.CreateAsync(NewContract(staff2, "INTERN-T02", ContractRules.FixedTerm, today.AddYears(1).AddDays(1), today.AddYears(2), 0m)
+        with { EmploymentGroup = ContractRules.Intern }, ct));
+    Check(training.DailyRate == 0m && training.MonthlySalary == 0m, "Create an unpaid internship without a salary");
     // Reproduce the CS1 visiting doctor example using fictional staff and completed assignments.
     await using (var db = new AppDbContext(options))
     {
@@ -292,6 +316,14 @@ try
         Check(withLeave.MainWorkDays == 3m && withLeave.WorkDays == 4m && withLeave.PaidLeaveDays == 1m
             && withLeave.LeaveBreakdown.Single(l => l.Code == "annual").Days == 1m,
             "Payslip detail includes approved leave only and separates worked days from paid leave");
+
+        var policy = new LaborPolicyService(db, new UnitOfWork(db), new AuditLogHelper(db, new HttpContextAccessor()));
+        var internship = await policy.PreviewLeaveImpactAsync(staff2, "unpaid", null,
+            training.EffectiveFrom, training.EffectiveFrom.AddDays(1), "full", null, null, ct);
+        var probation = await policy.PreviewLeaveImpactAsync(staff2, "unpaid", null,
+            trial.EffectiveFrom, trial.EffectiveFrom.AddDays(1), "full", null, null, ct);
+        Check(internship.IncludesUnpaidInternship && !probation.IncludesUnpaidInternship,
+            "Policy preview distinguishes unpaid internship from probation for the requested dates");
     }
     await using (var db = new AppDbContext(options))
         Check(await db.AuditLogs.CountAsync(a => a.EntityType == "Contract") >= 6, "Create and update are audited");

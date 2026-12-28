@@ -1767,6 +1767,7 @@ export default function PayrollPeriodDetailPage() {
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Hình thức trả lương:</span>
                       <strong className="text-slate-800 text-right">
+                        {payslipDetail.probationPercent != null && <span>Thử việc {payslipDetail.probationPercent}% × </span>}
                         {payslipDetail.salaryType === 'daily'
                           ? `Theo ngày (${formatVnd(payslipDetail.dailyRate)}/ngày)`
                           : `Theo tháng (${formatVnd(payslipDetail.monthlySalary)} / ${payslipDetail.standardWorkingDays} công)`}

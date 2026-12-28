@@ -33,6 +33,7 @@ export interface ContractListItem {
 }
 
 export interface ContractDetail {
+  probationPercent: number | null;
   contractId: string;
   contractCode: string | null;
   staffId: string;
@@ -61,6 +62,7 @@ export interface ContractDetail {
 }
 
 export interface CreateContractInput {
+  probationPercent?: number | null;
   staffId: string;
   contractCode: string;
   contractType: string;
@@ -74,6 +76,7 @@ export interface CreateContractInput {
 }
 
 export interface UpdateContractInput {
+  probationPercent?: number | null;
   contractCode: string;
   contractType: string;
   employmentGroup: EmploymentGroup | null;
@@ -112,9 +115,9 @@ export const contractStatusLabels: Record<ContractDisplayStatus, string> = {
   inactive: 'Ngừng hiệu lực',
 };
 
-export function grossPayFormula(salaryType: string) {
+export function grossPayFormula(salaryType: string, percent?: number | null) {
   const rate = salaryType === 'daily' ? 'Đơn giá ngày thỏa thuận' : '(Lương tháng ÷ ngày công chuẩn)';
-  return `Gross = ${rate} × số công hưởng lương + tiền thủ thuật + tiền trực + OT + phụ cấp đã gán.`;
+  return `Gross = ${rate}${percent ? ` × ${percent}%` : ''} × số công hưởng lương + tiền thủ thuật + tiền trực + OT + phụ cấp đã gán.`;
 }
 
 export const salaryTypeLabels: Record<string, string> = {

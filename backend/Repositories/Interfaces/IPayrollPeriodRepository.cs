@@ -34,7 +34,9 @@ public sealed record PayrollCalculationContext(
     string FlatTaxBase,
     Dictionary<Guid, Payslip> ExistingPayslipsByStaff,
     ILookup<Guid, DateOnly>? ScheduledNightDatesByStaff = null,
-    ILookup<Guid, ContractSalaryHistory>? SalaryHistoriesByContract = null
+    ILookup<Guid, ContractSalaryHistory>? SalaryHistoriesByContract = null,
+    ILookup<Guid, Contract>? PaidContractsByStaff = null,
+    IReadOnlyDictionary<Guid, HashSet<DateOnly>>? InternshipDates = null
 );
 
 public interface IPayrollPeriodRepository
@@ -53,6 +55,7 @@ public interface IPayrollPeriodRepository
         IEnumerable<PayslipDeduction> deductions,
         CancellationToken ct);
     void AddPayslip(Payslip payslip);
+    Task RemoveUnpaidInternDraftsAsync(List<Payslip> slips, CancellationToken ct);
     Task<Payslip?> FindPayslipAsync(string payMonth, Guid payslipId, CancellationToken ct);
     Task<PayslipDetailDto?> GetPayslipDetailAsync(string payMonth, Guid payslipId, CancellationToken ct);
     /// <summary>Số thắc mắc lương của tháng chưa được xử lý xong (chưa giải quyết/từ chối).</summary>

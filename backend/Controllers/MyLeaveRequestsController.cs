@@ -83,7 +83,7 @@ public sealed class MyLeaveRequestsController(
     [HttpGet("working-days")]
     public async Task<ActionResult<object>> CountWorkingDays(
         [FromQuery] DateOnly startDate, [FromQuery] DateOnly endDate, CancellationToken ct)
-        => Ok(new { days = await leaveService.CountMyLeaveDaysAsync(GetCurrentUserId(), startDate, endDate, ct) });
+        => Ok(await leaveService.CountMyLeaveDaysAsync(GetCurrentUserId(), startDate, endDate, ct));
 
     [HttpGet("{id:guid}")]
     public Task<LeaveRequestDetailDto> GetLeaveRequestDetail(Guid id, CancellationToken ct)

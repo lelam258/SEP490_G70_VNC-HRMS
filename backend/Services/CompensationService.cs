@@ -43,6 +43,7 @@ public sealed class CompensationService(
 
         var contract = await repository.FindContractAsync(contractId, ct)
             ?? throw new AppException(404, "Không tìm thấy hợp đồng lao động.");
+        EnsurePaidContract(contract);
         var contributes = ContractRules.PaysContributions(contract.EmploymentGroup, contract.ContractType);
         decimal? insuranceBasis = null;
         if (contributes)
@@ -464,8 +465,15 @@ public sealed class CompensationService(
         }
     }
 
+    private static void EnsurePaidContract(Contract contract)
+    {
+        if (contract.EmploymentGroup == ContractRules.Intern)
+            throw new AppException(400, "Thực tập sinh không hưởng lương hoặc phụ cấp.");
+    }
+
     private async Task EnsureEligibleForAllowanceChangeAsync(Contract contract, CancellationToken ct)
     {
+        EnsurePaidContract(contract);
         var today = PayrollParameterRules.TodayVn();
         if (!string.Equals(contract.Status, PayrollParameterRules.Active, StringComparison.OrdinalIgnoreCase))
         {
