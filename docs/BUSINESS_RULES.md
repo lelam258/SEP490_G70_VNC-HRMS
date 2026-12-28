@@ -104,7 +104,8 @@ Database local `VNC_HRMS_Iteration1` có sẵn cột bảo hiểm nhưng thiếu
 
 [Xem ghi chú cập nhật, số liệu mẫu và cách demo](CAP_NHAT_THU_VIEC_THUC_TAP.md)
 
-- **Thử việc** là loại hợp đồng. HR nhập lương gốc của vị trí theo ngày hoặc tháng. Tỷ lệ mặc định là 85%, điều chỉnh được đến 100%. Tỷ lệ chỉ nhân vào tiền công cơ bản của thời gian thử việc. Tiền trực, thủ thuật, làm thêm và phụ cấp giữ nguyên cách tính. Khi chuyển chính thức, tạo hợp đồng kế tiếp theo đúng ngày hiệu lực để giữ lịch sử.
+- **Trực tối của bác sĩ** trong hai mẫu bán thời gian và thử việc có đơn giá 200.000 đồng/ca trước tỷ lệ thử việc. Hệ thống nhận cả cách viết “Bác sĩ” và “Bác sỹ”. OT vẫn dùng hệ số mặc định 150% đơn giá giờ.
+- **Thử việc** là loại hợp đồng. HR nhập lương gốc của vị trí theo ngày hoặc tháng. Tỷ lệ mặc định là 85%, điều chỉnh được đến 100%. Gross thử việc = (tiền công theo ngày hoặc tháng + tiền trực + thủ thuật + làm thêm + phụ cấp đã gán) × tỷ lệ thử việc. Tính theo ngày phát sinh, chia phụ cấp chung theo số công hưởng lương của từng giai đoạn trong thời hạn phụ cấp. Nếu không có công, dùng số ngày lịch trong thời hạn này. Khi chuyển chính thức, tạo hợp đồng kế tiếp theo đúng ngày hiệu lực để giữ lịch sử.
 - **Thực tập sinh** là nhóm nhân sự không lương tại phòng khám. Hệ thống vẫn quản lý hồ sơ, xếp lịch, chấm công và đơn nghỉ. Trong thời gian thực tập, không tính công hưởng lương, tiền trực, thủ thuật hay phụ cấp. Nếu cả kỳ chỉ thực tập, không phát hành phiếu lương. Khi tính lại, chỉ loại phiếu nháp chưa thanh toán, chưa khóa và không có thắc mắc.
 - **Ví dụ** với 26/26 công, lương gốc 10.000.000 đồng, tiền trực 200.000 đồng, thủ thuật 700.000 đồng và phụ cấp 300.000 đồng, Gross thử việc là 8.500.000 + 200.000 + 700.000 + 300.000 = 9.700.000 đồng.
 

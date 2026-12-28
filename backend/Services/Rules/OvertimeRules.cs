@@ -40,6 +40,10 @@ public static class OvertimeRules
         IEnumerable<AttendanceRecord> records,
         IEnumerable<OnCallShift> duties,
         IEnumerable<DateOnly>? scheduledNightDates = null)
+        => ConfirmedHoursByDate(records, duties, scheduledNightDates).Values.Sum();
+
+    public static Dictionary<DateOnly, decimal> ConfirmedHoursByDate(IEnumerable<AttendanceRecord> records,
+        IEnumerable<OnCallShift> duties, IEnumerable<DateOnly>? scheduledNightDates = null)
     {
         var recordList = records.ToArray();
         var dutyList = duties.ToArray();
@@ -53,7 +57,7 @@ public static class OvertimeRules
             .Concat(dutyList
                 .Where(d => d.Status == "confirmed" && d.ShiftCategory == "overtime")
                 .Select(d => (Date: d.ShiftDate, Pair: new AttendanceTimePair(d.ShiftStart, d.ShiftEnd))));
-        return evidence.GroupBy(x => x.Date).Sum(g => Hours(g.Key, g.Select(x => x.Pair), blocked.Contains(g.Key)));
+        return evidence.GroupBy(x => x.Date).ToDictionary(g => g.Key, g => Hours(g.Key, g.Select(x => x.Pair), blocked.Contains(g.Key)));
     }
 
     public sealed record OvertimeBreakdown(

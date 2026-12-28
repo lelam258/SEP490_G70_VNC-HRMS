@@ -18,7 +18,7 @@ public sealed record PayrollCalculationContext(
     List<OnCallShift> MonthOnCallShifts,
     List<LeaveRequest> ApprovedLeavesInMonth,
     Dictionary<string, bool> LeaveTypesIsPaid,
-    ILookup<Guid, (decimal CommissionAmount, bool IsVerified)> ProcedureCommissionsByStaff,
+    ILookup<Guid, (decimal CommissionAmount, bool IsVerified, DateOnly ProcedureDate)> ProcedureCommissionsByStaff,
     List<(string InsuranceType, decimal RatePercent)> EmployeeInsuranceConfigs,
     decimal EmployeeInsuranceRatePercent,
     List<PayrollRateConfig> ActiveRateConfigs,

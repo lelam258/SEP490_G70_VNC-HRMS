@@ -99,6 +99,9 @@ interface InlineBaseRef {
   fixedAllowanceAndOt: number;
   eveningDutyRate: number;
   noonDutyRate: number;
+  originalBase: number;
+  originalAllowanceAndDuty: number;
+  originalCommission: number;
   originalGross: number;
   originalInsurance: number;
   originalUnion: number;
@@ -106,6 +109,12 @@ interface InlineBaseRef {
   originalNet: number;
   taxMode: InlineTaxMode;
   familyDeduction: number;
+}
+
+// Keep fractional VND from payroll when the whole-dong input has not changed.
+function inlineAmount(text: string, original?: number) {
+  const amount = parseNumberFromDots(text);
+  return original != null && amount === Math.round(original) ? original : amount;
 }
 
 function calcProgressivePitTax(taxableRaw: number): number {
@@ -461,13 +470,17 @@ export default function PayrollPeriodDetailPage() {
         ? (r.onCallDays || 0)
         : (r.eveningDutyCount ?? 0);
     setError('');
-    setNotice('');
+    setNotice(['hợp đồng thử việc', 'probation'].includes(r.contractType?.toLowerCase() ?? '')
+      ? 'Nhập số tiền sau khi áp dụng tỷ lệ thử việc cho từng khoản thu nhập.' : '');
     setEditingRowId(r.payslipId);
     setInlineBaseRef({
       unitDailyRate: (r.workDays || 0) > 0 ? (r.basePay || 0) / (r.workDays || 1) : 0,
       fixedAllowanceAndOt: (r.allowanceTotal || 0) + (r.overtimePay || 0),
       eveningDutyRate: r.eveningDutyRate ?? 100_000,
       noonDutyRate: r.noonDutyRate ?? 50_000,
+      originalBase: r.basePay || 0,
+      originalAllowanceAndDuty: dutyAndAllowance,
+      originalCommission: r.commissionTotal || 0,
       originalGross: r.grossPay || 0,
       originalInsurance: r.insuranceDeduction || 0,
       originalUnion: r.otherDeduction || 0,
@@ -488,6 +501,7 @@ export default function PayrollPeriodDetailPage() {
 
   const handleCancelInlineEdit = () => {
     if (savingInline) return;
+    setNotice('');
     setEditingRowId(null);
     setInlineBaseRef(null);
   };
@@ -572,9 +586,9 @@ export default function PayrollPeriodDetailPage() {
         onCallDays: Math.round((eveningVal + noonVal) * 100) / 100,
         eveningDutyCount: eveningVal,
         noonDutyCount: noonVal,
-        basePay: parseNumberFromDots(inlineDraft.basePay),
-        allowanceAndDutyTotal: parseNumberFromDots(inlineDraft.allowanceAndDutyTotal),
-        commissionTotal: parseNumberFromDots(inlineDraft.commissionTotal),
+        basePay: inlineAmount(inlineDraft.basePay, inlineBaseRef?.originalBase),
+        allowanceAndDutyTotal: inlineAmount(inlineDraft.allowanceAndDutyTotal, inlineBaseRef?.originalAllowanceAndDuty),
+        commissionTotal: inlineAmount(inlineDraft.commissionTotal, inlineBaseRef?.originalCommission),
       });
       setDetail(updated);
       setEditingRowId(null);
@@ -602,9 +616,9 @@ export default function PayrollPeriodDetailPage() {
 
   const liveInlineMetrics = useMemo(() => {
     const gross =
-      parseNumberFromDots(inlineDraft.basePay) +
-      parseNumberFromDots(inlineDraft.allowanceAndDutyTotal) +
-      parseNumberFromDots(inlineDraft.commissionTotal);
+      inlineAmount(inlineDraft.basePay, inlineBaseRef?.originalBase) +
+      inlineAmount(inlineDraft.allowanceAndDutyTotal, inlineBaseRef?.originalAllowanceAndDuty) +
+      inlineAmount(inlineDraft.commissionTotal, inlineBaseRef?.originalCommission);
 
     if (!inlineBaseRef) {
       return { gross, insAndUnion: 0, tax: 0, totalDeduction: 0, net: gross };
@@ -1767,7 +1781,7 @@ export default function PayrollPeriodDetailPage() {
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Hình thức trả lương:</span>
                       <strong className="text-slate-800 text-right">
-                        {payslipDetail.probationPercent != null && <span>Thử việc {payslipDetail.probationPercent}% × </span>}
+                        {payslipDetail.probationPercent != null && <span className="block text-teal-800">Thử việc {payslipDetail.probationPercent}% tổng thu nhập</span>}
                         {payslipDetail.salaryType === 'daily'
                           ? `Theo ngày (${formatVnd(payslipDetail.dailyRate)}/ngày)`
                           : `Theo tháng (${formatVnd(payslipDetail.monthlySalary)} / ${payslipDetail.standardWorkingDays} công)`}

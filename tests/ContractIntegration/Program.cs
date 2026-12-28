@@ -239,10 +239,19 @@ try
             new AuditLogHelper(db, new HttpContextAccessor()));
         var recalculated = await payroll.CalculatePeriodAsync(hrUser, payMonth, ct);
         var p = recalculated.Payslips.Single(x => x.StaffId == staff2);
-        Check(p.BasePay == 765_000m && p.OnCallPay == 150_000m && p.AllowanceTotal == 200_000m && p.CommissionTotal == 1_570_000m
-            && p.GrossPay == 765_000m + 150_000m + 200_000m + 1_570_000m + 168_750m, "85% of base pay only, full duties, commissions, allowances and OT");
+        Check(p.BasePay == 765_000m && p.OnCallPay == 127_500m && p.AllowanceTotal == 170_000m
+            && p.CommissionTotal == 1_334_500m && p.OvertimePay == 143_437.50m
+            && p.GrossPay == (900_000m + 150_000m + 200_000m + 1_570_000m + 168_750m) * 0.85m,
+            "85% of all trial earnings including duties, commissions, allowances and OT");
+        Check(p.NoonDutyCount == 1m && p.EveningDutyCount == 1m && p.NoonDutyRate == 42_500m && p.EveningDutyRate == 85_000m,
+            "Actual duty counts and effective trial rates");
+        db.ChangeTracker.Clear();
+        await payroll.UpdatePayslipInlineAsync(hrUser, payMonth, p.PayslipId, new(1m, 2m, p.BasePay,
+            p.AllowanceTotal + p.OnCallPay + p.OvertimePay, p.CommissionTotal, NoonDutyCount: 1, EveningDutyCount: 1), ct);
         var trialDetail = await payroll.GetPayslipDetailAsync(payMonth, p.PayslipId, ct);
-        Check(trialDetail.ProbationPercent == 85m && trialDetail.BasePay == p.BasePay, "Trial payslip includes the agreed percent");
+        Check(trialDetail.ProbationPercent == 85m && trialDetail.BasePay == p.BasePay && trialDetail.GrossPay == p.GrossPay
+            && trialDetail.OnCallPay == p.OnCallPay && trialDetail.AllowanceTotal == p.AllowanceTotal,
+            "Inline save preserves trial earnings without a second reduction");
     }
     var training = await Run(s => s.CreateAsync(NewContract(staff2, "INTERN-T02", ContractRules.FixedTerm, today.AddYears(1).AddDays(1), today.AddYears(2), 0m)
         with { EmploymentGroup = ContractRules.Intern }, ct));
@@ -324,6 +333,31 @@ try
             trial.EffectiveFrom, trial.EffectiveFrom.AddDays(1), "full", null, null, ct);
         Check(internship.IncludesUnpaidInternship && !probation.IncludesUnpaidInternship,
             "Policy preview distinguishes unpaid internship from probation for the requested dates");
+    }
+    await using (var db = new AppDbContext(options))
+    {
+        var trialRow = await db.Contracts.SingleAsync(c => c.ContractId == trial.ContractId, ct);
+        trialRow.EffectiveTo = sunday;
+        var firstOfficial = sunday.AddDays(1);
+        db.Contracts.Add(new Contract { ContractId = Guid.NewGuid(), StaffId = staff2, ContractCode = "POST-TRIAL",
+            ContractType = ContractRules.FixedTerm, EmploymentGroup = ContractRules.Official, SalaryType = "daily",
+            DailyRate = 1_000_000m, StandardWorkingDays = 26m, EffectiveFrom = firstOfficial, EffectiveTo = nextMonth.AddMonths(1) });
+        db.AttendanceRecords.Add(new AttendanceRecord { StaffId = staff2, StaffCode = "T02", WorkDate = firstOfficial,
+            ActualHours = 8m, ShiftType = "main", ValidationStatus = "confirmed" });
+        var id = Guid.NewGuid();
+        var serviceId = await db.ProcedureServices.Where(s => s.ServiceCode == "TT01").Select(s => s.ServiceId).SingleAsync(ct);
+        db.ProcedureSlips.Add(new ProcedureSlip { SlipId = id, ServiceId = serviceId, ProcedureDate = firstOfficial,
+            SlipNumber = "OFFICIAL", Status = "completed" });
+        db.ProcedureAssignments.Add(new ProcedureAssignment { AssignmentId = Guid.NewGuid(), StaffId = staff2,
+            SlipId = id, Role = "doctor", CommissionAmount = 200_000m });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        var payroll = new PayrollPeriodService(new PayrollPeriodRepository(db), new UnitOfWork(db),
+            new AuditLogHelper(db, new HttpContextAccessor()));
+        var mixed = (await payroll.CalculatePeriodAsync(hrUser, payMonth, ct)).Payslips.Single(p => p.StaffId == staff2);
+        Check(mixed.BasePay == 1_765_000m && mixed.OnCallPay == 142_500m && mixed.CommissionTotal == 1_534_500m
+            && mixed.AllowanceTotal == 185_000m && mixed.OvertimePay == 143_437.50m,
+            "Mid-month transition applies trial rate by date and shares monthly allowance by paid days");
     }
     await using (var db = new AppDbContext(options))
         Check(await db.AuditLogs.CountAsync(a => a.EntityType == "Contract") >= 6, "Create and update are audited");

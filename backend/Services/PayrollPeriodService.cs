@@ -543,8 +543,23 @@ public sealed partial class PayrollPeriodService(
             decimal basePay = PayrollPeriodRules.BasePayBySegments(
                 salarySegments, clinicStdDays, attendanceByStaff[staff.StaffId], leavesByStaff[staff.StaffId], ctx.LeaveTypesIsPaid, monthHolidays);
 
-            decimal noonPay = Math.Round(att.NoonDutyCount * dutyNoonRate, 2, MidpointRounding.AwayFromZero);
-            decimal eveningPay = Math.Round(att.EveningDutyCount * dutyNightRate, 2, MidpointRounding.AwayFromZero);
+            var trialSegments = salarySegments.Where(s => s.ProbationPercent.HasValue).ToArray();
+            ContractSalarySegmentDto? TrialOn(DateOnly date)
+                => trialSegments.FirstOrDefault(s => date >= s.From && date <= s.To);
+            decimal Factor(DateOnly date) => (TrialOn(date)?.ProbationPercent ?? 100m) / 100m;
+
+            // Carry fractions across payslip lines so their sum matches the rounded total.
+            decimal remainder = 0m;
+            decimal PaidAmount(decimal amount)
+            {
+                if (amount == 0m) return 0m;
+                var rounded = Math.Round(amount + remainder, 2, MidpointRounding.AwayFromZero);
+                if (trialSegments.Length > 0) remainder += amount - rounded;
+                return rounded;
+            }
+
+            decimal noonPay = PaidAmount(att.NoonDates.Sum(Factor) * dutyNoonRate);
+            decimal eveningPay = PaidAmount(att.EveningDates.Sum(Factor) * dutyNightRate);
 
             decimal overtimePay = 0m;
             var otTierLines = new List<(string Label, decimal Amount)>();
@@ -552,7 +567,16 @@ public sealed partial class PayrollPeriodService(
             decimal taxExemptOtPremium = 0m;
             if (dailyRate > 0m)
             {
-                decimal hourlyRate = dailyRate / 8m;
+                decimal HourlyRate(DateOnly date)
+                {
+                    var trial = TrialOn(date);
+                    return trial is null ? dailyRate / 8m
+                        : PayrollPeriodRules.DailyRateOf(trial, clinicStdDays) * Factor(date) / 8m;
+                }
+                decimal ordinaryBase = att.OvertimeByDate.Where(x => monthHolidays?.Contains(x.Key) != true)
+                    .Sum(x => x.Value * HourlyRate(x.Key));
+                decimal holidayBase = att.OvertimeByDate.Where(x => monthHolidays?.Contains(x.Key) == true)
+                    .Sum(x => x.Value * HourlyRate(x.Key));
                 if (att.OvertimeHours > 0m)
                 {
                     if (policyService is not null)
@@ -564,8 +588,8 @@ public sealed partial class PayrollPeriodService(
                             monthHolidays);
 
                         decimal effectiveWeekdayPct = Math.Max(otMultiplierPercent, policyOtWeekdayPct);
-                        decimal weekdayPay = Math.Round(otBreakdown.WeekdayHours * hourlyRate * (effectiveWeekdayPct / 100m), 2, MidpointRounding.AwayFromZero);
-                        decimal holidayPay = Math.Round(otBreakdown.HolidayHours * hourlyRate * (policyOtHolidayPct / 100m), 2, MidpointRounding.AwayFromZero);
+                        decimal weekdayPay = PaidAmount(ordinaryBase * (effectiveWeekdayPct / 100m));
+                        decimal holidayPay = PaidAmount(holidayBase * (policyOtHolidayPct / 100m));
 
                         if (otBreakdown.WeekdayHours > 0m && weekdayPay > 0m)
                             otTierLines.Add(($"Tiền trực ngoài giờ — Ngày thường ({otBreakdown.WeekdayHours:0.##}h × {effectiveWeekdayPct:0.#}%)", weekdayPay));
@@ -573,19 +597,21 @@ public sealed partial class PayrollPeriodService(
                             otTierLines.Add(($"Tiền trực ngoài giờ — Ngày Lễ ({otBreakdown.HolidayHours:0.##}h × {policyOtHolidayPct:0.#}%)", holidayPay));
 
                         overtimePay = weekdayPay + holidayPay;
-                        decimal base100Portion = Math.Round(otBreakdown.TotalHours * hourlyRate, 2, MidpointRounding.AwayFromZero);
+                        decimal base100Portion = Math.Round(ordinaryBase + holidayBase, 2, MidpointRounding.AwayFromZero);
                         // Phần tiền lương làm thêm giờ trả cao hơn mức ngày thường được miễn thuế TNCN (Điều 4 Luật Thuế TNCN)
                         taxExemptOtPremium += Math.Max(0m, overtimePay - base100Portion);
                     }
                     else
                     {
-                        overtimePay = Math.Round(att.OvertimeHours * hourlyRate * (otMultiplierPercent / 100m), 2, MidpointRounding.AwayFromZero);
+                        overtimePay = PaidAmount((ordinaryBase + holidayBase) * (otMultiplierPercent / 100m));
                     }
                 }
 
                 var holidayHours = OvertimeRules.ConfirmedDaytimeHolidayHours(attendanceByStaff[staff.StaffId], monthHolidays);
                 decimal holidayExtraPct = Math.Max(0m, policyOtHolidayPct - 100m);
-                decimal holidayPrem = Math.Round(holidayHours * (holidayExtraPct / 100m) * hourlyRate, 2, MidpointRounding.AwayFromZero);
+                var daytimeBase = attendanceByStaff[staff.StaffId].GroupBy(r => r.WorkDate)
+                    .Sum(g => OvertimeRules.ConfirmedDaytimeHolidayHours(g, monthHolidays) * HourlyRate(g.Key));
+                decimal holidayPrem = PaidAmount(daytimeBase * (holidayExtraPct / 100m));
                 if (holidayPrem > 0m)
                 {
                     holidayPremiumLines.Add(($"Phụ trội làm Ngày Lễ ({holidayHours:0.##}h × +{holidayExtraPct:0.#}% — miễn thuế)", holidayPrem));
@@ -636,6 +662,8 @@ public sealed partial class PayrollPeriodService(
                     amount = Math.Round(sa.AmountValue, 2, MidpointRounding.AwayFromZero);
                 }
 
+                amount = PaidAmount(amount * PayrollPeriodRules.AllowanceFactor(
+                    salarySegments, att.PaidDays, sa.EffectiveFrom, sa.EffectiveTo));
                 if (amount > 0m)
                 {
                     allowanceLines.Add(new PayslipAllowance
@@ -728,9 +756,8 @@ public sealed partial class PayrollPeriodService(
             }
 
             decimal allowanceTotal = allowanceLines.Sum(x => x.Amount);
-            decimal commissionTotal = Math.Round(
-                ctx.ProcedureCommissionsByStaff[staff.StaffId].Where(x => x.IsVerified).Sum(x => x.CommissionAmount),
-                2, MidpointRounding.AwayFromZero);
+            decimal commissionTotal = PaidAmount(ctx.ProcedureCommissionsByStaff[staff.StaffId]
+                .Where(x => x.IsVerified).Sum(x => x.CommissionAmount * Factor(x.ProcedureDate)));
             var (grossPay, taxableGrossPay) = PayrollPeriodRules.Income(
                 basePay, commissionTotal, allowanceTotal, maternityPay, taxExemptOtPremium);
             var (insSalary, isUnion) = PayrollPeriodRules.ContributionInputs(
@@ -1217,6 +1244,9 @@ public sealed partial class PayrollPeriodService(
         decimal commissionTotal = Math.Round(request.CommissionTotal, 2, MidpointRounding.AwayFromZero);
 
         var existingAllowances = await repository.GetPayslipAllowancesAsync(payslip.PayslipId, ct);
+        var saved = PayrollPeriodRules.SplitPayslipAllowances(existingAllowances, payslip.AllowanceTotal ?? 0m);
+        dutyNoonRate = PayrollPeriodRules.DutyRateForEdit(saved.NoonDutyPay, saved.NoonDutyCount, dutyNoonRate, contract?.ProbationPercent);
+        dutyNightRate = PayrollPeriodRules.DutyRateForEdit(saved.EveningDutyPay, saved.EveningDutyCount, dutyNightRate, contract?.ProbationPercent);
         (decimal EveningCount, decimal NoonCount, decimal EveningRate, decimal NoonRate)? explicitDuty =
             hasExplicitDuties
                 ? (eveningDutyCount ?? 0m, noonDutyCount ?? 0m, dutyNightRate, dutyNoonRate)

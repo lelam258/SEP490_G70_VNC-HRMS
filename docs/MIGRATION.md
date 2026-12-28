@@ -24,7 +24,7 @@ Trước khi tính lương, HR kiểm tra **Hợp đồng → Chỉnh sửa → 
 
 ## Tỷ lệ lương thử việc
 
-Migration `ContractProbationPercent` bổ sung cột `dbo.contracts.probation_percent`. Hợp đồng thử việc cũ có giá trị trống tiếp tục dùng mức lương đã nhập, tránh áp dụng tỷ lệ lần thứ hai. Hợp đồng thử việc mới mặc định 85% của lương gốc. Không thay đổi phiếu đã chốt. Trước khi tính lại kỳ mở, kiểm tra các hợp đồng đã xếp nhóm thực tập sinh vì nhóm này được loại khỏi kỳ trả lương.
+Migration `ContractProbationPercent` bổ sung cột `dbo.contracts.probation_percent`. Hợp đồng thử việc cũ có giá trị trống tiếp tục dùng mức lương đã nhập, tránh áp dụng tỷ lệ lần thứ hai. Hợp đồng thử việc mới mặc định 85% tổng thu nhập trong thời gian thử việc. Không thay đổi phiếu đã chốt. Trước khi tính lại kỳ mở, kiểm tra các hợp đồng đã xếp nhóm thực tập sinh vì nhóm này được loại khỏi kỳ trả lương.
 
 ## Máy mới
 

@@ -98,8 +98,9 @@ public static class PayslipPdfGenerator
                             var salaryBasis = string.Equals(detail.SalaryType, "daily", StringComparison.OrdinalIgnoreCase)
                                 ? $"{FormatVnd(detail.DailyRate)} /ngày"
                                 : $"{FormatVnd(detail.MonthlySalary ?? 0m)} /tháng ({FormatNum(detail.StandardWorkingDays)} công chuẩn)";
-                            if (detail.ProbationPercent is decimal pct) salaryBasis += $" × {FormatNum(pct)}% thử việc";
                             InfoLine(right, "Căn cứ lương:", salaryBasis, true);
+                            if (detail.ProbationPercent is decimal pct)
+                                InfoLine(right, "Thử việc:", $"{FormatNum(pct)}% tổng thu nhập");
 
                             var insLabel = detail.IsInsuranceEligible ? FormatVnd(detail.InsuranceSalaryBase) : "Không đóng";
                             InfoLine(right, "Lương đóng BHXH:", insLabel);

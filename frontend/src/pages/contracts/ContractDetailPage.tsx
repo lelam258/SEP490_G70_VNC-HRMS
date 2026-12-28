@@ -103,7 +103,7 @@ export default function ContractDetailPage() {
         <div className="panel-heading divided"><span className="section-number">03</span><div><h2>Điều khoản lương đang áp dụng</h2>{c.employmentGroup !== 'intern' && <p>Điều chỉnh do Kế toán thực hiện ở màn Đãi ngộ hợp đồng.</p>}</div></div>
         <div className="form-section">
           {c.employmentGroup === 'intern' ? <p>Thực tập không hưởng lương. Vẫn được xếp lịch, chấm công và xin nghỉ.</p> : <>
-          {c.probationPercent != null && <p className="font-semibold text-teal-800">Lương thử việc {c.probationPercent}% · {formatVnd((c.salaryType === 'daily' ? c.dailyRate : c.monthlySalary ?? 0) * c.probationPercent / 100)} / {c.salaryType === 'daily' ? 'ngày' : 'tháng'}. Tiền trực, thủ thuật và phụ cấp hưởng đủ.</p>}
+          {c.probationPercent != null && <p className="font-semibold text-teal-800">Thử việc hưởng {c.probationPercent}% tổng thu nhập. Riêng tiền công là {formatVnd((c.salaryType === 'daily' ? c.dailyRate : c.monthlySalary ?? 0) * c.probationPercent / 100)} / {c.salaryType === 'daily' ? 'ngày' : 'tháng'}. Tiền trực, thủ thuật, làm thêm và phụ cấp cùng áp dụng tỷ lệ này.</p>}
           <div className="form-grid" style={{ marginTop: 0 }}>
             <Field id="cd-salary-type" label="Kiểu lương" value={salaryTypeLabels[c.salaryType] || c.salaryType} />
             <Field id="cd-salary" label={c.salaryType === 'daily' ? 'Lương ngày' : 'Lương cơ bản / tháng'} value={c.salaryType === 'daily' ? formatVnd(c.dailyRate) : formatVnd(c.monthlySalary)} />

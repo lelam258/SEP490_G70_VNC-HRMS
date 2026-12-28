@@ -239,13 +239,13 @@ export default function ContractForm(props: Props) {
             ) : (
               <div className="form-grid">
                 <div>
-                  <label htmlFor="contract-probation-percent">Tỷ lệ lương thử việc (%)</label>
+                  <label htmlFor="contract-probation-percent">Tỷ lệ hưởng tổng thu nhập (%)</label>
                   <input id="contract-probation-percent" type="number" min={85} max={100} step="0.01" required value={percent} onChange={e => setPercent(e.target.value)} />
                 </div>
                 <div>
                   <label htmlFor="contract-probation-pay">Lương cơ bản thử việc / {salaryType === 'daily' ? 'ngày' : 'tháng'}</label>
                   <output id="contract-probation-pay" className="block font-bold text-teal-800">{referencePay && probationPercent ? formatVnd(referencePay * probationPercent / 100) : '—'}</output>
-                  <small>Tiền trực, thủ thuật và phụ cấp hưởng đủ 100%.</small>
+                  <small>Mức trên chỉ gồm tiền công. Tiền trực, thủ thuật, làm thêm và phụ cấp cũng áp dụng tỷ lệ thử việc.</small>
                 </div>
               </div>
             ))}

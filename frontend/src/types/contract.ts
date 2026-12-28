@@ -117,7 +117,8 @@ export const contractStatusLabels: Record<ContractDisplayStatus, string> = {
 
 export function grossPayFormula(salaryType: string, percent?: number | null) {
   const rate = salaryType === 'daily' ? 'Đơn giá ngày thỏa thuận' : '(Lương tháng ÷ ngày công chuẩn)';
-  return `Gross = ${rate}${percent ? ` × ${percent}%` : ''} × số công hưởng lương + tiền thủ thuật + tiền trực + OT + phụ cấp đã gán.`;
+  const income = `${rate} × số công hưởng lương + tiền thủ thuật + tiền trực + OT + phụ cấp đã gán`;
+  return percent ? `Gross = (${income}) × ${percent}%.` : `Gross = ${income}.`;
 }
 
 export const salaryTypeLabels: Record<string, string> = {

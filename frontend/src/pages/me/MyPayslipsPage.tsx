@@ -394,7 +394,7 @@ export default function MyPayslipsPage() {
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Căn cứ lương:</span>
                       <span className="font-semibold text-slate-900 tabular-nums">
-                        {payslip.probationPercent != null && <span>Thử việc {payslip.probationPercent}% × </span>}
+                        {payslip.probationPercent != null && <span className="block text-teal-800">Thử việc {payslip.probationPercent}% tổng thu nhập</span>}
                         {payslip.salaryType === 'daily'
                           ? `${formatVnd(payslip.dailyRate)} /ngày`
                           : `${formatVnd(payslip.monthlySalary || 0)} /tháng (${payslip.standardWorkingDays} công chuẩn)`}

@@ -274,6 +274,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             from s in staffJoin.DefaultIfEmpty()
             join d in db.Departments.AsNoTracking() on ps.DepartmentId equals d.DepartmentId into deptJoin
             from d in deptJoin.DefaultIfEmpty()
+            join c in db.Contracts.AsNoTracking() on ps.ContractId equals c.ContractId into contractJoin
+            from c in contractJoin.DefaultIfEmpty()
             orderby s != null ? s.StaffCode : "", ps.StaffName
             select new
             {
@@ -296,6 +298,7 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
                 ps.Status,
                 ps.ContractType,
                 ps.ContractId,
+                ProbationPercent = c != null ? c.ProbationPercent : null,
                 ps.DeptApprovedAt,
                 ps.DeptRejectedReason
             }
@@ -399,8 +402,8 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
                 p.DeptApprovedAt,
                 resolvedNoonCount,
                 resolvedEveningCount,
-                noonDutyRate,
-                eveningDutyRate
+                PayrollPeriodRules.DutyRateForEdit(split.NoonDutyPay, split.NoonDutyCount, noonDutyRate, p.ProbationPercent),
+                PayrollPeriodRules.DutyRateForEdit(split.EveningDutyPay, split.EveningDutyCount, eveningDutyRate, p.ProbationPercent)
             );
         }).ToList();
 
@@ -542,7 +545,7 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
                 && !string.Equals(x.Status, "rejected", StringComparison.OrdinalIgnoreCase))
             .ToLookup(
                 x => x.StaffId,
-                x => (x.CommissionAmount ?? 0m, string.Equals(x.SlipStatus, "completed", StringComparison.OrdinalIgnoreCase)));
+                x => (x.CommissionAmount ?? 0m, string.Equals(x.SlipStatus, "completed", StringComparison.OrdinalIgnoreCase), x.ProcedureDate));
 
         var taxPolicy = await LoadTaxAndInsuranceParametersAsync(monthStart, monthEnd, ct);
 

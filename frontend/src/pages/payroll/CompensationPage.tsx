@@ -512,7 +512,7 @@ export default function CompensationPage() {
                 sortValue: c => (c.salaryType === 'monthly' ? (c.monthlySalary || 0) : ((c.dailyRate || 0) * (c.standardWorkingDays || defaultWorkingDays))),
                 render: c => c.employmentGroup === 'intern' ? <span className="font-semibold text-slate-600">Không hưởng lương</span> : (
                   <div>
-                    {c.probationPercent != null && <div className="font-medium text-teal-800">Thử việc {c.probationPercent}% · {formatVnd((c.salaryType === 'daily' ? c.dailyRate : c.monthlySalary ?? 0) * c.probationPercent / 100)}</div>}
+                    {c.probationPercent != null && <div className="font-medium text-teal-800">Thử việc {c.probationPercent}% tổng thu nhập · Tiền công  {formatVnd((c.salaryType === 'daily' ? c.dailyRate : c.monthlySalary ?? 0) * c.probationPercent / 100)}</div>}
                     <div className="mb-0.5">
                       <span className={`inline-block text-[11px] px-1.5 py-0.5 rounded font-semibold ${c.salaryType === 'daily' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
                         {c.salaryType === 'daily' ? 'Lương ngày' : 'Lương tháng'}

@@ -278,4 +278,10 @@ var listFields = typeof(ContractListItemDto).GetProperties().Select(p => p.Name)
 Check(!listFields.Any(n => n.Contains("Salary") && n != "SalaryType" || n.Contains("Rate") || n.Contains("Insurance")),
     "Contract list carries no salary amounts");
 
+foreach (var title in new[] { "Bác sĩ", "Bác sỹ đa khoa", "Bác sỹ siêu âm tim mạch" })
+{
+    var doctor = new Vnc.HRMS.Models.Organization.Position { Name = title };
+    Check(PayrollPeriodRules.IsDoctorPosition(doctor), $"Doctor duty rate applies to {title}");
+}
+Check(PayrollPeriodRules.DutyRateForEdit(0m, 0m, 200_000m, 85m) == 170_000m, "Trial doctor evening shift at 85%");
 Console.WriteLine("All contract rule checks passed.");

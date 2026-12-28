@@ -93,9 +93,10 @@ try {
   await click('form .form-actions .primary'); await waitFor(`!!document.querySelector('form .alert.error')`);
   check(await evaluate(`document.querySelector('form .alert.error').textContent.includes('chọn nhân viên')`) && !lastCreate, 'Missing staff is reported without calling the API');
   await value('#contract-type', 'Hợp đồng thử việc', true);
-  check(await evaluate("document.querySelector('#contract-probation-percent').value === '85'"), 'Probation starts at 85% of basic wage');
+  check(await evaluate("document.querySelector('#contract-probation-percent').value === '85'"), 'Probation starts at 85% of total income');
   await value('#contract-base-salary', '10000000');
-  check(await evaluate("document.querySelector('#contract-probation-pay').textContent.includes('8.500.000')"), 'Preview probation pay without discounting other income');
+  check(await evaluate("document.querySelector('#contract-probation-pay').textContent.includes('8.500.000')"), 'Preview the base portion of probation pay');
+  check(await evaluate("document.querySelector('form').textContent.includes('tiền trực + OT + phụ cấp đã gán) × 85%')"), 'Trial rate applies to the entire gross formula');
   await value('#contract-group', 'intern', true);
   check(await evaluate("!document.querySelector('#contract-base-salary') && document.querySelector('form').textContent.includes('chấm công và xin nghỉ')"), 'Unpaid internship hides salary and retains attendance and leave');
   await send('Page.reload', {ignoreCache:true}); await waitFor(`!!document.querySelector('#contract-staff option[value="s1"]')`);
