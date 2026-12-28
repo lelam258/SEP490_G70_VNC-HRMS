@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { contractApi } from '../../services/contractApi';
 import { useAppStore } from '../../store/useAppStore';
-import { contractStatusLabels, contractTypeLabel, salaryTypeLabels, type ContractDetail } from '../../types/contract';
+import { employmentGroupLabel, contractStatusLabels, contractTypeLabel, salaryTypeLabels, type ContractDetail } from '../../types/contract';
 import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
 import { formatDate, formatDateOnly, formatVnd } from '../../utils/format';
@@ -79,6 +79,7 @@ export default function ContractDetailPage() {
         <div className="form-section">
           <div className="form-grid" style={{ marginTop: 0 }}>
             <Field id="cd-code" label="Số hợp đồng" value={c.contractCode || '—'} />
+            <Field id="cd-group" label="Nhóm nhân sự" value={employmentGroupLabel(c.employmentGroup)} />
             <Field id="cd-type" label="Loại hợp đồng" value={contractTypeLabel(c.contractType)} />
           </div>
           <div className="form-grid">
@@ -110,7 +111,7 @@ export default function ContractDetailPage() {
             <Field id="cd-tax" label="Cách tính thuế TNCN" value={taxMethodLabels[c.taxMethod] || c.taxMethod} />
           </div>
           <div className="form-grid">
-            <Field id="cd-insurance" label="Tham gia bảo hiểm" value={c.isInsuranceEligible ? 'Có' : 'Không'} />
+            <Field id="cd-insurance" label="Đóng bảo hiểm và phí công đoàn" value={c.isInsuranceEligible ? 'Có' : 'Không'} />
             <Field id="cd-insurance-basis" label="Mức lương đóng bảo hiểm" value={c.isInsuranceEligible ? formatVnd(c.insuranceSalaryBasis) : '—'} />
           </div>
         </div>

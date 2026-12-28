@@ -48,6 +48,7 @@ public static class EmployeesModelConfiguration
         contract.Property(x => x.StaffId).HasColumnName("staff_id");
         contract.Property(x => x.ContractCode).HasColumnName("contract_code").HasMaxLength(30);
         contract.Property(x => x.ContractType).HasColumnName("contract_type").HasMaxLength(50);
+        contract.Property(x => x.EmploymentGroup).HasColumnName("employment_group").HasMaxLength(20);
         contract.Property(x => x.SalaryType).HasColumnName("salary_type").HasMaxLength(20).HasDefaultValue("daily");
         contract.Property(x => x.DailyRate).HasColumnName("daily_rate").HasPrecision(15, 2);
         contract.Property(x => x.MonthlySalary).HasColumnName("monthly_salary").HasPrecision(15, 2);

@@ -86,6 +86,13 @@ export interface TaxBracketBreakdownItem {
   taxAmount: number;
 }
 
+export interface PayslipLeave {
+  code: string;
+  name: string;
+  isPaid: boolean | null;
+  days: number | null;
+}
+
 export interface PayslipDetail {
   payslipId: string;
   staffId: string;
@@ -108,8 +115,10 @@ export interface PayslipDetail {
   isUnionMember: boolean;
   dependentCount: number;
   workDays: number;
+  mainWorkDays: number;
   paidLeaveDays: number;
   unpaidLeaveDays: number;
+  leaveBreakdown: PayslipLeave[];
   noonDutyCount: number;
   eveningDutyCount: number;
   overtimeHours: number;

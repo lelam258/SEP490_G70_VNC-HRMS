@@ -9,6 +9,29 @@ public static class ContractRules
     public const string FixedTerm = "Hợp đồng xác định thời hạn";
     public const string Probation = "Hợp đồng thử việc";
 
+    public const string Official = "official";
+    public const string PartTime = "part_time";
+    public const string Intern = "intern";
+
+    // Older clients may still send the employment group as the contract type.
+    public static string DefaultGroup(string contractType) => contractType.ToLowerInvariant() switch
+    {
+        PartTime or "hợp đồng bán thời gian / ctv" or "hợp đồng bán thời gian" or "hợp đồng hợp tác chuyên môn" => PartTime,
+        Intern or "hợp đồng thực tập" or "hợp đồng thực tập sinh" => Intern,
+        _ => Official
+    };
+
+    public static string ValidateGroup(string group) => group switch
+    {
+        Official or PartTime or Intern => group,
+        _ => throw new AppException(400, "Nhóm nhân sự không hợp lệ.", "employmentGroup")
+    };
+
+    public static bool PaysContributions(string? group, string? contractType)
+        => group == Official
+            && !string.Equals(contractType, Probation, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(contractType, "probation", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Days before the end date at which a contract counts as expiring.</summary>
     public const int ExpiringWithinDays = 30;
 

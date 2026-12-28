@@ -1,3 +1,14 @@
+export const employmentGroupLabels = {
+  official: 'Nhân viên chính thức',
+  part_time: 'Bán thời gian / Chuyên gia / Hợp tác chuyên môn',
+  intern: 'Thực tập sinh',
+} as const;
+
+export type EmploymentGroup = keyof typeof employmentGroupLabels;
+export function employmentGroupLabel(group: EmploymentGroup | null) {
+  return group ? employmentGroupLabels[group] : 'Chưa phân nhóm';
+}
+
 export type ContractDisplayStatus = 'active' | 'expiring' | 'expired' | 'upcoming' | 'inactive';
 
 /** One row of the contract list. Intentionally carries no salary amounts. */
@@ -12,6 +23,7 @@ export interface ContractListItem {
   positionName: string | null;
   siteName: string | null;
   contractType: string;
+  employmentGroup: EmploymentGroup | null;
   salaryType: string;
   effectiveFrom: string;
   effectiveTo: string | null;
@@ -31,6 +43,7 @@ export interface ContractDetail {
   positionName: string | null;
   siteName: string | null;
   contractType: string;
+  employmentGroup: EmploymentGroup | null;
   salaryType: string;
   dailyRate: number;
   monthlySalary: number | null;
@@ -51,6 +64,7 @@ export interface CreateContractInput {
   staffId: string;
   contractCode: string;
   contractType: string;
+  employmentGroup: EmploymentGroup | null;
   salaryType: string;
   baseSalary: number;
   standardWorkingDays: number | null;
@@ -62,6 +76,7 @@ export interface CreateContractInput {
 export interface UpdateContractInput {
   contractCode: string;
   contractType: string;
+  employmentGroup: EmploymentGroup | null;
   effectiveFrom: string;
   effectiveTo: string | null;
   status: string;
@@ -96,6 +111,11 @@ export const contractStatusLabels: Record<ContractDisplayStatus, string> = {
   upcoming: 'Chưa hiệu lực',
   inactive: 'Ngừng hiệu lực',
 };
+
+export function grossPayFormula(salaryType: string) {
+  const rate = salaryType === 'daily' ? 'Đơn giá ngày thỏa thuận' : '(Lương tháng ÷ ngày công chuẩn)';
+  return `Gross = ${rate} × số công hưởng lương + tiền thủ thuật + tiền trực + OT + phụ cấp đã gán.`;
+}
 
 export const salaryTypeLabels: Record<string, string> = {
   daily: 'Theo ngày',

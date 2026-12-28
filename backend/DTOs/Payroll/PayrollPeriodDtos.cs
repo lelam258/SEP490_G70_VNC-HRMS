@@ -92,6 +92,8 @@ public sealed record PayslipDeductionItemDto(
     decimal Amount
 );
 
+public sealed record PayslipLeaveDto(string Code, string Name, bool? IsPaid, decimal? Days);
+
 public sealed record PayslipDetailDto(
     Guid PayslipId,
     Guid StaffId,
@@ -114,8 +116,10 @@ public sealed record PayslipDetailDto(
     bool IsUnionMember,
     int DependentCount,
     decimal WorkDays,
+    decimal MainWorkDays,
     decimal PaidLeaveDays,
     decimal UnpaidLeaveDays,
+    List<PayslipLeaveDto> LeaveBreakdown,
     decimal NoonDutyCount,
     decimal EveningDutyCount,
     decimal OvertimeHours,

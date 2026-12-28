@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
+import PayslipAttendance from '../../components/payroll/PayslipAttendance';
 import Icon from '../../components/ui/Icon';
 import { myPayslipApi } from '../../services/myPayslipApi';
 import type { MyPayslipMonthLookup, MyPayslipSummary } from '../../types/myPayslip';
@@ -405,7 +406,7 @@ export default function MyPayslipsPage() {
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Công thực tế & Ca trực:</span>
+                      <span className="text-slate-500">Công hưởng lương & Ca trực:</span>
                       <span className="font-medium text-slate-800 tabular-nums">
                         <strong>{payslip.workDays}</strong> công
                         {payslip.noonDutyCount > 0 ? ` · ${payslip.noonDutyCount} trực trưa` : ''}
@@ -437,6 +438,8 @@ export default function MyPayslipsPage() {
                     </div>
                   </div>
                 </div>
+
+                <PayslipAttendance slip={payslip} />
 
                 {/* Chi tiết 2 cột: Thu nhập & Phụ cấp | Khấu trừ & Thuế TNCN */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

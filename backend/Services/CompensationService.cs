@@ -33,40 +33,9 @@ public sealed class CompensationService(
         var salaryType = PayrollParameterRules.RequireOption(request.SalaryType ?? "daily", PayrollParameterRules.SalaryTypes, "Kiểu lương");
         var taxMethod = PayrollParameterRules.RequireOption(request.TaxMethod ?? "progressive", PayrollParameterRules.TaxMethods, "Phương pháp tính thuế");
         var standardWorkingDays = request.StandardWorkingDays ?? await ConfiguredStandardWorkingDaysAsync(ct);
-        if (standardWorkingDays <= 0 || standardWorkingDays > 31)
-        {
-            throw new AppException(400, "Số ngày công chuẩn phải nằm trong khoảng từ 1 đến 31.");
-        }
-
-        decimal dailyRate;
-        decimal? monthlySalary;
-
-        if (salaryType == "daily")
-        {
-            PayrollParameterRules.EnsureMoney(request.DailyRate, "Lương ngày (DailyRate)");
-            dailyRate = request.DailyRate;
-            monthlySalary = request.MonthlySalary ?? (dailyRate * standardWorkingDays);
-        }
-        else // monthly
-        {
-            if (!request.MonthlySalary.HasValue || request.MonthlySalary.Value <= 0)
-            {
-                throw new AppException(400, "Lương tháng là bắt buộc và phải lớn hơn 0 đối với kiểu lương theo tháng.");
-            }
-            monthlySalary = request.MonthlySalary.Value;
-            dailyRate = Math.Round(monthlySalary.Value / standardWorkingDays, 2);
-        }
-
-        decimal? insuranceBasis = null;
-        if (request.IsInsuranceEligible)
-        {
-            if (!request.InsuranceSalaryBasis.HasValue || request.InsuranceSalaryBasis.Value <= 0)
-            {
-                throw new AppException(400, "Mức lương đóng bảo hiểm là bắt buộc và phải lớn hơn 0 khi tham gia bảo hiểm.");
-            }
-            PayrollParameterRules.EnsureMoney(request.InsuranceSalaryBasis.Value, "Mức lương đóng bảo hiểm");
-            insuranceBasis = request.InsuranceSalaryBasis.Value;
-        }
+        // Only the agreed unit is authoritative. A monthly estimate must not replace a daily rate.
+        var agreedSalary = salaryType == "daily" ? request.DailyRate : request.MonthlySalary ?? 0m;
+        var (dailyRate, monthlySalary) = ContractRules.SalaryFromBase(salaryType, agreedSalary, standardWorkingDays);
 
         var effectiveChangeDate = request.EffectiveFrom ?? PayrollParameterRules.TodayVn();
 
@@ -74,6 +43,15 @@ public sealed class CompensationService(
 
         var contract = await repository.FindContractAsync(contractId, ct)
             ?? throw new AppException(404, "Không tìm thấy hợp đồng lao động.");
+        var contributes = ContractRules.PaysContributions(contract.EmploymentGroup, contract.ContractType);
+        decimal? insuranceBasis = null;
+        if (contributes)
+        {
+            if (request.InsuranceSalaryBasis is not > 0m)
+                throw new AppException(400, "Mức lương đóng bảo hiểm của nhân viên chính thức phải lớn hơn 0.");
+            PayrollParameterRules.EnsureMoney(request.InsuranceSalaryBasis.Value, "Mức lương đóng bảo hiểm");
+            insuranceBasis = request.InsuranceSalaryBasis.Value;
+        }
         ContractRules.EnsureCompensationEditable(contract.Status, contract.EffectiveFrom, contract.EffectiveTo, PayrollParameterRules.TodayVn());
 
         if (!PayrollParameterRules.PeriodWithin(effectiveChangeDate, effectiveChangeDate, contract.EffectiveFrom, contract.EffectiveTo))
@@ -94,7 +72,7 @@ public sealed class CompensationService(
                 contract.TaxMethod, contract.IsInsuranceEligible, contract.IsInsuranceEligible ? contract.InsuranceSalaryBasis : null);
 
         bool valuesChanged = baseline != (salaryType, dailyRate, monthlySalary, standardWorkingDays,
-            taxMethod, request.IsInsuranceEligible, insuranceBasis);
+            taxMethod, contributes, insuranceBasis);
 
         if (valuesChanged)
         {
@@ -119,7 +97,7 @@ public sealed class CompensationService(
             IsInsuranceEligible = baseline.Item6,
             InsuranceSalaryBasis = baseline.Item7,
             staff.SiteId,
-            staff.IsUnionMember
+            IsUnionMember = contributes
         };
 
         // Contract fields cache the salary in force today, so a future-dated change only goes into the history.
@@ -130,7 +108,7 @@ public sealed class CompensationService(
             contract.MonthlySalary = monthlySalary;
             contract.StandardWorkingDays = standardWorkingDays;
             contract.TaxMethod = taxMethod;
-            contract.IsInsuranceEligible = request.IsInsuranceEligible;
+            contract.IsInsuranceEligible = contributes;
             contract.InsuranceSalaryBasis = insuranceBasis;
             contract.UpdatedAt = DateTime.UtcNow;
         }
@@ -138,10 +116,6 @@ public sealed class CompensationService(
         if (request.SiteId.HasValue)
         {
             staff.SiteId = request.SiteId.Value;
-        }
-        if (request.IsUnionMember.HasValue)
-        {
-            staff.IsUnionMember = request.IsUnionMember.Value;
         }
         staff.UpdatedAt = DateTime.UtcNow;
 
@@ -154,7 +128,7 @@ public sealed class CompensationService(
                 latestHistory.DailyRate = dailyRate;
                 latestHistory.MonthlySalary = monthlySalary;
                 latestHistory.StandardWorkingDays = standardWorkingDays;
-                latestHistory.IsInsuranceEligible = request.IsInsuranceEligible;
+                latestHistory.IsInsuranceEligible = contributes;
                 latestHistory.InsuranceSalaryBasis = insuranceBasis;
                 latestHistory.TaxMethod = taxMethod;
                 latestHistory.Note = request.Note ?? latestHistory.Note;
@@ -174,7 +148,7 @@ public sealed class CompensationService(
                     DailyRate = dailyRate,
                     MonthlySalary = monthlySalary,
                     StandardWorkingDays = standardWorkingDays,
-                    IsInsuranceEligible = request.IsInsuranceEligible,
+                    IsInsuranceEligible = contributes,
                     InsuranceSalaryBasis = insuranceBasis,
                     TaxMethod = taxMethod,
                     EffectiveFrom = effectiveChangeDate,
@@ -193,10 +167,10 @@ public sealed class CompensationService(
             MonthlySalary = monthlySalary,
             StandardWorkingDays = standardWorkingDays,
             TaxMethod = taxMethod,
-            IsInsuranceEligible = request.IsInsuranceEligible,
+            IsInsuranceEligible = contributes,
             InsuranceSalaryBasis = insuranceBasis,
             staff.SiteId,
-            staff.IsUnionMember
+            IsUnionMember = contributes
         };
         auditHelper.Log("update", "Contract", contract.ContractId, oldSnapshot, newSnapshot);
 

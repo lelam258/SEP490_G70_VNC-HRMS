@@ -23,7 +23,7 @@ public sealed class ContractRepository(AppDbContext db) : IContractRepository
                 c.ContractId, c.ContractCode, s.StaffId, s.StaffCode, s.FullName,
                 s.DepartmentId, dept != null ? dept.Name : null,
                 pos != null ? pos.Name : null, st != null ? st.Name : null,
-                c.ContractType, c.SalaryType, c.EffectiveFrom, c.EffectiveTo, c.Status, c.FileUrl, ""))
+                c.ContractType, c.EmploymentGroup, c.SalaryType, c.EffectiveFrom, c.EffectiveTo, c.Status, c.FileUrl, ""))
             .ToArrayAsync(ct);
 
     public Task<ContractDetailDto?> GetDetailAsync(Guid contractId, CancellationToken ct)
@@ -39,7 +39,7 @@ public sealed class ContractRepository(AppDbContext db) : IContractRepository
             select new ContractDetailDto(
                 c.ContractId, c.ContractCode, s.StaffId, s.StaffCode, s.FullName, s.Email,
                 dept != null ? dept.Name : null, pos != null ? pos.Name : null, st != null ? st.Name : null,
-                c.ContractType, c.SalaryType, c.DailyRate, c.MonthlySalary, c.StandardWorkingDays,
+                c.ContractType, c.EmploymentGroup, c.SalaryType, c.DailyRate, c.MonthlySalary, c.StandardWorkingDays,
                 c.IsInsuranceEligible, c.InsuranceSalaryBasis, c.TaxMethod,
                 c.EffectiveFrom, c.EffectiveTo, c.Status, c.FileUrl, c.CreatedAt, c.UpdatedAt, ""))
             .FirstOrDefaultAsync(ct);
