@@ -1333,6 +1333,11 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("effective_to");
 
+                    b.Property<string>("EmploymentGroup")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("employment_group");
+
                     b.Property<string>("FileUrl")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)")
@@ -1353,6 +1358,11 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasPrecision(15, 2)
                         .HasColumnType("decimal(15,2)")
                         .HasColumnName("monthly_salary");
+
+                    b.Property<decimal?>("ProbationPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)")
+                        .HasColumnName("probation_percent");
 
                     b.Property<string>("SalaryType")
                         .IsRequired()

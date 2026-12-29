@@ -185,6 +185,7 @@ export default function LeaveRequestFormPage() {
     }
 
     let cancelled = false;
+    setPreview(null);
     const timer = window.setTimeout(() => {
       laborPolicyApi
         .previewLeaveRequest({
@@ -537,7 +538,9 @@ export default function LeaveRequestFormPage() {
                     )}
                   </div>
                   <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-teal-800 border border-sky-200">
-                    {selectedRule.payerType === 'employer'
+                    {!preview ? 'Đang kiểm tra chế độ' : preview.includesUnpaidInternship
+                      ? 'Thực tập không lương'
+                      : selectedRule.payerType === 'employer'
                       ? `Đơn vị trả ${selectedRule.benefitRatePercent}% lương`
                       : selectedRule.payerType === 'social_insurance'
                       ? `Quỹ BHXH trả ${selectedRule.benefitRatePercent}%`
@@ -555,7 +558,9 @@ export default function LeaveRequestFormPage() {
                     </Link>
                   </div>
                 )}
-                {selectedRule.description && (
+                {preview?.includesUnpaidInternship ? (
+                  <p className="text-teal-800">Bạn vẫn có thể gửi đơn xin nghỉ. Các ngày thuộc thời gian thực tập không được tính lương.</p>
+                ) : preview && selectedRule.description && (
                   <p className="text-slate-600">{selectedRule.description}</p>
                 )}
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 pt-0.5">

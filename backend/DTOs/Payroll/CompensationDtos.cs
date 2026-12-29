@@ -8,6 +8,8 @@ public sealed record ContractSummaryDto(
     string StaffName,
     string? DepartmentName,
     string ContractType,
+    string? EmploymentGroup,
+    decimal? ProbationPercent,
     string SalaryType,
     decimal DailyRate,
     decimal? MonthlySalary,
@@ -50,6 +52,8 @@ public sealed record ContractCompensationDto(
     string StaffName,
     string? DepartmentName,
     string ContractType,
+    string? EmploymentGroup,
+    decimal? ProbationPercent,
     string SalaryType,
     decimal DailyRate,
     decimal? MonthlySalary,
@@ -116,4 +120,5 @@ public sealed record ContractSalarySegmentDto(
     decimal? StandardWorkingDays,
     decimal? InsuranceSalaryBasis,
     string TaxMethod,
-    Guid? HistoryId);
+    Guid? HistoryId,
+    decimal? ProbationPercent = null);

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
-const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+const server = await createServer({
+  server: { middlewareMode: true },
+  appType: 'custom',
+  // This test loads a single SSR module and closes before a browser dependency scan would finish.
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
 try {
   const { calculateWorkingDays, validateLeaveDates, getTodayInVietnam, formatVietnamDateTime } = await server.ssrLoadModule('/src/utils/leaveRules.ts');
 

@@ -142,7 +142,8 @@ public sealed record LeaveConflictPreviewDto(
     bool QuotaExceeded,
     string? QuotaWarning,
     IReadOnlyList<ConflictingShiftItemDto> ConflictingShifts,
-    IReadOnlyList<ConflictingProcedureItemDto> ConflictingProcedures);
+    IReadOnlyList<ConflictingProcedureItemDto> ConflictingProcedures,
+    bool IncludesUnpaidInternship);
 
 public sealed record StaffLeaveLedgerRowDto(
     Guid StaffId,

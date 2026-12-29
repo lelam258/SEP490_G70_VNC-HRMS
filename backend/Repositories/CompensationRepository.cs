@@ -62,6 +62,8 @@ public sealed class CompensationRepository(AppDbContext db) : ICompensationRepos
                 x.Staff.FullName,
                 x.DepartmentName,
                 x.Contract.ContractType,
+                x.Contract.EmploymentGroup,
+                x.Contract.ProbationPercent,
                 current.SalaryType,
                 current.DailyRate,
                 current.MonthlySalary,
@@ -71,11 +73,11 @@ public sealed class CompensationRepository(AppDbContext db) : ICompensationRepos
                 current.TaxMethod,
                 x.SiteId,
                 x.SiteName,
-                x.Staff.IsUnionMember,
+                current.IsInsuranceEligible,
                 x.Contract.EffectiveFrom,
                 x.Contract.EffectiveTo,
                 x.Contract.Status,
-                ToDto(ContractSalaryRules.NextAfter(timeline, today)),
+                ToDto(x.Contract, ContractSalaryRules.NextAfter(timeline, today)),
                 x.Staff.Status,
                 x.Staff.DateLeft,
                 lockedThrough);
@@ -142,6 +144,8 @@ public sealed class CompensationRepository(AppDbContext db) : ICompensationRepos
             contractInfo.Staff.FullName,
             contractInfo.DepartmentName,
             contractInfo.Contract.ContractType,
+            contractInfo.Contract.EmploymentGroup,
+            contractInfo.Contract.ProbationPercent,
             current.SalaryType,
             current.DailyRate,
             current.MonthlySalary,
@@ -151,12 +155,12 @@ public sealed class CompensationRepository(AppDbContext db) : ICompensationRepos
             current.TaxMethod,
             contractInfo.SiteId,
             contractInfo.SiteName,
-            contractInfo.Staff.IsUnionMember,
+            current.IsInsuranceEligible,
             contractInfo.Contract.EffectiveFrom,
             contractInfo.Contract.EffectiveTo,
             contractInfo.Contract.Status,
             allowances,
-            ToDto(ContractSalaryRules.NextAfter(timeline, today)),
+            ToDto(contractInfo.Contract, ContractSalaryRules.NextAfter(timeline, today)),
             null,
             contractInfo.Staff.Status,
             contractInfo.Staff.DateLeft,
@@ -263,20 +267,21 @@ public sealed class CompensationRepository(AppDbContext db) : ICompensationRepos
     private static SalaryValues SalaryInForce(Contract contract, IEnumerable<ContractSalaryHistory> timeline, DateOnly today)
     {
         var entry = ContractSalaryRules.EntryOn(timeline, today);
+        var basis = ContractSalaryRules.InsuranceBasis(contract, entry);
         if (entry is null)
         {
             return new SalaryValues(
                 contract.SalaryType ?? "daily", contract.DailyRate, contract.MonthlySalary, contract.StandardWorkingDays,
-                contract.IsInsuranceEligible, contract.InsuranceSalaryBasis, contract.TaxMethod ?? "progressive");
+                basis.HasValue, basis, contract.TaxMethod ?? "progressive");
         }
 
         return new SalaryValues(
             entry.SalaryType, entry.DailyRate, entry.MonthlySalary, entry.StandardWorkingDays,
-            entry.IsInsuranceEligible, entry.IsInsuranceEligible ? entry.InsuranceSalaryBasis : null, entry.TaxMethod);
+            basis.HasValue, basis, entry.TaxMethod);
     }
 
-    private static ContractSalaryHistoryDto? ToDto(ContractSalaryHistory? x)
+    private static ContractSalaryHistoryDto? ToDto(Contract contract, ContractSalaryHistory? x)
         => x is null ? null : new ContractSalaryHistoryDto(
             x.HistoryId, x.ContractId, x.SalaryType, x.DailyRate, x.MonthlySalary, x.StandardWorkingDays,
-            x.IsInsuranceEligible ? x.InsuranceSalaryBasis : null, x.TaxMethod, x.EffectiveFrom, x.EffectiveTo, x.Note, x.CreatedAt);
+            ContractSalaryRules.InsuranceBasis(contract, x), x.TaxMethod, x.EffectiveFrom, x.EffectiveTo, x.Note, x.CreatedAt);
 }

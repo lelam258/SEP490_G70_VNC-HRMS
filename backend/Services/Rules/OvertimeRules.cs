@@ -40,6 +40,10 @@ public static class OvertimeRules
         IEnumerable<AttendanceRecord> records,
         IEnumerable<OnCallShift> duties,
         IEnumerable<DateOnly>? scheduledNightDates = null)
+        => ConfirmedHoursByDate(records, duties, scheduledNightDates).Values.Sum();
+
+    public static Dictionary<DateOnly, decimal> ConfirmedHoursByDate(IEnumerable<AttendanceRecord> records,
+        IEnumerable<OnCallShift> duties, IEnumerable<DateOnly>? scheduledNightDates = null)
     {
         var recordList = records.ToArray();
         var dutyList = duties.ToArray();
@@ -53,15 +57,14 @@ public static class OvertimeRules
             .Concat(dutyList
                 .Where(d => d.Status == "confirmed" && d.ShiftCategory == "overtime")
                 .Select(d => (Date: d.ShiftDate, Pair: new AttendanceTimePair(d.ShiftStart, d.ShiftEnd))));
-        return evidence.GroupBy(x => x.Date).Sum(g => Hours(g.Key, g.Select(x => x.Pair), blocked.Contains(g.Key)));
+        return evidence.GroupBy(x => x.Date).ToDictionary(g => g.Key, g => Hours(g.Key, g.Select(x => x.Pair), blocked.Contains(g.Key)));
     }
 
     public sealed record OvertimeBreakdown(
         decimal WeekdayHours,
-        decimal WeekendHours,
         decimal HolidayHours)
     {
-        public decimal TotalHours => WeekdayHours + WeekendHours + HolidayHours;
+        public decimal TotalHours => WeekdayHours + HolidayHours;
     }
 
     public static OvertimeBreakdown ConfirmedBreakdown(
@@ -84,7 +87,7 @@ public static class OvertimeRules
                 .Where(d => d.Status == "confirmed" && d.ShiftCategory == "overtime")
                 .Select(d => (Date: d.ShiftDate, Pair: new AttendanceTimePair(d.ShiftStart, d.ShiftEnd))));
 
-        decimal weekday = 0m, weekend = 0m, holiday = 0m;
+        decimal weekday = 0m, holiday = 0m;
         foreach (var g in evidence.GroupBy(x => x.Date))
         {
             var dayOt = Hours(g.Key, g.Select(x => x.Pair), blocked.Contains(g.Key));
@@ -92,35 +95,22 @@ public static class OvertimeRules
 
             if (holidayDates is not null && holidayDates.Contains(g.Key))
                 holiday += dayOt;
-            else if (g.Key.DayOfWeek == DayOfWeek.Sunday)
-                weekend += dayOt;
             else
                 weekday += dayOt;
         }
 
-        return new OvertimeBreakdown(weekday, weekend, holiday);
+        return new OvertimeBreakdown(weekday, holiday);
     }
 
-    public sealed record RestOrHolidayDaytimeHours(
-        decimal SundayHours,
-        decimal HolidayHours)
-    {
-        public decimal TotalHours => SundayHours + HolidayHours;
-    }
-
-    /// <summary>
-    /// Điều 98 BLLĐ 2019: Giờ làm việc ban ngày (phần đã tính 100% công trong BasePay, tối đa 8h/ngày)
-    /// rơi vào ngày nghỉ hằng tuần (Chủ nhật) hoặc ngày Lễ, Tết để tính phần phụ trội (+100% CN / +200% Lễ, miễn thuế TNCN).
-    /// </summary>
-    public static RestOrHolidayDaytimeHours ConfirmedDaytimeRestOrHolidayHours(
+    public static decimal ConfirmedDaytimeHolidayHours(
         IEnumerable<AttendanceRecord> records,
         IReadOnlySet<DateOnly>? holidayDates)
     {
+        if (holidayDates is null || holidayDates.Count == 0) return 0m;
         var confirmedMain = records
             .Where(r => r.ValidationStatus == "confirmed" && (string.IsNullOrEmpty(r.ShiftType) || r.ShiftType == "main"))
             .GroupBy(r => r.WorkDate);
 
-        decimal sundayHours = 0m;
         decimal holidayHours = 0m;
 
         foreach (var g in confirmedMain)
@@ -131,12 +121,10 @@ public static class OvertimeRules
             // Khớp quy đổi công trong PayrollPeriodRules: <= 4.5h -> 0.5 công (4h), > 4.5h -> 1.0 công (8h)
             decimal daytimeHours = rawHours <= 4.5m ? 4m : 8m;
 
-            if (holidayDates is not null && holidayDates.Contains(g.Key))
+            if (holidayDates.Contains(g.Key))
                 holidayHours += daytimeHours;
-            else if (g.Key.DayOfWeek == DayOfWeek.Sunday)
-                sundayHours += daytimeHours;
         }
 
-        return new RestOrHolidayDaytimeHours(sundayHours, holidayHours);
+        return holidayHours;
     }
 }

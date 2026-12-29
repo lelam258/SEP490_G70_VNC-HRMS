@@ -18,7 +18,7 @@ public sealed record PayrollCalculationContext(
     List<OnCallShift> MonthOnCallShifts,
     List<LeaveRequest> ApprovedLeavesInMonth,
     Dictionary<string, bool> LeaveTypesIsPaid,
-    ILookup<Guid, (decimal CommissionAmount, bool IsVerified)> ProcedureCommissionsByStaff,
+    ILookup<Guid, (decimal CommissionAmount, bool IsVerified, DateOnly ProcedureDate)> ProcedureCommissionsByStaff,
     List<(string InsuranceType, decimal RatePercent)> EmployeeInsuranceConfigs,
     decimal EmployeeInsuranceRatePercent,
     List<PayrollRateConfig> ActiveRateConfigs,
@@ -36,7 +36,9 @@ public sealed record PayrollCalculationContext(
     ILookup<Guid, DateOnly>? ScheduledNightDatesByStaff = null,
     ILookup<Guid, ContractSalaryHistory>? SalaryHistoriesByContract = null,
     ILookup<Guid, AttendanceExcuseRequest>? ValidExcusesByStaff = null,
-    ILookup<(Guid StaffId, DateOnly Date), string>? ScheduledMainShiftsByStaffDay = null
+    ILookup<(Guid StaffId, DateOnly Date), string>? ScheduledMainShiftsByStaffDay = null,
+    ILookup<Guid, Contract>? PaidContractsByStaff = null,
+    IReadOnlyDictionary<Guid, HashSet<DateOnly>>? InternshipDates = null
 );
 
 public interface IPayrollPeriodRepository
@@ -55,6 +57,7 @@ public interface IPayrollPeriodRepository
         IEnumerable<PayslipDeduction> deductions,
         CancellationToken ct);
     void AddPayslip(Payslip payslip);
+    Task RemoveUnpaidInternDraftsAsync(List<Payslip> slips, CancellationToken ct);
     Task<Payslip?> FindPayslipAsync(string payMonth, Guid payslipId, CancellationToken ct);
     Task<PayslipDetailDto?> GetPayslipDetailAsync(string payMonth, Guid payslipId, CancellationToken ct);
     /// <summary>Số thắc mắc lương của tháng chưa được xử lý xong (chưa giải quyết/từ chối).</summary>

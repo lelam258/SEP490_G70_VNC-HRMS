@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
+import PayslipAttendance from '../../components/payroll/PayslipAttendance';
 import DataTable, { type Column } from '../../components/ui/DataTable';
 import Icon from '../../components/ui/Icon';
 import AttendancePenaltyDropdownRow from '../../components/payroll/AttendancePenaltyDropdownRow';
@@ -99,6 +100,9 @@ interface InlineBaseRef {
   fixedAllowanceAndOt: number;
   eveningDutyRate: number;
   noonDutyRate: number;
+  originalBase: number;
+  originalAllowanceAndDuty: number;
+  originalCommission: number;
   originalGross: number;
   originalInsurance: number;
   originalUnion: number;
@@ -106,6 +110,12 @@ interface InlineBaseRef {
   originalNet: number;
   taxMode: InlineTaxMode;
   familyDeduction: number;
+}
+
+// Keep fractional VND from payroll when the whole-dong input has not changed.
+function inlineAmount(text: string, original?: number) {
+  const amount = parseNumberFromDots(text);
+  return original != null && amount === Math.round(original) ? original : amount;
 }
 
 function calcProgressivePitTax(taxableRaw: number): number {
@@ -464,13 +474,17 @@ export default function PayrollPeriodDetailPage() {
         ? (r.onCallDays || 0)
         : (r.eveningDutyCount ?? 0);
     setError('');
-    setNotice('');
+    setNotice(['hợp đồng thử việc', 'probation'].includes(r.contractType?.toLowerCase() ?? '')
+      ? 'Nhập số tiền sau khi áp dụng tỷ lệ thử việc cho từng khoản thu nhập.' : '');
     setEditingRowId(r.payslipId);
     setInlineBaseRef({
       unitDailyRate: (r.workDays || 0) > 0 ? (r.basePay || 0) / (r.workDays || 1) : 0,
       fixedAllowanceAndOt: (r.allowanceTotal || 0) + (r.overtimePay || 0),
       eveningDutyRate: r.eveningDutyRate ?? 100_000,
       noonDutyRate: r.noonDutyRate ?? 50_000,
+      originalBase: r.basePay || 0,
+      originalAllowanceAndDuty: dutyAndAllowance,
+      originalCommission: r.commissionTotal || 0,
       originalGross: r.grossPay || 0,
       originalInsurance: r.insuranceDeduction || 0,
       originalUnion: r.otherDeduction || 0,
@@ -491,6 +505,7 @@ export default function PayrollPeriodDetailPage() {
 
   const handleCancelInlineEdit = () => {
     if (savingInline) return;
+    setNotice('');
     setEditingRowId(null);
     setInlineBaseRef(null);
   };
@@ -575,9 +590,9 @@ export default function PayrollPeriodDetailPage() {
         onCallDays: Math.round((eveningVal + noonVal) * 100) / 100,
         eveningDutyCount: eveningVal,
         noonDutyCount: noonVal,
-        basePay: parseNumberFromDots(inlineDraft.basePay),
-        allowanceAndDutyTotal: parseNumberFromDots(inlineDraft.allowanceAndDutyTotal),
-        commissionTotal: parseNumberFromDots(inlineDraft.commissionTotal),
+        basePay: inlineAmount(inlineDraft.basePay, inlineBaseRef?.originalBase),
+        allowanceAndDutyTotal: inlineAmount(inlineDraft.allowanceAndDutyTotal, inlineBaseRef?.originalAllowanceAndDuty),
+        commissionTotal: inlineAmount(inlineDraft.commissionTotal, inlineBaseRef?.originalCommission),
       });
       setDetail(updated);
       setEditingRowId(null);
@@ -605,9 +620,9 @@ export default function PayrollPeriodDetailPage() {
 
   const liveInlineMetrics = useMemo(() => {
     const gross =
-      parseNumberFromDots(inlineDraft.basePay) +
-      parseNumberFromDots(inlineDraft.allowanceAndDutyTotal) +
-      parseNumberFromDots(inlineDraft.commissionTotal);
+      inlineAmount(inlineDraft.basePay, inlineBaseRef?.originalBase) +
+      inlineAmount(inlineDraft.allowanceAndDutyTotal, inlineBaseRef?.originalAllowanceAndDuty) +
+      inlineAmount(inlineDraft.commissionTotal, inlineBaseRef?.originalCommission);
 
     if (!inlineBaseRef) {
       return { gross, insAndUnion: 0, tax: 0, totalDeduction: 0, net: gross };
@@ -1884,6 +1899,7 @@ export default function PayrollPeriodDetailPage() {
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Hình thức trả lương:</span>
                       <strong className="text-slate-800 text-right">
+                        {payslipDetail.probationPercent != null && <span className="block text-teal-800">Thử việc {payslipDetail.probationPercent}% tổng thu nhập</span>}
                         {payslipDetail.salaryType === 'daily'
                           ? `Theo ngày (${formatVnd(payslipDetail.dailyRate)}/ngày)`
                           : `Theo tháng (${formatVnd(payslipDetail.monthlySalary)} / ${payslipDetail.standardWorkingDays} công)`}
@@ -1910,18 +1926,9 @@ export default function PayrollPeriodDetailPage() {
                       Chấm công &amp; Ca trực xác nhận
                     </div>
                     <div className="flex justify-between gap-2">
-                      <span
-                        className="text-slate-500 whitespace-nowrap shrink-0"
-                        title="Ngày công tính lương (theo ngày đi làm thực tế)"
-                      >
-                        Ngày công tính lương:
-                      </span>
+                      <span className="text-slate-500">Ngày công tính lương:</span>
                       <strong className="text-slate-800 text-right whitespace-nowrap">
-                        {payslipDetail.paidLeaveDays > 0
-                          ? `${payslipDetail.workDays} công (${payslipDetail.paidLeaveDays} phép, ${payslipDetail.unpaidLeaveDays} không lương)`
-                          : payslipDetail.unpaidLeaveDays > 0
-                          ? `${payslipDetail.workDays} công (Nghỉ: ${payslipDetail.unpaidLeaveDays} ngày)`
-                          : `${payslipDetail.workDays} công`}
+                        {payslipDetail.workDays} công
                       </strong>
                     </div>
                     <div className="flex justify-between gap-2">
@@ -1934,11 +1941,7 @@ export default function PayrollPeriodDetailPage() {
                       <span className="text-slate-500">Giờ trực ngoài giờ:</span>
                       <strong className="text-slate-800 text-right">
                         {payslipDetail.overtimeHours} giờ
-                        {payslipDetail.overtimeItems && payslipDetail.overtimeItems.length > 1
-                          ? ' (theo bậc 150%/200%/300%)'
-                          : payslipDetail.overtimeHours > 0
-                          ? ' (× 150%)'
-                          : ''}
+                        {payslipDetail.overtimeHours > 0 && ' (xem chi tiết thu nhập)'}
                       </strong>
                     </div>
                     <div className="flex justify-between items-center gap-2">
@@ -1953,6 +1956,8 @@ export default function PayrollPeriodDetailPage() {
                     </div>
                   </div>
                 </div>
+
+                <PayslipAttendance slip={payslipDetail} />
 
                 {/* Block 2: Thu nhập (+) & Khấu trừ (-) với chiều cao cân bằng & tổng căn đáy */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">

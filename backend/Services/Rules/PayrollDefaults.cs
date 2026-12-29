@@ -11,6 +11,7 @@ public static class PayrollDefaults
     public const decimal FlatTaxThreshold = 5_000_000m;
     public const decimal FlatTaxRatePercent = 10m;
     public const decimal RoundingUnit = 1_000m;
+    public const decimal InsuranceSalaryBasis = 5_061_100m;
     public const decimal UnionFee = 100_000m;
 
     /// <summary>8% social + 1.5% health + 1% unemployment insurance paid by the employee.</summary>

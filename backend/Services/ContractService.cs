@@ -30,7 +30,13 @@ public sealed class ContractService(
     {
         var detail = await repository.GetDetailAsync(contractId, ct)
             ?? throw new AppException(404, "Không tìm thấy hợp đồng lao động.");
-        return detail with { DisplayStatus = ContractRules.DisplayStatus(detail.Status, detail.EffectiveFrom, detail.EffectiveTo, PayrollParameterRules.TodayVn()) };
+        var contributes = ContractRules.PaysContributions(detail.EmploymentGroup, detail.ContractType);
+        return detail with
+        {
+            DisplayStatus = ContractRules.DisplayStatus(detail.Status, detail.EffectiveFrom, detail.EffectiveTo, PayrollParameterRules.TodayVn()),
+            IsInsuranceEligible = contributes,
+            InsuranceSalaryBasis = contributes ? detail.InsuranceSalaryBasis ?? PayrollDefaults.InsuranceSalaryBasis : null
+        };
     }
 
     public async Task<ContractDetailDto> CreateAsync(CreateContractRequest request, CancellationToken ct)
@@ -38,9 +44,12 @@ public sealed class ContractService(
         var code = NormalizeContractCode(request.ContractCode);
         var contractType = PayrollParameterRules.RequireText(request.ContractType, "Loại hợp đồng", MaxContractTypeLength);
         ContractRules.EnsureTerm(contractType, request.EffectiveFrom, request.EffectiveTo);
-        var salaryType = PayrollParameterRules.RequireOption(request.SalaryType, PayrollParameterRules.SalaryTypes, "Kiểu lương");
+        var group = ContractRules.ValidateGroup(request.EmploymentGroup ?? ContractRules.DefaultGroup(contractType));
+        var contributes = ContractRules.PaysContributions(group, contractType);
+        var percent = ContractRules.ResolveProbationPercent(group, contractType, request.ProbationPercent);
+        var salaryType = PayrollParameterRules.RequireOption(group == ContractRules.Intern ? "monthly" : request.SalaryType, PayrollParameterRules.SalaryTypes, "Kiểu lương");
         var standardWorkingDays = request.StandardWorkingDays ?? await ConfiguredStandardWorkingDaysAsync(ct);
-        var (dailyRate, monthlySalary) = ContractRules.SalaryFromBase(salaryType, request.BaseSalary, standardWorkingDays);
+        var (dailyRate, monthlySalary) = ContractRules.SalaryFromBase(salaryType, request.BaseSalary, standardWorkingDays, group == ContractRules.Intern);
         var fileUrl = OptionalFileUrl(request.FileUrl);
 
         await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
@@ -61,14 +70,16 @@ public sealed class ContractService(
             StaffId = staff.StaffId,
             ContractCode = code,
             ContractType = contractType,
+            EmploymentGroup = group,
+            ProbationPercent = percent,
             SalaryType = salaryType,
             DailyRate = dailyRate,
             MonthlySalary = monthlySalary,
             StandardWorkingDays = standardWorkingDays,
             TaxMethod = "progressive",
             // Insurance defaults to the agreed salary; the accountant refines it in compensation settings.
-            IsInsuranceEligible = true,
-            InsuranceSalaryBasis = monthlySalary,
+            IsInsuranceEligible = contributes,
+            InsuranceSalaryBasis = contributes ? monthlySalary : null,
             EffectiveFrom = request.EffectiveFrom,
             EffectiveTo = request.EffectiveTo,
             Status = PayrollParameterRules.Active,
@@ -102,13 +113,22 @@ public sealed class ContractService(
             && await repository.HasOverlappingActiveAsync(contract.StaffId, request.EffectiveFrom, request.EffectiveTo, contractId, ct))
             throw new AppException(409, "Nhân viên đã có hợp đồng đang hiệu lực trùng thời gian này.", "effectiveFrom");
 
+        var group = request.EmploymentGroup is null ? contract.EmploymentGroup : ContractRules.ValidateGroup(request.EmploymentGroup);
+        var contributes = ContractRules.PaysContributions(group, contractType);
+        var wasProbation = ContractRules.IsProbation(contract.ContractType);
+        var percent = ContractRules.ResolveProbationPercent(group, contractType,
+            request.ProbationPercent ?? contract.ProbationPercent, keepLegacy: wasProbation);
+        if (contract.EmploymentGroup == ContractRules.Intern && group != ContractRules.Intern && contract.DailyRate <= 0 && contract.MonthlySalary is not > 0)
+            throw new AppException(400, "Hãy kết thúc thực tập và tạo hợp đồng mới có mức lương thỏa thuận.", "employmentGroup");
+        var groupChanged = percent != contract.ProbationPercent || group != contract.EmploymentGroup || contributes != ContractRules.PaysContributions(contract.EmploymentGroup, contract.ContractType);
+
         // Months already paid from this contract keep the period they were paid under.
         var lockedMonths = await parameterRepository.GetLockedMonthsAsync(ct);
         PayrollParameterRules.EnsureLockedPeriodRule(
             lockedMonths,
             new LockedPeriodState(contract.EffectiveFrom, contract.EffectiveTo, contract.Status),
             new LockedPeriodState(request.EffectiveFrom, request.EffectiveTo, status),
-            false);
+            groupChanged);
 
         // Salary history must stay inside the contract; the open-ended latest entry follows the new end date.
         var histories = await repository.ListSalaryHistoriesAsync(contractId, ct);
@@ -120,6 +140,15 @@ public sealed class ContractService(
         var before = Snapshot(contract);
         contract.ContractCode = code;
         contract.ContractType = contractType;
+        contract.EmploymentGroup = group;
+        contract.ProbationPercent = percent;
+        if (groupChanged)
+        {
+            contract.IsInsuranceEligible = contributes;
+            contract.InsuranceSalaryBasis = contributes
+                ? contract.InsuranceSalaryBasis ?? contract.MonthlySalary ?? contract.DailyRate * (contract.StandardWorkingDays ?? PayrollDefaults.StandardWorkingDays)
+                : null;
+        }
         contract.EffectiveFrom = request.EffectiveFrom;
         contract.EffectiveTo = request.EffectiveTo;
         contract.Status = status;
@@ -148,7 +177,7 @@ public sealed class ContractService(
 
     private static object Snapshot(Contract c) => new
     {
-        c.ContractCode, c.ContractType, c.SalaryType, c.DailyRate, c.MonthlySalary, c.StandardWorkingDays,
+        c.ContractCode, c.ContractType, c.EmploymentGroup, c.ProbationPercent, c.IsInsuranceEligible, c.InsuranceSalaryBasis, c.SalaryType, c.DailyRate, c.MonthlySalary, c.StandardWorkingDays,
         c.EffectiveFrom, c.EffectiveTo, c.Status, c.FileUrl
     };
 

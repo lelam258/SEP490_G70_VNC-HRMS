@@ -49,7 +49,7 @@ public sealed class LeaveRequestService(
         return detail ?? throw new AppException(404, "Không tìm thấy đơn nghỉ phép.");
     }
 
-    public async Task<decimal> CountMyLeaveDaysAsync(Guid userId, DateOnly startDate, DateOnly endDate, CancellationToken ct)
+    public async Task<LeaveDaysPreview> CountMyLeaveDaysAsync(Guid userId, DateOnly startDate, DateOnly endDate, CancellationToken ct)
     {
         var staff = await repository.FindStaffByUserIdAsync(userId, ct)
             ?? throw new AppException(404, NotFoundStaffMessage);
@@ -57,7 +57,11 @@ public sealed class LeaveRequestService(
         {
             throw new AppException(400, "Nhân viên chưa được phân bổ khoa/phòng để duyệt đơn.");
         }
-        return await CountLeaveDaysAsync(staff.StaffId, staff.DepartmentId.Value, startDate, endDate, ct);
+        var days = await CountLeaveDaysAsync(staff.StaffId, staff.DepartmentId.Value, startDate, endDate, ct);
+        var includesInternship = db is not null && await db.Contracts.AsNoTracking().AnyAsync(c =>
+            c.StaffId == staff.StaffId && c.Status == "active" && c.EmploymentGroup == ContractRules.Intern
+            && c.EffectiveFrom <= endDate && (c.EffectiveTo == null || c.EffectiveTo >= startDate), ct);
+        return new LeaveDaysPreview(days, includesInternship);
     }
 
     /// <summary>Số ngày nghỉ theo lịch đã công bố của nhân viên; tuần chưa có lịch tạm tính T2–T7.</summary>

@@ -1754,6 +1754,9 @@ public sealed class LaborPolicyService(
             select new ConflictingProcedureItemDto(s.SlipNumber, s.ProcedureDate, sv.ServiceName, a.Role)
         ).ToListAsync(ct);
 
+        var includesInternship = await db.Contracts.AsNoTracking().AnyAsync(c =>
+            c.StaffId == staffId && c.Status == "active" && c.EmploymentGroup == ContractRules.Intern
+            && c.EffectiveFrom <= endDate && (c.EffectiveTo == null || c.EffectiveTo >= startDate), ct);
         return new LeaveConflictPreviewDto(
             calcDays,
             countingMode,
@@ -1765,7 +1768,8 @@ public sealed class LaborPolicyService(
             quotaExceeded,
             quotaWarning,
             conflictingShifts,
-            conflictingProcedures);
+            conflictingProcedures,
+            includesInternship);
     }
 
     public async Task<decimal?> ResolveEffectiveMaxDaysPerYearAsync(
