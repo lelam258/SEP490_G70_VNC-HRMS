@@ -3,9 +3,18 @@ param(
     [string]$ConnectionString = 'Server=localhost;Database=VNC_HRMS_Iteration1;Integrated Security=True;Encrypt=True;TrustServerCertificate=True;',
     [switch]$Apply,
     [string]$Password,
-    [string]$OutputPath
+    [string]$OutputPath,
+    [string]$StaffRosterPath
 )
 $ErrorActionPreference = 'Stop'
+$rosterNames = $null
+if ($StaffRosterPath) {
+    $rosterNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in (Import-Csv -LiteralPath $StaffRosterPath -Encoding UTF8)) {
+        [void]$rosterNames.Add($entry.FullName.Normalize([Text.NormalizationForm]::FormC).Trim())
+        [void]$rosterNames.Add($entry.ExistingName.Normalize([Text.NormalizationForm]::FormC).Trim())
+    }
+}
 if ($Apply -and ([string]::IsNullOrWhiteSpace($Password) -or $Password.Length -lt 6 -or $Password.Length -gt 128)) { throw 'Provide a password of 6 to 128 characters with -Apply.' }
 
 function Get-LoginStem([string]$FullName) {
@@ -53,6 +62,7 @@ ORDER BY s.staff_code,u.username
     $plans = @()
     foreach ($row in $table.Rows) {
         if ($row.IsNull('staff_code') -or $row.role -eq 'admin' -or $row.staff_status -ne 'active') { continue }
+        if ($rosterNames -and -not $rosterNames.Contains(([string]$row.full_name).Normalize([Text.NormalizationForm]::FormC).Trim())) { continue }
         $stem = Get-LoginStem $row.full_name
         $number = 0
         do {
@@ -67,6 +77,9 @@ ORDER BY s.staff_code,u.username
         } while ($collision)
         [void]$planned.Add($login)
         $plans += [pscustomobject]@{ UserId=$row.user_id; StaffCode=$row.staff_code; FullName=$row.full_name; Username=$login; Role=$row.role }
+    }
+    if ($StaffRosterPath -and $plans.Count -ne @(Import-Csv -LiteralPath $StaffRosterPath -Encoding UTF8).Count) {
+        throw 'Roster does not map to exactly one active non-admin account per employee.'
     }
     foreach ($plan in $plans) {
         if (-not $Apply) { continue }

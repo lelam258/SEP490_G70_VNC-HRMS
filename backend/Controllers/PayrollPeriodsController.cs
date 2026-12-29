@@ -44,7 +44,6 @@ public sealed class PayrollPeriodsController(IPayrollPeriodService periodService
             ?? throw new AppException(404, "Không tìm thấy kỳ lương.");
         if (!PayrollPeriodRules.IsLockedStatus(period.Status))
             throw new AppException(400, "Chỉ xuất Excel MISA cho kỳ lương đã chốt và khóa sổ.");
-
         var normalizedSiteCode = string.IsNullOrWhiteSpace(siteCode) || string.Equals(siteCode.Trim(), "all", StringComparison.OrdinalIgnoreCase)
             ? null
             : siteCode.Trim().ToUpperInvariant();
@@ -57,7 +56,8 @@ public sealed class PayrollPeriodsController(IPayrollPeriodService periodService
         }
 
         var payslipQuery = db.Payslips.AsNoTracking()
-            .Where(p => p.PayMonth == month && ((p.NetPay ?? 0m) > 0m || (p.GrossPay ?? 0m) > 0m));
+            // Keep earned income even when deductions reduce take-home pay to zero.
+            .Where(p => p.PayMonth == month && p.GrossPay > 0m);
         if (filterSiteId.HasValue)
         {
             var siteStaffIds = db.Staff.AsNoTracking().Where(s => s.SiteId == filterSiteId.Value).Select(s => s.StaffId);

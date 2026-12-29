@@ -1,8 +1,8 @@
 # Xuất bảng lương AMIS Kế toán
 
-Trong chi tiết kỳ lương, chọn **Xuất Excel MISA (toàn kỳ)** sau khi chốt và khóa sổ.
+Trong chi tiết kỳ lương, chọn **Xuất Excel MISA (có thu nhập)** sau khi chốt và khóa sổ.
 API `GET /api/payroll/periods/{YYYY-MM}/export-misa.xlsx` chỉ dành cho Accountant.
-File chứa toàn bộ phiếu lương của kỳ, không áp dụng bộ lọc trên màn hình.
+File chỉ chứa phiếu lương có tổng thu nhập (`GrossPay`) lớn hơn 0 trong kỳ, không áp dụng bộ lọc trên màn hình. Nhân viên không phát sinh thu nhập không được xuất. Nhân viên có thu nhập nhưng thực lĩnh bằng 0 vẫn được giữ lại; các ô thuế hoặc tạm ứng bằng 0 trong dòng đó vẫn giữ nguyên.
 Xuất file không đổi trạng thái kỳ thành `exported` và không xác nhận MISA đã nhận dữ liệu.
 Lịch sử audit ghi `export_misa`, người xuất, thời điểm, tổng tiền, số nhân viên,
 phiên bản mẫu và SHA-256 của file được tạo; không xác nhận trình duyệt đã lưu file.

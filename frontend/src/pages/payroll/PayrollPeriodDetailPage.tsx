@@ -200,8 +200,8 @@ export default function PayrollPeriodDetailPage() {
     try {
       const targetSite = siteFilter !== 'all' ? siteFilter : undefined;
       await payrollPeriodApi.exportMisa(month, targetSite);
-      const scopeLabel = targetSite ? `Cơ sở ${targetSite}` : 'toàn bộ kỳ lương';
-      setNotice(`Đã xuất ${scopeLabel}. Khi nhập MISA chọn dòng tiêu đề 3, đối chiếu mã nhân viên và số tiền. Các khoản công ty đóng để trống; kế toán bổ sung theo thực tế.`);
+      const scopeLabel = targetSite ? `tại cơ sở ${targetSite}` : 'trong kỳ';
+      setNotice(`Đã xuất các nhân viên có phát sinh thu nhập ${scopeLabel}. Khi nhập MISA chọn dòng tiêu đề 3, đối chiếu mã nhân viên và số tiền. Các khoản công ty đóng để trống; kế toán bổ sung theo thực tế.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xuất Excel MISA.');
     } finally {
@@ -1733,7 +1733,7 @@ export default function PayrollPeriodDetailPage() {
                 ? 'Đang xuất MISA...'
                 : siteFilter !== 'all'
                   ? `Xuất Excel MISA (${siteFilter})`
-                  : 'Xuất Excel MISA (toàn kỳ)'}
+                  : 'Xuất Excel MISA (có thu nhập)'}
             </button>
 
             <button
