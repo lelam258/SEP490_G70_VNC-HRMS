@@ -13,6 +13,7 @@ const LEAVE_TYPES = [
   { value: 'sick', label: 'Nghỉ ốm đau & con ốm (BHXH)' },
   { value: 'maternity', label: 'Nghỉ thai sản (BHXH)' },
   { value: 'unpaid', label: 'Nghỉ không lương' },
+  { value: 'other', label: 'Nghỉ chế độ khác' },
 ];
 
 export default function LeaveApprovalPage() {
@@ -75,7 +76,9 @@ export default function LeaveApprovalPage() {
     setSelectedRequestId(null);
     setSuccessMsg(
       updated.status === 'approved'
-        ? `Đã phê duyệt đơn xin nghỉ phép của ${updated.staffName} thành công.`
+        ? `Đã cập nhật / phê duyệt đơn xin nghỉ phép của ${updated.staffName} thành công.`
+        : updated.status === 'withdrawn'
+        ? `Đã hủy đơn nghỉ phép đã duyệt của ${updated.staffName} thành công.`
         : `Đã từ chối đơn xin nghỉ phép của ${updated.staffName}.`
     );
     void loadData();

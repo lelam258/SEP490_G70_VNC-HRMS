@@ -58,7 +58,8 @@ public sealed partial class PayrollPeriodService(
         ContractSalarySegmentDto[] salarySegments,
         decimal clinicStdDays,
         decimal fallbackDailyRate,
-        AttendancePenaltyRules.PenaltyPolicy policy)
+        AttendancePenaltyRules.PenaltyPolicy policy,
+        IReadOnlySet<DateOnly>? article137Dates = null)
     {
         var mainRecordsByDay = staffAttendanceRecords
             .Where(r => string.Equals(r.ValidationStatus, "confirmed", StringComparison.OrdinalIgnoreCase)
@@ -117,6 +118,12 @@ public sealed partial class PayrollPeriodService(
 
             if (totalLate == 0 && totalEarly == 0) continue;
 
+            if (article137Dates is not null && article137Dates.Contains(workDate))
+            {
+                (totalLate, totalEarly) = AttendancePenaltyRules.ApplyArticle137Allowance(totalLate, totalEarly, true);
+                if (totalLate == 0 && totalEarly == 0) continue;
+            }
+
             var (excusesLate, excusesEarly) = excusesByDay.TryGetValue(workDate, out var dayExcuses)
                 ? AttendancePenaltyRules.MatchExcusesForDate(dayExcuses)
                 : (false, false);
@@ -155,6 +162,16 @@ public sealed partial class PayrollPeriodService(
         }
 
         if (totalPenalty <= 0m) return (0m, 0, null);
+
+        if (policy.MonthlyCapDays > 0m && fallbackDailyRate > 0m)
+        {
+            var monthlyCapAmount = Math.Round(fallbackDailyRate * policy.MonthlyCapDays, 0, MidpointRounding.AwayFromZero);
+            if (totalPenalty > monthlyCapAmount)
+            {
+                totalPenalty = monthlyCapAmount;
+                detailParts.Add($"Áp trần khấu trừ tháng tối đa {policy.MonthlyCapDays:0.#} công ({monthlyCapAmount:N0}đ)");
+            }
+        }
 
         return (Math.Round(totalPenalty, 0, MidpointRounding.AwayFromZero), penaltyDays, string.Join("; ", detailParts));
     }
@@ -549,6 +566,32 @@ public sealed partial class PayrollPeriodService(
         };
         auditHelper.Log("reopen", "PayrollLock", entity.LockId, new { Status = previousStatus }, auditSnapshot);
 
+        if (payslips.Count > 0)
+        {
+            var userIdByStaff = await repository.GetStaffUserIdsByStaffIdsAsync(
+                payslips.Select(p => p.StaffId).Distinct().ToList(), ct);
+            var reopenNow = DateTime.UtcNow;
+            var notifications = payslips
+                .Where(p => userIdByStaff.ContainsKey(p.StaffId))
+                .Select(p => new Notification
+                {
+                    NotificationId = Guid.NewGuid(),
+                    RecipientId = userIdByStaff[p.StaffId],
+                    SenderService = "Payroll",
+                    Type = "payroll_reopened",
+                    Title = $"Kỳ lương tháng {normalizedMonth} được mở lại để rà soát",
+                    Body = $"Kế toán đã mở lại bảng lương tháng {normalizedMonth} để kiểm tra/điều chỉnh. Lý do: {trimmedReason}",
+                    ActionUrl = $"/me/payslips?month={normalizedMonth}",
+                    EntityType = "PayrollLock",
+                    EntityId = entity.LockId,
+                    Channel = "in_app",
+                    IsRead = false,
+                    CreatedAt = reopenNow
+                })
+                .ToList();
+            if (notifications.Count > 0) repository.AddNotifications(notifications);
+        }
+
         await unitOfWork.SaveChangesAsync(ct);
 
         var detail = await repository.GetPeriodDetailAsync(normalizedMonth, ct);
@@ -584,8 +627,17 @@ public sealed partial class PayrollPeriodService(
         IReadOnlySet<DateOnly>? monthHolidays = null;
         decimal policyOtWeekdayPct = 150m;
         decimal policyOtHolidayPct = 300m;
+        decimal policyOtDailyCap = 2m;
         decimal? policyBhxhUnpaidThreshold = null;
         int policyGraceMinutes = AttendancePenaltyRules.DefaultGraceMinutes;
+        int policyTier1Max = AttendancePenaltyRules.Tier1MaxMinutes;
+        int policyTier2Max = AttendancePenaltyRules.Tier2MaxMinutes;
+        decimal policyDoctorTier1Vnd = AttendancePenaltyRules.DefaultDoctorTier1Vnd;
+        decimal policyDoctorTier2Ratio = AttendancePenaltyRules.DefaultDoctorTier2DayRatio;
+        decimal policyStaffTier1Vnd = AttendancePenaltyRules.DefaultStaffTier1Vnd;
+        decimal policyStaffTier2Vnd = AttendancePenaltyRules.DefaultStaffTier2Vnd;
+        decimal policyTier3Ratio = AttendancePenaltyRules.DefaultTier3DayRatio;
+        decimal policyMonthlyCapDays = 0m;
 
         if (policyService is not null)
         {
@@ -593,12 +645,30 @@ public sealed partial class PayrollPeriodService(
             monthHolidays = await policyService.GetHolidayDatesInRangeAsync(monthStart, monthEnd, ct);
             policyOtWeekdayPct = await policyService.GetConfigValueAsync("ot_rate_weekday_percent", monthEnd, 150m, ct);
             policyOtHolidayPct = await policyService.GetConfigValueAsync("ot_rate_holiday_percent", monthEnd, 300m, ct);
+            policyOtDailyCap = Math.Clamp(await policyService.GetConfigValueAsync("ot_cap_daily_hours", monthEnd, 2m, ct), 0.5m, 6m);
             policyBhxhUnpaidThreshold = await policyService.GetConfigValueAsync("bhxh_unpaid_days_threshold", monthEnd, 14m, ct);
             policyGraceMinutes = (int)Math.Round(
                 await policyService.GetConfigValueAsync("attendance_grace_minutes", monthEnd, AttendancePenaltyRules.DefaultGraceMinutes, ct),
                 MidpointRounding.AwayFromZero);
+            policyTier1Max = (int)Math.Round(await policyService.GetConfigValueAsync("penalty_tier1_max_minutes", monthEnd, AttendancePenaltyRules.Tier1MaxMinutes, ct), MidpointRounding.AwayFromZero);
+            policyTier2Max = (int)Math.Round(await policyService.GetConfigValueAsync("penalty_tier2_max_minutes", monthEnd, AttendancePenaltyRules.Tier2MaxMinutes, ct), MidpointRounding.AwayFromZero);
+            policyDoctorTier1Vnd = await policyService.GetConfigValueAsync("penalty_doctor_tier1_vnd", monthEnd, AttendancePenaltyRules.DefaultDoctorTier1Vnd, ct);
+            policyDoctorTier2Ratio = await policyService.GetConfigValueAsync("penalty_doctor_tier2_day_ratio", monthEnd, AttendancePenaltyRules.DefaultDoctorTier2DayRatio, ct);
+            policyStaffTier1Vnd = await policyService.GetConfigValueAsync("penalty_staff_tier1_vnd", monthEnd, AttendancePenaltyRules.DefaultStaffTier1Vnd, ct);
+            policyStaffTier2Vnd = await policyService.GetConfigValueAsync("penalty_staff_tier2_vnd", monthEnd, AttendancePenaltyRules.DefaultStaffTier2Vnd, ct);
+            policyTier3Ratio = await policyService.GetConfigValueAsync("penalty_tier3_day_ratio", monthEnd, AttendancePenaltyRules.DefaultTier3DayRatio, ct);
+            policyMonthlyCapDays = await policyService.GetConfigValueAsync("penalty_monthly_cap_days", monthEnd, 0m, ct);
         }
-        var penaltyPolicy = new AttendancePenaltyRules.PenaltyPolicy(GraceMinutes: Math.Max(0, policyGraceMinutes));
+        var penaltyPolicy = new AttendancePenaltyRules.PenaltyPolicy(
+            GraceMinutes: Math.Max(0, policyGraceMinutes),
+            DoctorTier1Vnd: policyDoctorTier1Vnd,
+            DoctorTier2DayRatio: policyDoctorTier2Ratio,
+            StaffTier1Vnd: policyStaffTier1Vnd,
+            StaffTier2Vnd: policyStaffTier2Vnd,
+            Tier3DayRatio: policyTier3Ratio,
+            Tier1MaxMinutes: Math.Max(1, policyTier1Max),
+            Tier2MaxMinutes: Math.Max(policyTier1Max + 1, policyTier2Max),
+            MonthlyCapDays: Math.Max(0m, policyMonthlyCapDays));
 
         var unpaidInterns = ctx.ActiveContractsByStaff.Values.Where(c => c.EmploymentGroup == ContractRules.Intern)
             .Select(c => c.StaffId).ToHashSet();
@@ -606,6 +676,12 @@ public sealed partial class PayrollPeriodService(
             .Where(p => unpaidInterns.Contains(p.StaffId)).ToList(), ct);
         foreach (var staff in ctx.ActiveStaff.Where(s => !unpaidInterns.Contains(s.StaffId)))
         {
+            ctx.ActiveContractsByStaff.TryGetValue(staff.StaffId, out var contract);
+            var paidContracts = (ctx.PaidContractsByStaff?[staff.StaffId] ?? (contract is null ? [] : [contract])).ToArray();
+            bool eligibleForAutoHolidays = contract is null || ContractRules.IsPaidHolidayEligible(contract.EmploymentGroup, contract.ContractType);
+            IReadOnlySet<DateOnly>? autoPaidHolidays = paidContracts.Length > 0
+                ? PayrollPeriodRules.EligibleAutoHolidayDates(monthHolidays, paidContracts)
+                : null;
             var att = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
                 monthStart,
                 monthEnd,
@@ -614,9 +690,12 @@ public sealed partial class PayrollPeriodService(
                 leavesByStaff[staff.StaffId],
                 ctx.LeaveTypesIsPaid,
                 ctx.ScheduledNightDatesByStaff?[staff.StaffId],
-                monthHolidays, ctx.InternshipDates?.GetValueOrDefault(staff.StaffId));
+                monthHolidays,
+                ctx.InternshipDates?.GetValueOrDefault(staff.StaffId),
+                eligibleForAutoHolidays,
+                autoPaidHolidays,
+                policyOtDailyCap);
 
-            ctx.ActiveContractsByStaff.TryGetValue(staff.StaffId, out var contract);
             Position? position = null;
             if (staff.PositionId.HasValue)
             {
@@ -644,7 +723,6 @@ public sealed partial class PayrollPeriodService(
             // Lương lấy theo lịch sử lương của chính tháng này, không lấy mức lương đang áp dụng hôm nay.
             IEnumerable<ContractSalaryHistory> Histories(Contract c) => ctx.SalaryHistoriesByContract?[c.ContractId] ?? [];
             var salaryHistories = contract is null ? [] : Histories(contract);
-            IEnumerable<Contract> paidContracts = ctx.PaidContractsByStaff?[staff.StaffId] ?? (contract is null ? [] : [contract]);
             var salarySegments = paidContracts.OrderBy(c => c.EffectiveFrom)
                 .SelectMany(c => ContractSalaryRules.SegmentsFor(c, Histories(c), monthStart, monthEnd)).ToArray();
             // Các điều khoản tính theo tháng (bảo hiểm, thuế, lương làm cơ sở phụ cấp %) lấy tại ngày cuối hợp đồng trong tháng.
@@ -658,7 +736,8 @@ public sealed partial class PayrollPeriodService(
                 ? PayrollPeriodRules.DailyRateOf(salarySegments[^1], clinicStdDays)
                 : 0m;
             decimal basePay = PayrollPeriodRules.BasePayBySegments(
-                salarySegments, clinicStdDays, attendanceByStaff[staff.StaffId], leavesByStaff[staff.StaffId], ctx.LeaveTypesIsPaid, monthHolidays);
+                salarySegments, clinicStdDays, attendanceByStaff[staff.StaffId], leavesByStaff[staff.StaffId],
+                ctx.LeaveTypesIsPaid, monthHolidays, eligibleForAutoHolidays, autoPaidHolidays);
 
             var trialSegments = salarySegments.Where(s => s.ProbationPercent.HasValue).ToArray();
             ContractSalarySegmentDto? TrialOn(DateOnly date)
@@ -702,7 +781,8 @@ public sealed partial class PayrollPeriodService(
                             attendanceByStaff[staff.StaffId],
                             onCallsByStaff[staff.StaffId],
                             ctx.ScheduledNightDatesByStaff?[staff.StaffId],
-                            monthHolidays);
+                            monthHolidays,
+                            policyOtDailyCap);
 
                         decimal effectiveWeekdayPct = Math.Max(otMultiplierPercent, policyOtWeekdayPct);
                         decimal weekdayPay = PaidAmount(ordinaryBase * (effectiveWeekdayPct / 100m));
@@ -750,6 +830,7 @@ public sealed partial class PayrollPeriodService(
             }
 
             var allowanceLines = new List<PayslipAllowance>();
+            decimal nonTaxableAllowanceTotal = 0m;
             int serviceYears = ComputeServiceYears(staff.DateJoined, monthEnd);
             decimal prorateDenom = clinicStdDays > 0m ? clinicStdDays : PayrollDefaults.StandardWorkingDays;
 
@@ -783,6 +864,10 @@ public sealed partial class PayrollPeriodService(
                     salarySegments, att.PaidDays, sa.EffectiveFrom, sa.EffectiveTo));
                 if (amount > 0m)
                 {
+                    if (type.IsTaxable == false)
+                    {
+                        nonTaxableAllowanceTotal += amount;
+                    }
                     allowanceLines.Add(new PayslipAllowance
                     {
                         Id = Guid.NewGuid(),
@@ -875,10 +960,41 @@ public sealed partial class PayrollPeriodService(
             decimal allowanceTotal = allowanceLines.Sum(x => x.Amount);
             decimal commissionTotal = PaidAmount(ctx.ProcedureCommissionsByStaff[staff.StaffId]
                 .Where(x => x.IsVerified).Sum(x => x.CommissionAmount * Factor(x.ProcedureDate)));
+            decimal totalTaxExemptAdditions = taxExemptOtPremium + nonTaxableAllowanceTotal;
             var (grossPay, taxableGrossPay) = PayrollPeriodRules.Income(
-                basePay, commissionTotal, allowanceTotal, maternityPay, taxExemptOtPremium);
+                basePay, commissionTotal, allowanceTotal, maternityPay, totalTaxExemptAdditions);
+            bool staffUnionEligible = contract is not null
+                && ContractRules.ResolveUnionMember(contract.EmploymentGroup, contract.ContractType, staff.IsUnionMember);
             var (insSalary, isUnion) = PayrollPeriodRules.ContributionInputs(
-                insuranceBasis, taxableGrossPay, PayrollPeriodRules.IsInsuranceExemptMonth(att, policyBhxhUnpaidThreshold), unionFeeFixed);
+                insuranceBasis, taxableGrossPay, PayrollPeriodRules.IsInsuranceExemptMonth(att, policyBhxhUnpaidThreshold), unionFeeFixed, staffUnionEligible);
+
+            HashSet<DateOnly>? article137Dates = null;
+            if (policyService is not null)
+            {
+                var candidateDates = attendanceByStaff[staff.StaffId]
+                    .Where(r => string.Equals(r.ValidationStatus, "confirmed", StringComparison.OrdinalIgnoreCase)
+                                && string.Equals(r.ShiftType, "main", StringComparison.OrdinalIgnoreCase))
+                    .Select(r => r.WorkDate)
+                    .Distinct()
+                    .ToList();
+                if (candidateDates.Count > 0)
+                {
+                    // Kiểm tra nhanh ngày đầu & cuối tháng; nếu có nhãn Điều 137 thì kiểm tra chi tiết từng ngày
+                    var startTag = await policyService.GetArticle137HourReductionTagAsync(staff.StaffId, monthStart, ct);
+                    var endTag = await policyService.GetArticle137HourReductionTagAsync(staff.StaffId, monthEnd, ct);
+                    if (startTag is not null || endTag is not null)
+                    {
+                        article137Dates = new HashSet<DateOnly>();
+                        foreach (var wd in candidateDates)
+                        {
+                            if (await policyService.GetArticle137HourReductionTagAsync(staff.StaffId, wd, ct) is not null)
+                            {
+                                article137Dates.Add(wd);
+                            }
+                        }
+                    }
+                }
+            }
 
             var (totalAttendancePenalty, penaltyDays, penaltySummaryNote) = ComputeMonthlyAttendancePenalty(
                 staff.StaffId,
@@ -889,7 +1005,8 @@ public sealed partial class PayrollPeriodService(
                 salarySegments,
                 clinicStdDays,
                 dailyRate,
-                penaltyPolicy);
+                penaltyPolicy,
+                article137Dates);
 
             var formulaResult = PayrollFormula.Calculate(new PayrollFormulaInput(
                 TotalIncome: taxableGrossPay,
@@ -948,7 +1065,9 @@ public sealed partial class PayrollPeriodService(
             payslip.TaxableIncome = formulaResult.Step4_TaxableIncome;
             payslip.TaxDeduction = Math.Round(formulaResult.Step5_PitTax, 0, MidpointRounding.AwayFromZero);
             payslip.OtherDeduction = Math.Round(formulaResult.Step2_UnionFeeDeduction + totalAttendancePenalty, 0, MidpointRounding.AwayFromZero);
-            payslip.NetPay = formulaResult.Step6_TakeHome + maternityPay + taxExemptOtPremium;
+            payslip.NetPay = PayrollFormula.RoundTakeHome(
+                formulaResult.Step6_TakeHomeRaw + maternityPay + totalTaxExemptAdditions,
+                ctx.RoundingUnit);
             payslip.Status = "draft";
             payslip.IsLocked = false;
             payslip.LockedAt = null;
@@ -1139,6 +1258,28 @@ public sealed partial class PayrollPeriodService(
             new { Status = previousStatus },
             new { Status = "approved", Note = request?.Note?.Trim(), ConfirmedBy = userId, ConfirmedAt = now });
 
+        var confirmUserIds = await repository.GetStaffUserIdsByStaffIdsAsync(
+            payslips.Select(p => p.StaffId).Distinct().ToList(), ct);
+        var confirmNotifications = payslips
+            .Where(p => confirmUserIds.ContainsKey(p.StaffId))
+            .Select(p => new Notification
+            {
+                NotificationId = Guid.NewGuid(),
+                RecipientId = confirmUserIds[p.StaffId],
+                SenderService = "Payroll",
+                Type = "payslip_released",
+                Title = $"Phiếu lương tháng {normalizedMonth} đã được phát hành",
+                Body = $"Bảng lương tháng {normalizedMonth} đã được Kế toán xác nhận. Vui lòng kiểm tra phiếu lương cá nhân và gửi thắc mắc (nếu có) trước khi chốt sổ.",
+                ActionUrl = $"/me/payslips?month={normalizedMonth}",
+                EntityType = "Payslip",
+                EntityId = p.PayslipId,
+                Channel = "in_app",
+                IsRead = false,
+                CreatedAt = now
+            })
+            .ToList();
+        if (confirmNotifications.Count > 0) repository.AddNotifications(confirmNotifications);
+
         await unitOfWork.SaveChangesAsync(ct);
 
         var detail = await repository.GetPeriodDetailAsync(normalizedMonth, ct);
@@ -1155,6 +1296,8 @@ public sealed partial class PayrollPeriodService(
         {
             throw new AppException(400, "Vui lòng xác nhận chốt và khóa bảng lương chính thức.");
         }
+
+        await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
 
         var period = await repository.FindByMonthAsync(normalizedMonth, ct)
             ?? throw new AppException(404, $"Không tìm thấy kỳ tính lương tháng {payMonth}.");
@@ -1224,6 +1367,7 @@ public sealed partial class PayrollPeriodService(
             });
 
         await unitOfWork.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var detail = await repository.GetPeriodDetailAsync(normalizedMonth, ct);
         return detail!;
@@ -1244,6 +1388,12 @@ public sealed partial class PayrollPeriodService(
         {
             throw new AppException(400,
                 "Chỉ được phép xóa kỳ tính lương đang ở trạng thái Bản nháp. Kỳ lương đã xác nhận hoặc chốt sổ không thể xóa để đảm bảo lịch sử kiểm toán.");
+        }
+
+        if (await repository.HasPeriodBeenConfirmedOrFinalizedAsync(entity.LockId, ct))
+        {
+            throw new AppException(400,
+                "Kỳ lương này đã từng được xác nhận hoặc chốt sổ trước đây nên không thể xóa để đảm bảo vết kiểm toán.");
         }
 
         if (await repository.HasPaidPayslipsAsync(normalizedMonth, ct))
@@ -1398,18 +1548,40 @@ public sealed partial class PayrollPeriodService(
         var syncedAllowances = SyncAllowancesForInlineEdit(
             payslip.PayslipId, allowanceTotal, existingAllowances, explicitDuty);
 
-        // Trợ cấp thai sản do BHXH chi trả: không tính thuế TNCN, không đóng bảo hiểm, cộng thẳng vào thực lĩnh.
+        // Trợ cấp thai sản do BHXH chi trả + phần phụ trội OT/Ngày Lễ miễn thuế + phụ cấp miễn thuế (IsTaxable == false):
+        // không tính thuế TNCN, cộng thẳng vào thực lĩnh.
         decimal maternityPay = PayrollPeriodRules.SplitPayslipAllowances(syncedAllowances, allowanceTotal).MaternityPay;
-        var (grossPay, taxableGrossPay) = PayrollPeriodRules.Income(basePay, commissionTotal, allowanceTotal, maternityPay);
+        var nonTaxableAllowanceIds = ctx.AllowancesByStaff[payslip.StaffId]
+            .Where(x => x.Type.IsTaxable == false)
+            .Select(x => x.Assignment.AllowanceId)
+            .ToHashSet();
+        decimal preservedTaxExempt = ComputePreservedTaxExemptFromAllowances(syncedAllowances, nonTaxableAllowanceIds);
+        var (grossPay, taxableGrossPay) = PayrollPeriodRules.Income(basePay, commissionTotal, allowanceTotal, maternityPay, preservedTaxExempt);
         var holidays = policyService is null ? null : await policyService.GetHolidayDatesInRangeAsync(inlineMonthStart, inlineMonthEnd, ct);
         decimal? threshold = policyService is null ? null : await policyService.GetConfigValueAsync("bhxh_unpaid_days_threshold", inlineMonthEnd, 14m, ct);
+        var inlinePaidContracts = (ctx.PaidContractsByStaff?[payslip.StaffId] ?? (contract is null ? [] : [contract])).ToArray();
+        bool inlineEligibleAutoHolidays = contract is null || ContractRules.IsPaidHolidayEligible(contract.EmploymentGroup, contract.ContractType);
+        IReadOnlySet<DateOnly>? inlineAutoPaidHolidays = inlinePaidContracts.Length > 0
+            ? PayrollPeriodRules.EligibleAutoHolidayDates(holidays, inlinePaidContracts)
+            : null;
         var inlineLeaveMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
             inlineMonthStart, inlineMonthEnd, ctx.MonthAttendanceRecords.Where(x => x.StaffId == payslip.StaffId), [],
             ctx.ApprovedLeavesInMonth.Where(x => x.StaffId == payslip.StaffId), ctx.LeaveTypesIsPaid,
-            holidayDates: holidays, internshipDates: ctx.InternshipDates?.GetValueOrDefault(payslip.StaffId));
+            holidayDates: holidays, internshipDates: ctx.InternshipDates?.GetValueOrDefault(payslip.StaffId),
+            includeAutoPaidHolidays: inlineEligibleAutoHolidays,
+            autoPaidHolidayDates: inlineAutoPaidHolidays);
+        bool inlineUnionEligible = contract is not null
+            && ContractRules.ResolveUnionMember(contract.EmploymentGroup, contract.ContractType, staff?.IsUnionMember ?? false);
         var (insSalary, isUnion) = PayrollPeriodRules.ContributionInputs(
-            insuranceBasis, taxableGrossPay, PayrollPeriodRules.IsInsuranceExemptMonth(inlineLeaveMetrics, threshold), unionFeeFixed);
+            insuranceBasis, taxableGrossPay, PayrollPeriodRules.IsInsuranceExemptMonth(inlineLeaveMetrics, threshold), unionFeeFixed, inlineUnionEligible);
         int dependentCount = staff?.DependentCount ?? payslip.DependentCount ?? 0;
+
+        // Bảo toàn khoản khấu trừ đi muộn / về sớm đã tính từ chấm công khi kế toán điều chỉnh dòng phiếu lương.
+        var existingDeductions = await repository.GetPayslipDeductionsAsync(payslip.PayslipId, ct);
+        var preservedPenalties = existingDeductions
+            .Where(d => string.Equals(d.DeductionType, "attendance_penalty", StringComparison.OrdinalIgnoreCase) && d.Amount > 0m)
+            .ToList();
+        decimal existingPenaltyTotal = Math.Round(preservedPenalties.Sum(d => d.Amount), 0, MidpointRounding.AwayFromZero);
 
         var formulaResult = PayrollFormula.Calculate(new PayrollFormulaInput(
             TotalIncome: taxableGrossPay,
@@ -1417,7 +1589,7 @@ public sealed partial class PayrollPeriodService(
             IsUnionMember: isUnion,
             DependentCount: dependentCount,
             TaxMethod: taxMethod,
-            OtherDeductions: 0m,
+            OtherDeductions: existingPenaltyTotal,
             InsuranceEmployeeRatePercent: ctx.EmployeeInsuranceRatePercent,
             UnionFeeFixed: unionFeeFixed,
             PersonalDeduction: ctx.PersonalDeduction,
@@ -1434,6 +1606,22 @@ public sealed partial class PayrollPeriodService(
 
         var now = DateTime.UtcNow;
         var deductionLines = BuildDeductionLines(payslip.PayslipId, insSalary, ctx, formulaResult, now);
+        foreach (var pen in preservedPenalties)
+        {
+            deductionLines.Add(new PayslipDeduction
+            {
+                PayslipDeductionId = Guid.NewGuid(),
+                PayslipId = payslip.PayslipId,
+                DeductionType = pen.DeductionType,
+                DeductionName = pen.DeductionName,
+                CalculationBase = pen.CalculationBase,
+                RatePercent = pen.RatePercent,
+                Amount = pen.Amount,
+                Payer = pen.Payer,
+                Notes = pen.Notes,
+                CreatedAt = now
+            });
+        }
 
         var oldSnapshot = new
         {
@@ -1462,9 +1650,13 @@ public sealed partial class PayrollPeriodService(
         payslip.DependentDeduction = formulaResult.Step4_DependentDeductionAmount;
         payslip.TaxableIncome = formulaResult.Step4_TaxableIncome;
         payslip.TaxDeduction = Math.Round(formulaResult.Step5_PitTax, 0, MidpointRounding.AwayFromZero);
-        payslip.OtherDeduction = Math.Round(formulaResult.Step2_UnionFeeDeduction, 0, MidpointRounding.AwayFromZero);
-        payslip.NetPay = formulaResult.Step6_TakeHome + maternityPay;
-        payslip.Status = "draft";
+        payslip.OtherDeduction = Math.Round(formulaResult.Step2_UnionFeeDeduction + existingPenaltyTotal, 0, MidpointRounding.AwayFromZero);
+        var periodNormStatus = period.Status?.Trim().ToLowerInvariant();
+        bool periodWasReleased = periodNormStatus is "approved" or "confirmed";
+
+        payslip.NetPay = PayrollFormula.RoundTakeHome(formulaResult.Step6_TakeHomeRaw + maternityPay + preservedTaxExempt, ctx.RoundingUnit);
+        // Nếu kỳ lương đã phát hành (approved), chỉ cập nhật phiếu lương này và giữ nguyên trạng thái đã phát hành của toàn kỳ thay vì kéo tất cả nhân viên khác về bản nháp.
+        payslip.Status = periodWasReleased ? "approved" : "draft";
         payslip.IsLocked = false;
         payslip.DeptApprovedBy = userId;
         payslip.DeptApprovedAt = now;
@@ -1473,14 +1665,30 @@ public sealed partial class PayrollPeriodService(
             : PayrollPeriodRules.EncodeReviewReason("reviewed", request.Note);
         payslip.UpdatedAt = now;
 
-        // Nếu kỳ lương đã xác nhận trước đó, đưa về bản nháp để kế toán xác nhận lại sau khi sửa
-        var periodNormStatus = period.Status?.Trim().ToLowerInvariant();
-        if (periodNormStatus is "approved" or "confirmed")
-        {
-            period.Status = "draft";
-        }
-
         await repository.ReplacePayslipLinesAsync(payslip.PayslipId, syncedAllowances, deductionLines, ct);
+
+        if (periodWasReleased && staff is not null && staff.UserId != Guid.Empty)
+        {
+            repository.AddNotifications([
+                new Notification
+                {
+                    NotificationId = Guid.NewGuid(),
+                    RecipientId = staff.UserId,
+                    SenderService = "Payroll",
+                    Type = "payslip_adjusted",
+                    Title = $"Phiếu lương tháng {normalizedMonth} vừa được điều chỉnh",
+                    Body = string.IsNullOrWhiteSpace(request.Note)
+                        ? $"Kế toán vừa cập nhật phiếu lương tháng {normalizedMonth} của bạn. Vui lòng kiểm tra lại chi tiết."
+                        : $"Kế toán vừa cập nhật phiếu lương tháng {normalizedMonth} của bạn. Ghi chú: {request.Note.Trim()}",
+                    ActionUrl = $"/me/payslips?month={normalizedMonth}",
+                    EntityType = "Payslip",
+                    EntityId = payslip.PayslipId,
+                    Channel = "in_app",
+                    IsRead = false,
+                    CreatedAt = now
+                }
+            ]);
+        }
 
         var newSnapshot = new
         {
@@ -1505,6 +1713,43 @@ public sealed partial class PayrollPeriodService(
 
         var detail = await repository.GetPeriodDetailAsync(normalizedMonth, ct);
         return detail!;
+    }
+
+    private static readonly Regex OtRatePercentRegex = OtRatePercentPattern();
+
+    [GeneratedRegex(@"×\s*(\d+(?:\.\d+)?)%")]
+    private static partial Regex OtRatePercentPattern();
+
+    private static decimal ComputePreservedTaxExemptFromAllowances(
+        IReadOnlyList<PayslipAllowance> lines,
+        IReadOnlySet<Guid> nonTaxableAllowanceIds)
+    {
+        decimal exempt = 0m;
+        foreach (var line in lines)
+        {
+            if (line.Amount <= 0m) continue;
+            if (line.AllowanceId.HasValue && nonTaxableAllowanceIds.Contains(line.AllowanceId.Value))
+            {
+                exempt += line.Amount;
+                continue;
+            }
+            if (line.AllowanceId is null && line.Name.StartsWith("Phụ trội làm Ngày Lễ", StringComparison.OrdinalIgnoreCase))
+            {
+                exempt += line.Amount;
+                continue;
+            }
+            if (line.AllowanceId is null
+                && (line.Name.StartsWith("Tiền trực ngoài giờ", StringComparison.OrdinalIgnoreCase)
+                    || line.Name.StartsWith("Tiền làm thêm giờ", StringComparison.OrdinalIgnoreCase)))
+            {
+                var match = OtRatePercentRegex.Match(line.Name);
+                if (match.Success && decimal.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var pct) && pct > 100m)
+                {
+                    exempt += Math.Round(line.Amount * (pct - 100m) / pct, 2, MidpointRounding.AwayFromZero);
+                }
+            }
+        }
+        return exempt;
     }
 
     private static PayslipDetailDto SanitizeForEmployee(PayslipDetailDto detail)
@@ -1557,7 +1802,27 @@ public sealed partial class PayrollPeriodService(
         }
 
         var ps = await repository.FindPayslipByMonthAndStaffAsync(normalizedMonth, staffId, ct);
-        if (ps is null || (ps.IsLocked != true && !PayrollPeriodRules.IsReleasedStatus(ps.Status)))
+        if (ps is null)
+        {
+            if (await repository.IsUnpaidInternOnlyInMonthAsync(staffId, normalizedMonth, ct))
+            {
+                return new MyPayslipMonthLookupDto(
+                    PayMonth: normalizedMonth,
+                    Availability: "unpaid_intern",
+                    Message: "Bạn đang thuộc nhóm Thực tập sinh không hưởng lương trong kỳ này nên hệ thống không phát hành phiếu lương.",
+                    Payslip: null
+                );
+            }
+
+            // A2 - MSG01: Không tìm thấy phiếu lương phù hợp
+            return new MyPayslipMonthLookupDto(
+                PayMonth: normalizedMonth,
+                Availability: "not_found",
+                Message: "Không tìm thấy phiếu lương phù hợp cho kỳ đã chọn.",
+                Payslip: null
+            );
+        }
+        if (ps.IsLocked != true && !PayrollPeriodRules.IsReleasedStatus(ps.Status))
         {
             // A2 - MSG01: Không tìm thấy phiếu lương phù hợp
             return new MyPayslipMonthLookupDto(

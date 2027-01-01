@@ -158,6 +158,25 @@ export interface PayslipDetail {
   taxBrackets: TaxBracketBreakdownItem[];
   taxCalculationNote: string | null;
   overtimeItems?: PayslipAllowanceItem[];
+  employmentGroup?: string | null;
+  contractScope?: string | null;
+  contractTransitionNote?: string | null;
+  inquiryOpen?: boolean;
+}
+
+export function getContractScopeLabel(scope?: string | null): string | null {
+  switch ((scope || '').trim().toLowerCase()) {
+    case 'official_longterm':
+      return 'Chính thức dài hạn';
+    case 'probation':
+      return 'Hợp đồng thử việc';
+    case 'part_time':
+      return 'Bán thời gian / Chuyên gia / CTV';
+    case 'intern':
+      return 'Thực tập sinh';
+    default:
+      return null;
+  }
 }
 
 export interface ReviewPayslipInput {

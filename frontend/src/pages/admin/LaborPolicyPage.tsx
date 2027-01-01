@@ -3,16 +3,19 @@ import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
 import Modal from '../../components/ui/Modal';
 import { laborPolicyApi } from '../../services/laborPolicyApi';
-import type {
-  ApplicableGender,
-  DepartmentHazardLevel,
-  LaborPolicyConfigDto,
-  LaborPolicyDashboardDto,
-  LeaveCountingMode,
-  LeavePayerType,
-  LeavePolicyRuleDto,
-  SaveLeavePolicyRuleRequest,
-  StaffLeaveLedgerRowDto,
+import {
+  CONTRACT_LEAVE_SCOPE_OPTIONS,
+  contractScopeLabelVi,
+  type ApplicableGender,
+  type ContractLeaveScope,
+  type DepartmentHazardLevel,
+  type LaborPolicyConfigDto,
+  type LaborPolicyDashboardDto,
+  type LeaveCountingMode,
+  type LeavePayerType,
+  type LeavePolicyRuleDto,
+  type SaveLeavePolicyRuleRequest,
+  type StaffLeaveLedgerRowDto,
 } from '../../types/laborPolicy';
 import { getTodayInVietnam } from '../../utils/leaveRules';
 
@@ -44,6 +47,30 @@ const GENDER_BADGES: Record<ApplicableGender, { label: string; cls: string }> = 
   male: { label: 'Chỉ Nam', cls: 'bg-blue-50 text-blue-700 border border-blue-200' },
   female: { label: 'Chỉ Nữ', cls: 'bg-pink-50 text-pink-700 border border-pink-200' },
 };
+
+const CONTRACT_SCOPE_BADGE_CLS: Record<ContractLeaveScope, string> = {
+  official_longterm: 'bg-teal-50 text-teal-800 border border-teal-200',
+  probation: 'bg-amber-50 text-amber-800 border border-amber-200',
+  part_time: 'bg-indigo-50 text-indigo-800 border border-indigo-200',
+  intern: 'bg-slate-100 text-slate-700 border border-slate-200',
+};
+
+function parseContractScopes(raw?: string | null): ContractLeaveScope[] {
+  const all = CONTRACT_LEAVE_SCOPE_OPTIONS.map((o) => o.code);
+  if (!raw || raw.trim().toLowerCase() === 'all') return all;
+  const tokens = raw
+    .split(',')
+    .map((t) => t.trim().toLowerCase())
+    .filter((t): t is ContractLeaveScope => all.includes(t as ContractLeaveScope));
+  return tokens.length > 0 ? tokens : all;
+}
+
+function serializeContractScopes(scopes: ContractLeaveScope[]): string {
+  const all = CONTRACT_LEAVE_SCOPE_OPTIONS.map((o) => o.code);
+  const uniq = all.filter((c) => scopes.includes(c));
+  if (uniq.length === 0 || uniq.length === all.length) return 'all';
+  return uniq.join(',');
+}
 
 const UNIT_LABELS: Record<string, string> = {
   days: 'ngày',
@@ -158,6 +185,7 @@ export default function LaborPolicyPage() {
   const [leaveFilter, setLeaveFilter] = useState<string>('all');
   const [showHistory, setShowHistory] = useState(false);
   const [showConfigHistory, setShowConfigHistory] = useState(false);
+  const [contractScopeFilter, setContractScopeFilter] = useState<'all' | ContractLeaveScope>('all');
 
   // Pagination (10 rows / page) for Tab 2 tables
   const PAGE_SIZE = 10;
@@ -340,9 +368,15 @@ export default function LaborPolicyPage() {
 
   const filteredLeaveRules = useMemo(() => {
     if (!data) return [];
-    if (leaveFilter === 'all') return data.activeLeaveRules;
-    return data.activeLeaveRules.filter((r) => r.leaveTypeCode === leaveFilter);
-  }, [data, leaveFilter]);
+    return data.activeLeaveRules.filter((r) => {
+      if (leaveFilter !== 'all' && r.leaveTypeCode !== leaveFilter) return false;
+      if (contractScopeFilter !== 'all') {
+        const scopes = parseContractScopes(r.applicableContractScopes);
+        if (!scopes.includes(contractScopeFilter)) return false;
+      }
+      return true;
+    });
+  }, [data, leaveFilter, contractScopeFilter]);
 
   const annualConfigs = useMemo(
     () => (data?.activeConfigs || []).filter((c) => c.category === 'annual_quota'),
@@ -373,6 +407,7 @@ export default function LaborPolicyPage() {
       maxDaysPerRequest: rule.maxDaysPerRequest,
       maxDaysPerYear: rule.maxDaysPerYear,
       applicableGender: rule.applicableGender || 'all',
+      applicableContractScopes: rule.applicableContractScopes || 'all',
       countingMode: rule.countingMode,
       allowHalfDay: rule.allowHalfDay,
       requireAttachment: rule.requireAttachment,
@@ -401,6 +436,7 @@ export default function LaborPolicyPage() {
       maxDaysPerRequest: 3,
       maxDaysPerYear: null,
       applicableGender: 'all',
+      applicableContractScopes: 'official_longterm',
       countingMode: 'working_days',
       allowHalfDay: false,
       requireAttachment: true,
@@ -912,12 +948,13 @@ export default function LaborPolicyPage() {
                     { code: 'maternity', label: 'Thai sản Nam & Nữ (BHXH)' },
                     { code: 'sick', label: 'Ốm đau & Con ốm (BHXH)' },
                     { code: 'unpaid', label: 'Nghỉ không lương' },
+                    { code: 'other', label: 'Chế độ khác' },
                   ].map((f) => (
                     <button
                       key={f.code}
                       type="button"
                       onClick={() => setLeaveFilter(f.code)}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                         leaveFilter === f.code
                           ? 'bg-teal-700 text-white'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -928,17 +965,34 @@ export default function LaborPolicyPage() {
                   ))}
                 </div>
 
-                {data.historicalLeaveRules.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowHistory((s) => !s)}
-                    className="text-xs font-semibold text-teal-700 hover:underline"
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    aria-label="Lọc theo nhóm hợp đồng"
+                    value={contractScopeFilter}
+                    onChange={(e) => setContractScopeFilter(e.target.value as 'all' | ContractLeaveScope)}
+                    style={{ width: 'auto' }}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
                   >
-                    {showHistory
-                      ? 'Ẩn lịch sử phiên bản cũ'
-                      : `Xem lịch sử phiên bản luật cũ (${data.historicalLeaveRules.length})`}
-                  </button>
-                )}
+                    <option value="all">Lọc HĐ: Tất cả 4 nhánh</option>
+                    {CONTRACT_LEAVE_SCOPE_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        Áp dụng cho: {opt.shortLabel}
+                      </option>
+                    ))}
+                  </select>
+
+                  {data.historicalLeaveRules.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowHistory((s) => !s)}
+                      className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                    >
+                      {showHistory
+                        ? 'Ẩn lịch sử phiên bản cũ'
+                        : `Xem lịch sử phiên bản luật cũ (${data.historicalLeaveRules.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -953,7 +1007,14 @@ export default function LaborPolicyPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {filteredLeaveRules.map((rule) => {
+                    {filteredLeaveRules.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-500">
+                          Không có chế độ nghỉ nào khớp với bộ lọc loại nghỉ và nhóm hợp đồng đang chọn.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredLeaveRules.map((rule) => {
                       const payer = PAYER_LABELS[rule.payerType] || PAYER_LABELS.unpaid;
                       return (
                         <tr
@@ -974,6 +1035,25 @@ export default function LaborPolicyPage() {
                                 >
                                   {GENDER_BADGES[rule.applicableGender]?.label}
                                 </span>
+                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {!rule.applicableContractScopes || rule.applicableContractScopes === 'all' ? (
+                                <span className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 border border-slate-200">
+                                  Tất cả hợp đồng
+                                </span>
+                              ) : (
+                                parseContractScopes(rule.applicableContractScopes).map((sc) => {
+                                  const opt = CONTRACT_LEAVE_SCOPE_OPTIONS.find((o) => o.code === sc);
+                                  return (
+                                    <span
+                                      key={sc}
+                                      className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold ${CONTRACT_SCOPE_BADGE_CLS[sc]}`}
+                                    >
+                                      {opt?.shortLabel || sc}
+                                    </span>
+                                  );
+                                })
                               )}
                             </div>
                             {rule.description && (
@@ -1028,7 +1108,7 @@ export default function LaborPolicyPage() {
                             <div className="text-slate-500">
                               {rule.countingMode === 'calendar_days'
                                 ? 'Tính ngày dương lịch'
-                                : 'Trừ CN & Lễ Tết'}
+                                : 'T2–CN, trừ Lễ Tết'}
                             </div>
                             <div className="text-slate-500">
                               Nộp lùi: tối đa {rule.allowRetroactiveDays} ngày
@@ -1071,7 +1151,7 @@ export default function LaborPolicyPage() {
                           </td>
                         </tr>
                       );
-                    })}
+                    }))}
                   </tbody>
                 </table>
               </div>
@@ -1313,12 +1393,37 @@ export default function LaborPolicyPage() {
                         {ledgers
                           .slice((ledgerPage - 1) * PAGE_SIZE, ledgerPage * PAGE_SIZE)
                           .map((lg) => (
-                            <tr key={lg.staffId} className="hover:bg-slate-50/60">
+                            <tr
+                              key={lg.staffId}
+                              className={
+                                lg.isAnnualLeaveEligible === false
+                                  ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100/60'
+                                  : 'hover:bg-slate-50/60'
+                              }
+                            >
                               <td className="px-3 py-2.5" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>
                                 <div className="font-semibold text-slate-900">
                                   {lg.staffCode} — {lg.fullName}
                                 </div>
-                                <div className="text-[11px] text-slate-500">{lg.departmentName || '—'}</div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                                  <span>{lg.departmentName || '—'}</span>
+                                  {lg.contractScope && (
+                                    <span
+                                      className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                        lg.contractScope in CONTRACT_SCOPE_BADGE_CLS
+                                          ? CONTRACT_SCOPE_BADGE_CLS[lg.contractScope as ContractLeaveScope]
+                                          : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                      }`}
+                                    >
+                                      {contractScopeLabelVi(lg.contractScope)}
+                                    </span>
+                                  )}
+                                </div>
+                                {lg.isAnnualLeaveEligible === false && (
+                                  <div className="mt-0.5 text-[10px] font-medium text-amber-700">
+                                    Không áp dụng quỹ phép năm
+                                  </div>
+                                )}
                               </td>
                               <td className="px-3 py-2.5" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>
                                 <span className="font-medium text-slate-700">
@@ -1784,6 +1889,12 @@ export default function LaborPolicyPage() {
                       payerType: p,
                       benefitRatePercent:
                         p === 'unpaid' ? 0 : p === 'social_insurance' && editingRule.leaveTypeCode === 'sick' ? 75 : 100,
+                      applicableContractScopes:
+                        isNewSubRule && p === 'social_insurance'
+                          ? 'official_longterm'
+                          : isNewSubRule && p === 'unpaid'
+                          ? 'all'
+                          : editingRule.applicableContractScopes,
                     });
                   }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2"
@@ -1885,9 +1996,69 @@ export default function LaborPolicyPage() {
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2"
                 >
-                  <option value="working_days">Ngày làm việc (Trừ Chủ nhật & Lễ Tết)</option>
-                  <option value="calendar_days">Ngày dương lịch (Tính cả Lễ Tết & Chủ nhật)</option>
+                  <option value="working_days">Ngày làm việc (T2–CN, trừ Lễ Tết)</option>
+                  <option value="calendar_days">Ngày dương lịch (Tính cả Lễ Tết)</option>
                 </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Nhóm hợp đồng được phép áp dụng *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingRule({
+                        ...editingRule,
+                        applicableContractScopes:
+                          editingRule.applicableContractScopes === 'all' ? 'official_longterm' : 'all',
+                      })
+                    }
+                    className="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer"
+                  >
+                    {editingRule.applicableContractScopes === 'all'
+                      ? 'Chỉ chọn Chính thức dài hạn'
+                      : 'Chọn tất cả (4 nhánh)'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                  {CONTRACT_LEAVE_SCOPE_OPTIONS.map((opt) => {
+                    const selectedScopes = parseContractScopes(editingRule.applicableContractScopes);
+                    const checked = selectedScopes.includes(opt.code);
+                    const isLastChecked = checked && selectedScopes.length === 1;
+                    return (
+                      <label
+                        key={opt.code}
+                        className={`flex items-center gap-2 text-xs text-slate-800 ${isLastChecked ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}`}
+                        title={isLastChecked ? 'Phải chọn ít nhất 1 nhóm hợp đồng' : undefined}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isLastChecked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...selectedScopes, opt.code]
+                              : selectedScopes.filter((s) => s !== opt.code);
+                            if (next.length === 0) return;
+                            setEditingRule({
+                              ...editingRule,
+                              applicableContractScopes: serializeContractScopes(next),
+                            });
+                          }}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {editingRule.payerType === 'social_insurance' &&
+                  parseContractScopes(editingRule.applicableContractScopes).some((s) => s !== 'official_longterm') && (
+                    <p className="mt-1.5 text-[11px] font-medium text-amber-700">
+                      ⚠️ Lưu ý: Các nhóm Thử việc, Bán thời gian/CTV và Thực tập sinh không thuộc diện đóng BHXH bắt buộc tại phòng khám.
+                    </p>
+                  )}
               </div>
 
               <div>
@@ -2024,11 +2195,21 @@ export default function LaborPolicyPage() {
               <span>
                 <strong className="font-semibold">Thông báo cho nhân sự bị ảnh hưởng khi lưu</strong>
                 <span className="block text-[11px] text-teal-800 mt-0.5">
+                  Gửi thông báo in-app tới nhân sự đang hoạt động khớp{' '}
                   {editingRule.applicableGender === 'female'
-                    ? 'Chỉ gửi thông báo in-app tới nhân sự nữ đang hoạt động.'
+                    ? 'giới tính Nữ'
                     : editingRule.applicableGender === 'male'
-                    ? 'Chỉ gửi thông báo in-app tới nhân sự nam đang hoạt động.'
-                    : 'Gửi thông báo in-app tới toàn bộ nhân sự đang hoạt động (bỏ chọn nếu bạn đang chỉnh sửa liên tiếp nhiều mục).'}
+                    ? 'giới tính Nam'
+                    : 'mọi giới tính'}{' '}
+                  và phạm vi hợp đồng:{' '}
+                  <strong>
+                    {!editingRule.applicableContractScopes || editingRule.applicableContractScopes === 'all'
+                      ? 'Tất cả 4 nhánh'
+                      : parseContractScopes(editingRule.applicableContractScopes)
+                          .map((s) => CONTRACT_LEAVE_SCOPE_OPTIONS.find((o) => o.code === s)?.shortLabel || s)
+                          .join(', ')}
+                  </strong>
+                  .
                 </span>
               </span>
             </label>

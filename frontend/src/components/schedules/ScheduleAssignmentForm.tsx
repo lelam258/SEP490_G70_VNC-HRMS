@@ -8,6 +8,24 @@ import SelectOrTextField from '../ui/SelectOrTextField';
 const reasons = ['Phân công lịch làm việc tuần', 'Phân công trực trưa', 'Phân công trực tối', 'Bố trí người thay thế nhân viên nghỉ', 'Hỗ trợ cơ sở thiếu nhân sự', 'Điều chỉnh lịch làm việc'];
 const shiftHints: Record<string, string> = { morning: 'Giờ theo mùa', noon: 'Sau ca sáng – 13:30', afternoon: '13:30–17:00', evening: '17:00–19:00 dự kiến' };
 
+function leaveBlocksShift(halfDaySession: string | null | undefined, shift: string): boolean {
+  const sess = (halfDaySession || 'full').trim().toLowerCase();
+  if (sess === 'morning') return shift === 'morning';
+  if (sess === 'afternoon') return shift === 'afternoon' || shift === 'evening';
+  return true;
+}
+
+function formatLeaveSession(halfDaySession: string | null | undefined): string {
+  const sess = (halfDaySession || 'full').trim().toLowerCase();
+  if (sess === 'morning') return 'Ca sáng';
+  if (sess === 'afternoon') return 'Ca chiều';
+  return 'Cả ngày';
+}
+
+function formatLeaveRange(startDate: string, endDate: string): string {
+  return startDate === endDate ? shortDate(startDate, true) : `${shortDate(startDate)}–${shortDate(endDate, true)}`;
+}
+
 export default function ScheduleAssignmentForm({ date, options, existing, slot, initialFacilityId = '', initialDepartmentId = '', now, busy, error, onSave, onClose }: {
   date: string; options: ScheduleOptions; existing?: ScheduleRow; slot?: { date: string; shift: string };
   initialFacilityId?: string; initialDepartmentId?: string;
@@ -40,12 +58,15 @@ export default function ScheduleAssignmentForm({ date, options, existing, slot, 
   const previewReady = !!availability && availability.staffId === form.staffId && availability.monday === monday;
   const existingAssignments = previewReady ? availability.assignments.filter(item => dates.includes(item.date)) : [];
   const approvedLeave = previewReady ? availability.leave.filter(leave => dates.some(day => day >= leave.startDate && day <= leave.endDate)) : [];
+  const pendingLeave = previewReady ? (availability.pendingLeave || []).filter(leave => dates.some(day => day >= leave.startDate && day <= leave.endDate)) : [];
+  const blockingLeave = approvedLeave.filter(leave => chosenShifts.some(shift => leaveBlocksShift(leave.halfDaySession, shift)));
   const duplicate = existingAssignments.some(item => chosenShifts.includes(item.shift));
   const crossFacility = !!form.facilityId && existingAssignments.some(item => item.facilityId !== form.facilityId);
   const timeError = (existing && !canChangeShift(existing.assignment.date, existing.assignment.shift, now))
     || dates.some(day => chosenShifts.some(shift => !canChangeShift(day, shift, now)))
     ? 'Trong tuần làm việc, cả ca cũ và ca mới bị ảnh hưởng phải bắt đầu ít nhất 24 giờ sau khi lưu.' : '';
-  const conflictError = approvedLeave.length ? 'Nhân viên đã có nghỉ phép được duyệt trong ngày được chọn.'
+  const conflictError = blockingLeave.length
+    ? `Nhân viên đã có nghỉ phép được duyệt trùng ca (${blockingLeave.map(l => `${formatLeaveRange(l.startDate, l.endDate)} · ${formatLeaveSession(l.halfDaySession)}`).join('; ')}).`
     : duplicate ? 'Nhân viên đã có phân công trong ngày và ca được chọn.' : '';
   const inactiveFacility = options.facilities.find(item => item.id === form.facilityId)?.status === 'inactive';
   const blocked = busy || !validSelection || count === 0 || !!timeError || !!conflictError || inactiveFacility || !previewReady;
@@ -101,9 +122,10 @@ export default function ScheduleAssignmentForm({ date, options, existing, slot, 
         <h3>Lịch và nghỉ phép trong ngày được chọn</h3>
         {availabilityError ? <p className="alert error" role="alert">{availabilityError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Thử lại</button></p>
           : !previewReady ? <p role="status">Đang kiểm tra lịch và nghỉ phép…</p>
-          : <>{existingAssignments.length === 0 && approvedLeave.length === 0 && <p>Chưa có phân công hoặc nghỉ phép được duyệt.</p>}
+          : <>{existingAssignments.length === 0 && approvedLeave.length === 0 && pendingLeave.length === 0 && <p>Chưa có phân công hoặc nghỉ phép trong ngày được chọn.</p>}
             {existingAssignments.map(item => <p key={item.id}>{shortDate(item.date)} · {shiftNames[item.shift]} · {item.facility}</p>)}
-            {approvedLeave.map((leave, index) => <p key={index}>Nghỉ phép đã duyệt: {shortDate(leave.startDate)}–{shortDate(leave.endDate, true)}</p>)}
+            {approvedLeave.map((leave, index) => <p key={`app-${index}`}>Nghỉ phép đã duyệt ({formatLeaveSession(leave.halfDaySession)}): {formatLeaveRange(leave.startDate, leave.endDate)}</p>)}
+            {pendingLeave.map((leave, index) => <p key={`pen-${index}`}>Đơn nghỉ chờ duyệt ({formatLeaveSession(leave.halfDaySession)}): {formatLeaveRange(leave.startDate, leave.endDate)} — lưu ý tránh trùng ca khi được duyệt.</p>)}
             {conflictError && <p className="alert error" role="alert">{conflictError}</p>}
             {crossFacility && <p>Có phân công tại cơ sở khác trong cùng ngày. Cần ghi xác nhận điều chuyển và giải thích thời gian di chuyển.</p>}</>}
       </section>}

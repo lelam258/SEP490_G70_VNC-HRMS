@@ -488,7 +488,14 @@ public sealed class AttendanceImportService(AppDbContext db, AttendanceAccess ac
             catch (AppException error) { Error("invalid_time", error.Message); continue; }
             if (pairs.Max(x => x.Out) > access.Now.ToOffset(TimeSpan.FromHours(7)).DateTime) { Error("future_time", "Giờ chấm công thực tế chưa diễn ra."); continue; }
             if (existing.Contains((person.StaffId, date, row.ShiftType))) { Error("existing_record", "Ngày và ca đã có bản ghi. Dùng luồng đối chiếu; không ghi đè dữ liệu hiện có.", "duplicate"); continue; }
-            if (leaveByStaff[person.StaffId].Any(x => x.StartDate <= date && x.EndDate >= date)) { Error("leave_conflict", "Ngày công trùng nghỉ phép đã được duyệt; cần đối chiếu với quản lý."); continue; }
+            var dayLeaves = leaveByStaff[person.StaffId].Where(x => x.StartDate <= date && x.EndDate >= date).ToArray();
+            var (mornStart, mornEnd) = ScheduleRules.Hours(date, "morning");
+            var (aftStart, aftEnd) = ScheduleRules.Hours(date, "afternoon");
+            bool hasLeaveConflict = dayLeaves.Any(lv =>
+                lv.HalfDaySession == "full"
+                || (lv.HalfDaySession == "morning" && pairs.Any(p => p.In < date.ToDateTime(mornEnd) && p.Out > date.ToDateTime(mornStart)))
+                || (lv.HalfDaySession == "afternoon" && pairs.Any(p => p.In < date.ToDateTime(aftEnd) && p.Out > date.ToDateTime(aftStart))));
+            if (hasLeaveConflict) { Error("leave_conflict", "Ngày/buổi công trùng nghỉ phép đã được duyệt; cần đối chiếu với quản lý."); continue; }
             if (duplicates.Contains((person.StaffId, date, row.ShiftType))) { Error("duplicate_file", "Có nhiều dòng cho cùng nhân viên, ngày và ca. Đối chiếu nguồn rồi chủ động loại dòng thừa; hệ thống không tự chọn dòng đầu tiên.", "duplicate"); continue; }
             var dayPlans = plansByDay[(person.StaffId, date)].ToArray();
             var candidateShifts = row.ShiftType == "main" ? new[] { "morning", "afternoon" } : [row.ShiftType];

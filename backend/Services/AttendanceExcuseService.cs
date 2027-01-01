@@ -108,14 +108,16 @@ public sealed class AttendanceExcuseService(
     public async Task<AttendanceExcuseItemDto> CreateMyExcuseAsync(Guid userId, CreateAttendanceExcuseForm form, CancellationToken ct)
     {
         var today = TimeHelper.TodayInVietnam();
-        var monthStr = today.ToString("yyyy-MM");
-        var monthStart = new DateOnly(today.Year, today.Month, 1);
-        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
-
-        if (form.ExcuseDate.HasValue && form.ExcuseDate.Value != today)
+        var targetDate = form.ExcuseDate ?? today;
+        // Linh hoạt cho phép nộp trước 1 ngày, trong ngày hoặc nộp bù 1 ngày sau khi phát sinh sự cố.
+        if (targetDate < today.AddDays(-1) || targetDate > today.AddDays(1))
         {
-            throw new AppException(400, $"Đơn xin phép đi muộn / về sớm bắt buộc phải gửi đúng trong ngày phát sinh ({today:dd/MM/yyyy}).");
+            throw new AppException(400, $"Đơn xin phép đi muộn / về sớm chỉ áp dụng trong khoảng từ {today.AddDays(-1):dd/MM/yyyy} đến {today.AddDays(1):dd/MM/yyyy}.");
         }
+
+        var monthStr = targetDate.ToString("yyyy-MM");
+        var monthStart = new DateOnly(targetDate.Year, targetDate.Month, 1);
+        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
 
         var excuseType = (form.ExcuseType ?? "").Trim().ToLowerInvariant();
         if (excuseType is not ("late" or "early" or "both"))
@@ -137,37 +139,37 @@ public sealed class AttendanceExcuseService(
             throw new AppException(400, "Vui lòng nhập lý do xin phép (từ 5 đến 500 ký tự).");
         }
 
-        // Pre-validate staff & today's published schedule before uploading proof image
+        // Pre-validate staff & targetDate's published schedule before uploading proof image
         var preStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, ct)
             ?? throw new AppException(404, "Tài khoản chưa liên kết hồ sơ nhân viên.");
 
-        var (todayShifts, scheduledFacilityId, hasFullDayLeave) = await GetTodayMainScheduleAsync(preStaff.StaffId, today, ct);
+        var (dayShifts, scheduledFacilityId, hasFullDayLeave) = await GetTodayMainScheduleAsync(preStaff.StaffId, targetDate, ct);
         if (hasFullDayLeave)
         {
-            throw new AppException(400, $"Hôm nay ({today:dd/MM/yyyy}) bạn đang có đơn nghỉ phép cả ngày đã được duyệt, không cần nộp đơn xin đi muộn / về sớm.");
+            throw new AppException(400, $"Ngày {targetDate:dd/MM/yyyy} bạn đang có đơn nghỉ phép cả ngày đã được duyệt, không cần nộp đơn xin đi muộn / về sớm.");
         }
-        if (todayShifts.Length == 0)
+        if (dayShifts.Length == 0)
         {
-            throw new AppException(400, $"Hôm nay ({today:dd/MM/yyyy}) bạn không có lịch làm việc ca chính đã công bố nên không thể nộp đơn xin phép đi muộn / về sớm.");
+            throw new AppException(400, $"Ngày {targetDate:dd/MM/yyyy} bạn không có lịch làm việc ca chính đã công bố nên không thể nộp đơn xin phép đi muộn / về sớm.");
         }
-        bool hasMorning = todayShifts.Contains("morning", StringComparer.OrdinalIgnoreCase);
-        bool hasAfternoon = todayShifts.Contains("afternoon", StringComparer.OrdinalIgnoreCase);
+        bool hasMorning = dayShifts.Contains("morning", StringComparer.OrdinalIgnoreCase);
+        bool hasAfternoon = dayShifts.Contains("afternoon", StringComparer.OrdinalIgnoreCase);
         if (shiftSession == "morning" && !hasMorning)
         {
-            throw new AppException(400, $"Hôm nay ({today:dd/MM/yyyy}) bạn không có lịch làm việc Ca sáng.");
+            throw new AppException(400, $"Ngày {targetDate:dd/MM/yyyy} bạn không có lịch làm việc Ca sáng.");
         }
         if (shiftSession == "afternoon" && !hasAfternoon)
         {
-            throw new AppException(400, $"Hôm nay ({today:dd/MM/yyyy}) bạn không có lịch làm việc Ca chiều.");
+            throw new AppException(400, $"Ngày {targetDate:dd/MM/yyyy} bạn không có lịch làm việc Ca chiều.");
         }
         if (shiftSession == "full_day" && (!hasMorning || !hasAfternoon))
         {
             var onlyLabel = hasMorning ? "Ca sáng" : "Ca chiều";
-            throw new AppException(400, $"Hôm nay ({today:dd/MM/yyyy}) bạn chỉ có lịch làm việc {onlyLabel}, vui lòng chọn đúng ca áp dụng.");
+            throw new AppException(400, $"Ngày {targetDate:dd/MM/yyyy} bạn chỉ có lịch làm việc {onlyLabel}, vui lòng chọn đúng ca áp dụng.");
         }
 
         var proofUrl = await UploadProofImageAsync(form.ProofImage, ct);
-        var limit = await GetMonthlyLimitAsync(today, ct);
+        var limit = await GetMonthlyLimitAsync(targetDate, ct);
 
         await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
 
@@ -179,14 +181,14 @@ public sealed class AttendanceExcuseService(
             throw new AppException(400, "Hồ sơ nhân viên đang ngừng hoạt động, không thể gửi đơn xin phép.");
         }
 
-        if (today < staff.DateJoined || (staff.DateLeft.HasValue && today > staff.DateLeft.Value))
+        if (targetDate < staff.DateJoined || (staff.DateLeft.HasValue && targetDate > staff.DateLeft.Value))
         {
             throw new AppException(400, "Ngày gửi đơn nằm ngoài thời gian công tác của nhân viên.");
         }
 
         if (await IsMonthLockedAsync(monthStr, ct))
         {
-            throw new AppException(409, $"Kỳ lương tháng {monthStr} đã chốt khóa sổ, không thể gửi thêm đơn xin phép.");
+            throw new AppException(409, $"Bảng công / kỳ lương tháng {monthStr} đã chốt khóa sổ, không thể gửi thêm đơn xin phép.");
         }
 
         var existingInMonth = await db.AttendanceExcuseRequests.AsNoTracking()
@@ -195,13 +197,13 @@ public sealed class AttendanceExcuseService(
 
         if (existingInMonth.Count >= limit)
         {
-            throw new AppException(400, $"Bạn đã sử dụng hết {limit}/{limit} lượt xin phép đi muộn / về sớm trong tháng {today:MM/yyyy}. Hạn mức sẽ tự động làm mới vào ngày 01 tháng sau.");
+            throw new AppException(400, $"Bạn đã sử dụng hết {limit}/{limit} lượt xin phép đi muộn / về sớm trong tháng {targetDate:MM/yyyy}. Hạn mức sẽ tự động làm mới vào ngày 01 tháng sau.");
         }
 
-        var existingToday = existingInMonth.Where(x => x.ExcuseDate == today).ToList();
-        if (existingToday.Any(x => x.ExcuseType == "both" || excuseType == "both" || string.Equals(x.ExcuseType, excuseType, StringComparison.OrdinalIgnoreCase)))
+        var existingOnDate = existingInMonth.Where(x => x.ExcuseDate == targetDate).ToList();
+        if (existingOnDate.Any(x => x.ExcuseType == "both" || excuseType == "both" || string.Equals(x.ExcuseType, excuseType, StringComparison.OrdinalIgnoreCase)))
         {
-            throw new AppException(409, "Bạn đã gửi đơn xin phép đi muộn / về sớm loại này trong ngày hôm nay.");
+            throw new AppException(409, $"Bạn đã gửi đơn xin phép đi muộn / về sớm loại này cho ngày {targetDate:dd/MM/yyyy}.");
         }
 
         Guid? facilityId = scheduledFacilityId;
@@ -213,7 +215,7 @@ public sealed class AttendanceExcuseService(
             StaffId = staff.StaffId,
             DepartmentId = staff.DepartmentId,
             FacilityId = facilityId,
-            ExcuseDate = today,
+            ExcuseDate = targetDate,
             ExcuseType = excuseType,
             ShiftSession = shiftSession,
             Reason = reason,
@@ -296,16 +298,21 @@ public sealed class AttendanceExcuseService(
         var pageRows = allMatching.Skip((page - 1) * pageSize).Take(pageSize).ToList();
 
         var items = await MapItemsAsync(pageRows, start, end, limit, ct);
-        var currentMonthStr = today.ToString("yyyy-MM");
-        var isCurrentMonth = string.Equals(month, currentMonthStr, StringComparison.Ordinal);
-        var payrollLocked = await IsMonthLockedAsync(month, ct);
-        var canReviewMonth = isCurrentMonth && !payrollLocked;
-        string? reviewLockReason = !isCurrentMonth
-            ? $"Chỉ được hậu kiểm đơn trong tháng hiện tại ({today:MM/yyyy}). Các đơn thuộc tháng {month} đã tự động khóa."
-            : payrollLocked
-                ? $"Kỳ lương tháng {month} đã chốt khóa sổ, không thể thay đổi trạng thái đơn."
-                : null;
+        var monthLocked = await IsMonthLockedAsync(month, ct);
+        var canReviewMonth = !monthLocked;
+        string? reviewLockReason = monthLocked
+            ? $"Bảng công / kỳ lương tháng {month} đã chốt khóa sổ, không thể thay đổi trạng thái đơn."
+            : null;
         return new AttendanceExcuseListDto(month, limit, total, page, pageSize, recordedCount, invalidatedCount, items, canReviewMonth, reviewLockReason);
+    }
+
+    public async Task<Guid?> ResolveDepartmentManagerScopeAsync(Guid userId, CancellationToken ct)
+    {
+        var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId, ct);
+        if (staff is null) return null;
+        var dept = await db.Departments.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.ManagerId == staff.StaffId && d.Status == "active", ct);
+        return dept?.DepartmentId;
     }
 
     public async Task<AttendanceExcuseItemDto> ReviewAsync(
@@ -331,16 +338,10 @@ public sealed class AttendanceExcuseService(
         var entity = await db.AttendanceExcuseRequests.FirstOrDefaultAsync(x => x.ExcuseId == excuseId, ct)
             ?? throw new AppException(404, "Không tìm thấy đơn xin phép đi muộn / về sớm.");
 
-        var today = TimeHelper.TodayInVietnam();
-        if (entity.ExcuseDate.Year != today.Year || entity.ExcuseDate.Month != today.Month)
-        {
-            throw new AppException(409, $"Chỉ được phép hậu kiểm các đơn trong tháng hiện tại ({today:MM/yyyy}). Đơn tháng {entity.ExcuseDate:MM/yyyy} đã tự động khóa.");
-        }
-
         var payMonth = entity.ExcuseDate.ToString("yyyy-MM");
         if (await IsMonthLockedAsync(payMonth, ct))
         {
-            throw new AppException(409, $"Kỳ lương tháng {payMonth} đã chốt khóa sổ, không thể thay đổi trạng thái đơn xin phép.");
+            throw new AppException(409, $"Bảng công / kỳ lương tháng {payMonth} đã chốt khóa sổ, không thể thay đổi trạng thái đơn xin phép.");
         }
 
         var oldStatus = entity.Status;
@@ -421,8 +422,14 @@ public sealed class AttendanceExcuseService(
     }
 
     private async Task<bool> IsMonthLockedAsync(string payMonth, CancellationToken ct)
-        => await db.PayrollLocks.AsNoTracking()
-            .AnyAsync(l => l.PayMonth == payMonth && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported"), ct);
+    {
+        var payrollLocked = await db.PayrollLocks.AsNoTracking()
+            .AnyAsync(l => l.PayMonth == payMonth
+                && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported" || l.Status == "paid"), ct);
+        if (payrollLocked) return true;
+        return await db.MonthlyTimesheets.AsNoTracking()
+            .AnyAsync(t => t.PayMonth == payMonth && (t.Status == "locked" || t.Status == "confirmed"), ct);
+    }
 
     private async Task<string> UploadProofImageAsync(IFormFile? file, CancellationToken ct)
     {

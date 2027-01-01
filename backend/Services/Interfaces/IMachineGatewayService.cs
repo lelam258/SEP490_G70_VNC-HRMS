@@ -7,7 +7,8 @@ public interface IMachineGatewayService
     Task<SimulatorDashboardResponseDto> GetSimulatorDashboardAsync(
         Guid? facilityId,
         Guid? departmentId,
-        CancellationToken ct);
+        bool includeApiKey = false,
+        CancellationToken ct = default);
 
     Task<MachinePreCheckResultDto> PreCheckAsync(
         string machineApiKey,

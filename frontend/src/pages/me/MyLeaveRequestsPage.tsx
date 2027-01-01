@@ -333,13 +333,26 @@ export default function MyLeaveRequestsPage() {
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 text-xs">
               <div className="text-slate-600 font-medium">Quỹ phép năm {quotaSummary.year}</div>
-              <div className="mt-0.5 text-base font-bold text-teal-900">
-                Còn {Math.max(0, quotaSummary.remainingDays)} / {quotaSummary.totalEntitlementDays} ngày
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                Chuẩn: {quotaSummary.proratedBaseDays} · Thâm niên: +{quotaSummary.seniorityBonusDays}
-                {quotaSummary.carryOverDays > 0 ? ` · Bảo lưu: +${quotaSummary.carryOverDays}` : ''}
-              </div>
+              {quotaSummary.isAnnualLeaveEligible === false ? (
+                <>
+                  <div className="mt-0.5 text-sm font-bold text-slate-700">
+                    Chưa áp dụng phép năm
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {quotaSummary.ineligibleReason || 'Chỉ áp dụng cho hợp đồng chính thức dài hạn.'}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mt-0.5 text-base font-bold text-teal-900">
+                    Còn {Math.max(0, quotaSummary.remainingDays)} / {quotaSummary.totalEntitlementDays} ngày
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Chuẩn: {quotaSummary.proratedBaseDays} · Thâm niên: +{quotaSummary.seniorityBonusDays}
+                    {quotaSummary.carryOverDays > 0 ? ` · Bảo lưu: +${quotaSummary.carryOverDays}` : ''}
+                  </div>
+                </>
+              )}
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
               <div className="text-slate-600 font-medium">Phép năm đã dùng / chờ duyệt</div>
@@ -347,7 +360,7 @@ export default function MyLeaveRequestsPage() {
                 {quotaSummary.usedApprovedDays} đã duyệt · {quotaSummary.pendingDays} chờ duyệt
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                Tự động trừ Chủ nhật & ngày Lễ, Tết
+                Phòng khám làm cả tuần (T2–CN), tự động trừ ngày Lễ, Tết
               </div>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">

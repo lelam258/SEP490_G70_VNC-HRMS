@@ -7,11 +7,12 @@ import Icon from '../../components/ui/Icon';
 import AttendancePenaltyDropdownRow from '../../components/payroll/AttendancePenaltyDropdownRow';
 import Modal from '../../components/ui/Modal';
 import { payrollPeriodApi } from '../../services/payrollPeriodApi';
-import type {
-  PayrollPeriodDetail,
-  PayslipDetail,
-  PayslipReviewStatus,
-  PayslipSummaryItem,
+import {
+  getContractScopeLabel,
+  type PayrollPeriodDetail,
+  type PayslipDetail,
+  type PayslipReviewStatus,
+  type PayslipSummaryItem,
 } from '../../types/payrollPeriod';
 import { contractTypeLabel } from '../../types/contract';
 import {
@@ -1864,12 +1865,13 @@ export default function PayrollPeriodDetailPage() {
                     <strong className="text-sm font-bold text-rose-800 block mt-0.5 tabular-nums">
                       {formatVnd(
                         payslipDetail.insuranceDeduction +
-                        Math.max(payslipDetail.otherDeduction, payslipDetail.unionFeeDeduction) +
+                        payslipDetail.unionFeeDeduction +
+                        Math.max(0, payslipDetail.otherDeduction) +
                         payslipDetail.taxDeduction
                       )}
                     </strong>
                     <span className="text-[10px] text-rose-600/90">
-                      {payslipDetail.otherDeduction > payslipDetail.unionFeeDeduction
+                      {payslipDetail.otherDeduction > 0
                         ? 'BHXH, CĐ, Thuế & Phạt'
                         : 'BHXH, Công đoàn & Thuế'}
                     </span>
@@ -1896,6 +1898,22 @@ export default function PayrollPeriodDetailPage() {
                         {payslipDetail.positionName || '—'} · {payslipDetail.contractCode || 'Chưa có'}
                       </strong>
                     </div>
+                    {getContractScopeLabel(payslipDetail.contractScope) && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Nhánh hợp đồng:</span>
+                        <strong className="text-teal-800 text-right">
+                          {getContractScopeLabel(payslipDetail.contractScope)}
+                        </strong>
+                      </div>
+                    )}
+                    {payslipDetail.contractTransitionNote && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500 shrink-0">Chuyển đổi kỳ:</span>
+                        <strong className="text-teal-800 text-right">
+                          {payslipDetail.contractTransitionNote}
+                        </strong>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Hình thức trả lương:</span>
                       <strong className="text-slate-800 text-right">
@@ -2057,27 +2075,35 @@ export default function PayrollPeriodDetailPage() {
                         )}
 
                         <div className="pt-2 border-t border-slate-200 space-y-1 text-[11px] text-slate-600">
-                          <div className="flex justify-between">
-                            <span>Giảm trừ bản thân:</span>
-                            <span className="tabular-nums">{formatVnd(payslipDetail.personalDeduction)}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Giảm trừ người phụ thuộc ({payslipDetail.dependentCount}):</span>
-                            <span className="tabular-nums">{formatVnd(payslipDetail.dependentDeduction)}</span>
-                          </div>
+                          {payslipDetail.taxMethod !== 'flat_10' && (
+                            <>
+                              <div className="flex justify-between">
+                                <span>Giảm trừ bản thân:</span>
+                                <span className="tabular-nums">{formatVnd(payslipDetail.personalDeduction)}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Giảm trừ người phụ thuộc ({payslipDetail.dependentCount}):</span>
+                                <span className="tabular-nums">{formatVnd(payslipDetail.dependentDeduction)}</span>
+                              </div>
+                            </>
+                          )}
                           <div className="flex justify-between font-medium text-slate-800">
-                            <span>Thu nhập tính thuế:</span>
+                            <span>{payslipDetail.taxMethod === 'flat_10' ? 'Thu nhập chịu thuế 10%:' : 'Thu nhập tính thuế:'}</span>
                             <span className="tabular-nums">{formatVnd(payslipDetail.taxableIncome)}</span>
                           </div>
                         </div>
 
                         {payslipDetail.taxBrackets.length > 0 && (
                           <div className="mt-2 p-2 rounded-lg bg-white border border-slate-200 text-[11px] space-y-1">
-                            <div className="font-semibold text-slate-700">Chi tiết thuế theo bậc:</div>
+                            <div className="font-semibold text-slate-700">
+                              {payslipDetail.taxMethod === 'flat_10' ? 'Chi tiết khấu trừ thuế 10%:' : 'Chi tiết thuế theo bậc:'}
+                            </div>
                             {payslipDetail.taxBrackets.map((b) => (
                               <div key={b.bracketIndex} className="flex justify-between text-slate-600">
                                 <span>
-                                  Bậc {b.bracketIndex} ({b.rangeText} · {b.ratePercent}%):
+                                  {payslipDetail.taxMethod === 'flat_10'
+                                    ? `${b.rangeText} · ${b.ratePercent}%:`
+                                    : `Bậc ${b.bracketIndex} (${b.rangeText} · ${b.ratePercent}%):`}
                                 </span>
                                 <span className="font-medium text-slate-800 tabular-nums">{formatVnd(b.taxAmount)}</span>
                               </div>
@@ -2097,7 +2123,8 @@ export default function PayrollPeriodDetailPage() {
                         <span className="text-rose-700 tabular-nums">
                           {formatVnd(
                             payslipDetail.insuranceDeduction +
-                            Math.max(payslipDetail.otherDeduction, payslipDetail.unionFeeDeduction) +
+                            payslipDetail.unionFeeDeduction +
+                            Math.max(0, payslipDetail.otherDeduction) +
                             payslipDetail.taxDeduction
                           )}
                         </span>

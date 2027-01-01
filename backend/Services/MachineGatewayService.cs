@@ -1,6 +1,7 @@
 using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.DTOs.Payroll;
 using Vnc.HRMS.Models;
@@ -16,7 +17,8 @@ public sealed class MachineGatewayService(
     IUnitOfWork unitOfWork,
     IAuditLogHelper auditHelper,
     IProcedureMachineCatalogService machineCatalog,
-    IProcedureSessionNotifier notifier) : IMachineGatewayService
+    IProcedureSessionNotifier notifier,
+    IHostEnvironment? hostEnvironment = null) : IMachineGatewayService
 {
     private static DateTime NowVn() => DateTime.UtcNow.AddHours(7);
 
@@ -52,7 +54,8 @@ public sealed class MachineGatewayService(
     public async Task<SimulatorDashboardResponseDto> GetSimulatorDashboardAsync(
         Guid? facilityId,
         Guid? departmentId,
-        CancellationToken ct)
+        bool includeApiKey = false,
+        CancellationToken ct = default)
     {
         var utcNow = DateTime.UtcNow;
         var todayVn = DateOnly.FromDateTime(NowVn());
@@ -105,7 +108,7 @@ public sealed class MachineGatewayService(
             return new ProcedureLookupDepartmentDto(d.DepartmentId, d.DeptCode, d.Name, assigned);
         }).ToList();
 
-        var machines = await machineCatalog.ListAsync(facilityId, departmentId, null, null, includeApiKey: true, ct);
+        var machines = await machineCatalog.ListAsync(facilityId, departmentId, null, null, includeApiKey: includeApiKey, ct);
 
         // Slips ready to be loaded onto a machine: verified, not manual, date <= todayVn, and no active session yet
         var activeSessionSlipIds = (await db.ProcedureExecutionSessions.AsNoTracking()
@@ -694,6 +697,11 @@ public sealed class MachineGatewayService(
         MachineChangeTimeScaleRequest request,
         CancellationToken ct)
     {
+        if (request.TimeScale > 1 && hostEnvironment is not null && !hostEnvironment.IsDevelopment())
+        {
+            throw new AppException(403, "Chỉ cho phép tăng tốc mô phỏng (TimeScale > 1x) trong môi trường thử nghiệm/phát triển.");
+        }
+
         await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
 
         var machine = await RequireMachineByKeyAsync(machineApiKey, ct);

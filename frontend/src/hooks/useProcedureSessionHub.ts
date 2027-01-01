@@ -41,15 +41,11 @@ export function useProcedureSessionHub({
     let cancelled = false;
     setStatus('connecting');
 
-    const hubUrl = simulatorRoom
-      ? '/hubs/procedure-sessions?mode=simulator'
-      : '/hubs/procedure-sessions';
+    const hubUrl = '/hubs/procedure-sessions';
 
     const builder = new signalR.HubConnectionBuilder()
       .withUrl(hubUrl, {
-        accessTokenFactory: simulatorRoom
-          ? undefined
-          : () => useAuthStore.getState().session?.accessToken || '',
+        accessTokenFactory: () => useAuthStore.getState().session?.accessToken || '',
       })
       .withAutomaticReconnect([0, 2000, 5000, 10000, 15000])
       .configureLogging(signalR.LogLevel.Warning);

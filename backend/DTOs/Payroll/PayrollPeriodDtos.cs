@@ -158,7 +158,11 @@ public sealed record PayslipDetailDto(
     List<PayslipAllowanceItemDto>? OvertimeItems = null,
     Guid? SiteId = null,
     string? SiteCode = null,
-    string? SiteName = null
+    string? SiteName = null,
+    string? EmploymentGroup = null,
+    string? ContractScope = null,
+    string? ContractTransitionNote = null,
+    bool InquiryOpen = false
 );
 
 public sealed record ReviewPayslipRequest(

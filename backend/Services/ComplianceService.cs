@@ -7,6 +7,7 @@ using Vnc.HRMS.Persistence;
 using Vnc.HRMS.Repositories;
 using Vnc.HRMS.Repositories.Interfaces;
 using Vnc.HRMS.Security;
+using Vnc.HRMS.Services.Rules;
 
 namespace Vnc.HRMS.Services;
 
@@ -161,7 +162,7 @@ public sealed class ComplianceService(
 
         // Resolve position and contract type for every staff member
         var staffPositionMap = new Dictionary<Guid, string>();
-        var staffContractTypeMap = new Dictionary<Guid, string?>();
+        var staffLatestContractMap = new Dictionary<Guid, Contract?>();
         var positionSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Doctor",
@@ -189,7 +190,7 @@ public sealed class ComplianceService(
             var latestContract = contractsByStaff[s.StaffId]
                 .FirstOrDefault(c => string.Equals(c.Status, "active", StringComparison.OrdinalIgnoreCase))
                 ?? contractsByStaff[s.StaffId].FirstOrDefault();
-            staffContractTypeMap[s.StaffId] = latestContract?.ContractType;
+            staffLatestContractMap[s.StaffId] = latestContract;
         }
 
         var positionOptions = positionSet
@@ -224,8 +225,8 @@ public sealed class ComplianceService(
             if (!string.IsNullOrWhiteSpace(contractTypeFilter) &&
                 !string.Equals(contractTypeFilter, "all", StringComparison.OrdinalIgnoreCase))
             {
-                var cType = staffContractTypeMap.GetValueOrDefault(s.StaffId);
-                if (!string.Equals(cType, contractTypeFilter, StringComparison.OrdinalIgnoreCase))
+                var latestContract = staffLatestContractMap.GetValueOrDefault(s.StaffId);
+                if (!MatchesContractTypeFilter(latestContract, contractTypeFilter))
                     return false;
             }
 
@@ -282,7 +283,7 @@ public sealed class ComplianceService(
                 s.DepartmentName,
                 staffPositionMap[s.StaffId],
                 s.Status,
-                staffContractTypeMap.GetValueOrDefault(s.StaffId),
+                staffLatestContractMap.GetValueOrDefault(s.StaffId)?.ContractType,
                 staffCerts,
                 cyclesByCert,
                 recordsByCert,
@@ -740,11 +741,32 @@ public sealed class ComplianceService(
 
     private static ComplianceSelectOptionDto[] GetContractTypeOptions() =>
     [
-        new("probation", "Hợp đồng thử việc"),
-        new("fixed_term", "Hợp đồng có thời hạn"),
         new("indefinite", "Hợp đồng vô thời hạn"),
-        new("part_time", "Hợp đồng bán thời gian / CTV")
+        new("fixed_term", "Hợp đồng có thời hạn"),
+        new("probation", "Hợp đồng thử việc"),
+        new("part_time", "Bán thời gian / Chuyên gia / Hợp tác chuyên môn"),
+        new("intern", "Thực tập sinh")
     ];
+
+    private static bool MatchesContractTypeFilter(Contract? contract, string filter)
+    {
+        if (contract is null || string.IsNullOrWhiteSpace(contract.ContractType)) return false;
+        var type = contract.ContractType.Trim();
+        var group = contract.EmploymentGroup ?? ContractRules.DefaultGroup(type);
+        return filter.Trim().ToLowerInvariant() switch
+        {
+            "indefinite" => ContractRules.IsIndefinite(type) || string.Equals(type, "indefinite", StringComparison.OrdinalIgnoreCase),
+            "probation" => ContractRules.IsProbation(type),
+            "fixed_term" => !ContractRules.IsIndefinite(type)
+                && !ContractRules.IsProbation(type)
+                && !string.Equals(type, "indefinite", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(type, ContractRules.PartTime, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(type, ContractRules.Intern, StringComparison.OrdinalIgnoreCase),
+            "part_time" => string.Equals(group, ContractRules.PartTime, StringComparison.OrdinalIgnoreCase),
+            "intern" => string.Equals(group, ContractRules.Intern, StringComparison.OrdinalIgnoreCase),
+            _ => string.Equals(type, filter.Trim(), StringComparison.OrdinalIgnoreCase)
+        };
+    }
 
     private static ComplianceSelectOptionDto[] GetStaffStatusOptions() =>
     [

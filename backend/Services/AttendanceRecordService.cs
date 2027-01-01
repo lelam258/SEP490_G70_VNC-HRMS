@@ -277,14 +277,20 @@ public sealed class AttendanceRecordService(
         }
 
         // A3: Approved leave or other schedule conflict -> flags the record for supervisor review (MSG04, GB-05, GB-07)
-        var hasApprovedLeave = await db.LeaveRequests.AsNoTracking()
-            .AnyAsync(x => x.StaffId == staff.StaffId && x.Status == "approved" && x.StartDate <= request.WorkDate && x.EndDate >= request.WorkDate, ct);
+        var approvedLeavesOnDay = await db.LeaveRequests.AsNoTracking()
+            .Where(x => x.StaffId == staff.StaffId && x.Status == "approved" && x.StartDate <= request.WorkDate && x.EndDate >= request.WorkDate)
+            .Select(x => x.HalfDaySession)
+            .ToArrayAsync(ct);
         var plans = (await imports.PublishedPlans(request.WorkDate, request.WorkDate, ct)).Where(x => x.StaffId == staff.StaffId).ToArray();
         var candidateShifts = shiftType == "main" ? new[] { "morning", "afternoon" } : [shiftType];
         var workedShifts = candidateShifts.Where(shift => {
             var (from, to) = ScheduleRules.Hours(request.WorkDate, shift);
             return pairs.Any(pair => pair.In < request.WorkDate.ToDateTime(to) && pair.Out > request.WorkDate.ToDateTime(from));
         }).ToArray();
+        var hasApprovedLeave = approvedLeavesOnDay.Any(session =>
+            session == "full"
+            || (session == "morning" && workedShifts.Contains("morning"))
+            || (session == "afternoon" && (workedShifts.Contains("afternoon") || workedShifts.Contains("evening"))));
         var matchingPlans = plans.Where(x => candidateShifts.Contains(x.Shift)).ToArray();
         var workedPlans = plans.Where(x => workedShifts.Contains(x.Shift)).ToArray();
 
@@ -727,17 +733,22 @@ public sealed class AttendanceRecordService(
                 : AttendanceRules.WorkHours(pairs, record.WorkDate, record.ShiftType);
 
             // Điều 137 Khoản 2 & 4 BLLĐ 2019: Cộng +1.0h (tối đa 8h) cho mẹ nuôi con <12 tháng hoặc thai phụ tháng 7+ ở khoa nặng nhọc/độc hại.
-            // Không cộng vào ngày đã có đơn nghỉ nửa ngày hoặc ca làm nửa ngày (<= 4.5h) để tránh đẩy 0.5 công lên 1.0 công.
+            // Không cộng vào ngày đã có đơn nghỉ nửa ngày hoặc ca làm nửa ngày (<= 4.75h, gồm ca sáng mùa đông 4.58h) để tránh đẩy 0.5 công lên 1.0 công.
             bool hasHalfDayLeaveToday = leaveRows.Any(l => l.HalfDaySession is "morning" or "afternoon");
             if (policyService is not null
                 && !hasHalfDayLeaveToday
                 && string.Equals(record.ShiftType, "main", StringComparison.OrdinalIgnoreCase)
-                && record.ActualHours is > 4.5m and < 8.0m)
+                && record.ActualHours is > 4.75m and < 8.0m)
             {
                 var article137Tag = await policyService.GetArticle137HourReductionTagAsync(record.StaffId, record.WorkDate, ct);
                 if (!string.IsNullOrWhiteSpace(article137Tag))
                 {
                     record.ActualHours = Math.Min(8.0m, record.ActualHours.Value + 1.0m);
+                    // Miễn giảm tối đa 60 phút đi muộn/về sớm theo Điều 137 BLLĐ 2019 để không phạt oan mẹ nuôi con nhỏ về sớm 1 giờ.
+                    var (adjLate, adjEarly) = AttendancePenaltyRules.ApplyArticle137Allowance(
+                        record.LateMinutes ?? 0, record.EarlyMinutes ?? 0, true);
+                    if (record.LateMinutes.HasValue) record.LateMinutes = adjLate;
+                    if (record.EarlyMinutes.HasValue) record.EarlyMinutes = adjEarly;
                     if (record.ReconcileNote is null || !record.ReconcileNote.Contains(article137Tag, StringComparison.Ordinal))
                     {
                         record.ReconcileNote = string.IsNullOrWhiteSpace(record.ReconcileNote)
@@ -1121,22 +1132,43 @@ public sealed class AttendanceRecordService(
             var personLeaves = leavesByStaff[person.StaffId].ToArray();
             var personPlans = plansByStaff[person.StaffId].ToArray();
 
-            var leaveDates = new HashSet<DateOnly>();
-            var leaveCoveredDates = new HashSet<DateOnly>();
+            var leaveSessionCredited = new HashSet<(DateOnly Date, string Session)>();
+            var leaveCoveredShifts = new HashSet<(DateOnly Date, string Shift)>();
             decimal paidLeaveDays = 0m;
             decimal unpaidLeaveDays = 0m;
             foreach (var lv in personLeaves) {
-                // Phòng khám không trả lương ngày nghỉ: chỉ loại nghỉ cấu hình is_paid = 1 mới là nghỉ có lương.
-                var isPaid = leaveTypes.TryGetValue(lv.LeaveType, out var paidFlag) && paidFlag;
-                // Mọi ngày trong khoảng nghỉ đã duyệt đều không bị coi là vắng mặt so với lịch.
-                for (var d = lv.StartDate < start ? start : lv.StartDate; d <= (lv.EndDate > end ? end : lv.EndDate); d = d.AddDays(1))
-                    leaveCoveredDates.Add(d);
-                // Số ngày nghỉ theo total_days đã đếm theo lịch lúc gửi đơn.
+                var isPaid = !string.IsNullOrWhiteSpace(lv.PayerTypeSnapshot)
+                    ? string.Equals(lv.PayerTypeSnapshot, "employer", StringComparison.OrdinalIgnoreCase)
+                    : (leaveTypes.TryGetValue(lv.LeaveType, out var paidFlag) && paidFlag);
+                var session = (lv.HalfDaySession ?? "full").Trim().ToLowerInvariant();
+                for (var d = lv.StartDate < start ? start : lv.StartDate; d <= (lv.EndDate > end ? end : lv.EndDate); d = d.AddDays(1)) {
+                    if (session == "morning") {
+                        leaveCoveredShifts.Add((d, "morning"));
+                    } else if (session == "afternoon") {
+                        leaveCoveredShifts.Add((d, "afternoon"));
+                        leaveCoveredShifts.Add((d, "evening"));
+                    } else {
+                        leaveCoveredShifts.Add((d, "morning"));
+                        leaveCoveredShifts.Add((d, "afternoon"));
+                        leaveCoveredShifts.Add((d, "noon"));
+                        leaveCoveredShifts.Add((d, "evening"));
+                    }
+                }
                 foreach (var (d, share) in LeaveRules.DailyShares(lv.StartDate, lv.EndDate, lv.TotalDays)) {
                     if (d < start || d > end) continue;
-                    if (leaveDates.Add(d)) {
-                        if (isPaid) paidLeaveDays += share;
-                        else unpaidLeaveDays += share;
+                    // Hỗ trợ 2 đơn nửa ngày (morning + afternoon) trong cùng 1 ngày cộng đủ 1.0 ngày.
+                    if (session is "morning" or "afternoon") {
+                        if (!leaveSessionCredited.Contains((d, "full")) && leaveSessionCredited.Add((d, session))) {
+                            if (isPaid) paidLeaveDays += share;
+                            else unpaidLeaveDays += share;
+                        }
+                    } else {
+                        if (leaveSessionCredited.Add((d, "full"))
+                            && !leaveSessionCredited.Contains((d, "morning"))
+                            && !leaveSessionCredited.Contains((d, "afternoon"))) {
+                            if (isPaid) paidLeaveDays += share;
+                            else unpaidLeaveDays += share;
+                        }
                     }
                 }
             }
@@ -1219,14 +1251,15 @@ public sealed class AttendanceRecordService(
             foreach (var planGroup in personPlans.Where(x => x.Date <= access.Today).GroupBy(x => (x.Date, ShiftGroup: x.Shift is "morning" or "afternoon" ? "main" : x.Shift))) {
                 var planDate = planGroup.Key.Date;
                 var shiftGroup = planGroup.Key.ShiftGroup;
-                if (leaveCoveredDates.Contains(planDate)) continue;
+                var uncoveredShifts = planGroup.Where(p => !leaveCoveredShifts.Contains((planDate, p.Shift))).ToArray();
+                if (uncoveredShifts.Length == 0) continue;
                 var hasAnyRecordOrDuty = shiftGroup == "main"
                     ? personRecords.Any(x => x.WorkDate == planDate && (x.ShiftType == "main" || string.IsNullOrEmpty(x.ShiftType)))
                     : (personRecords.Any(x => x.WorkDate == planDate && x.ShiftType == shiftGroup)
                         || personDuties.Any(x => x.ShiftDate == planDate && x.ShiftCategory == shiftGroup));
                 if (!hasAnyRecordOrDuty) {
                     unaccountedSchedules++;
-                    var firstPlan = planGroup.First();
+                    var firstPlan = uncoveredShifts[0];
                     var facName = facilityMap.GetValueOrDefault(firstPlan.FacilityId);
                     exceptions.Add(new MonthlyExceptionItem(
                         $"plan-{firstPlan.Id}", "unaccounted_schedule", "error", person.StaffId, person.StaffCode, person.FullName,
@@ -1248,13 +1281,14 @@ public sealed class AttendanceRecordService(
                 totalMissingPunches, unaccountedSchedules, ready));
         }
 
-        // Also check records belonging to staff not in filteredStaff (if any) when unfiltered
+        // Chỉ tổng hợp bản ghi thuộc nhân sự đang hoạt động trong kỳ để tránh deadlock khóa tháng bởi nhân sự đã inactive.
+        var activeStaffIdSet = filteredStaff.Select(s => s.StaffId).ToHashSet();
         var facilityTotals = facilities
             .Where(f => !filterFacilityId.HasValue || f.Id == filterFacilityId)
             .Select(f => {
-                var facRecords = records.Where(r => r.FacilityId == f.Id && (!filterDeptId.HasValue || r.DepartmentId == filterDeptId)).ToArray();
-                var facDuties = onCalls.Where(d => d.FacilityId == f.Id && (!filterDeptId.HasValue || d.DepartmentId == filterDeptId)).ToArray();
-                var facPlans = plans.Where(p => p.FacilityId == f.Id && p.Date <= access.Today
+                var facRecords = records.Where(r => activeStaffIdSet.Contains(r.StaffId) && r.FacilityId == f.Id && (!filterDeptId.HasValue || r.DepartmentId == filterDeptId)).ToArray();
+                var facDuties = onCalls.Where(d => activeStaffIdSet.Contains(d.StaffId) && d.FacilityId == f.Id && (!filterDeptId.HasValue || d.DepartmentId == filterDeptId)).ToArray();
+                var facPlans = plans.Where(p => activeStaffIdSet.Contains(p.StaffId) && p.FacilityId == f.Id && p.Date <= access.Today
                     && (!filterDeptId.HasValue || (staffMap.TryGetValue(p.StaffId, out var st) && st.DepartmentId == filterDeptId))).ToArray();
                 var facStaffIds = facRecords.Select(r => r.StaffId).Concat(facDuties.Select(d => d.StaffId)).Concat(facPlans.Select(p => p.StaffId)).Distinct().ToArray();
                 var mainDays = facRecords.Where(r => r.ValidationStatus == "confirmed" && r.ShiftType == "main").Select(r => (r.StaffId, r.WorkDate)).Distinct().Count();
@@ -1304,11 +1338,11 @@ public sealed class AttendanceRecordService(
             UnpaidLeaveDays: staffSummaries.Sum(x => x.UnpaidLeaveDays),
             MachineRecords: staffSummaries.Sum(x => x.MachineRecordCount),
             ManualRecords: staffSummaries.Sum(x => x.ManualRecordCount),
-            ConfirmedRecords: records.Count(x => x.ValidationStatus == "confirmed" && (!filterDeptId.HasValue || x.DepartmentId == filterDeptId) && (!filterFacilityId.HasValue || x.FacilityId == filterFacilityId)),
+            ConfirmedRecords: records.Count(x => activeStaffIdSet.Contains(x.StaffId) && x.ValidationStatus == "confirmed" && (!filterDeptId.HasValue || x.DepartmentId == filterDeptId) && (!filterFacilityId.HasValue || x.FacilityId == filterFacilityId)),
             FlaggedRecords: staffSummaries.Sum(x => x.FlaggedCount),
-            UnconfirmedRecords: records.Count(x => x.ValidationStatus is not ("confirmed" or "flagged") && (!filterDeptId.HasValue || x.DepartmentId == filterDeptId) && (!filterFacilityId.HasValue || x.FacilityId == filterFacilityId)),
+            UnconfirmedRecords: records.Count(x => activeStaffIdSet.Contains(x.StaffId) && x.ValidationStatus is not ("confirmed" or "flagged") && (!filterDeptId.HasValue || x.DepartmentId == filterDeptId) && (!filterFacilityId.HasValue || x.FacilityId == filterFacilityId)),
             MissingPunchRecords: staffSummaries.Sum(x => x.MissingPunchCount),
-            PendingOnCalls: onCalls.Count(x => x.Status != "confirmed" && (!filterDeptId.HasValue || x.DepartmentId == filterDeptId) && (!filterFacilityId.HasValue || x.FacilityId == filterFacilityId)),
+            PendingOnCalls: onCalls.Count(x => activeStaffIdSet.Contains(x.StaffId) && x.Status != "confirmed" && (!filterDeptId.HasValue || x.DepartmentId == filterDeptId) && (!filterFacilityId.HasValue || x.FacilityId == filterFacilityId)),
             UnaccountedScheduledShifts: staffSummaries.Sum(x => x.UnaccountedScheduleCount)
         );
 

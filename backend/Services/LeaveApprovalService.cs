@@ -1,5 +1,8 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Vnc.HRMS.Common.Exceptions;
+using Vnc.HRMS.Common.Utils;
+using Vnc.HRMS.DTOs.LaborPolicy;
 using Vnc.HRMS.DTOs.Leave;
 using Vnc.HRMS.Models;
 using Vnc.HRMS.Persistence;
@@ -139,13 +142,13 @@ public sealed class LeaveApprovalService(
             .Select(s => new { s.StaffId, s.ShiftDate, s.ShiftCategory })
             .ToListAsync(ct);
 
-        // Pre-fetch other approved leaves to detect overlap (GB-46)
+        // Pre-fetch other approved leaves to detect overlap (GB-46, half-day aware)
         var approvedLeaves = await db.LeaveRequests.AsNoTracking()
             .Where(l => staffIds.Contains(l.StaffId) &&
                         l.Status == "approved" &&
                         l.StartDate <= maxDate &&
                         l.EndDate >= minDate)
-            .Select(l => new { l.RequestId, l.StaffId, l.StartDate, l.EndDate })
+            .Select(l => new { l.RequestId, l.StaffId, l.StartDate, l.EndDate, l.HalfDaySession })
             .ToListAsync(ct);
 
         // Pre-fetch used annual leave for these staff in the current year (GB-17)
@@ -158,6 +161,24 @@ public sealed class LeaveApprovalService(
             .GroupBy(l => l.StaffId)
             .Select(g => new { StaffId = g.Key, Used = g.Sum(x => x.TotalDays ?? 0m) })
             .ToDictionaryAsync(x => x.StaffId, x => x.Used, ct);
+
+        // Batch-fetch quota summaries grouped by year to eliminate N+1 queries (LV-04)
+        var quotaByStaffAndYear = new Dictionary<(Guid StaffId, int Year), StaffLeaveQuotaSummaryDto>();
+        if (policyService is not null)
+        {
+            var annualItemsByYear = rawList
+                .Where(x => string.Equals(x.LeaveType, "annual", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(x => x.StartDate.Year);
+            foreach (var grp in annualItemsByYear)
+            {
+                var batchIds = grp.Select(x => x.StaffId).Distinct().ToList();
+                var batch = await policyService.GetStaffQuotaSummariesBatchAsync(batchIds, grp.Key, ct);
+                foreach (var kv in batch)
+                {
+                    quotaByStaffAndYear[(kv.Key, grp.Key)] = kv.Value;
+                }
+            }
+        }
 
         var ruleIds = rawList.Where(x => x.PolicyRuleId.HasValue).Select(x => x.PolicyRuleId!.Value).Distinct().ToList();
         var ruleMap = ruleIds.Count > 0
@@ -183,18 +204,19 @@ public sealed class LeaveApprovalService(
 
             int totalShiftConflicts = conflictOnCall + conflictRoster;
 
+            var itemSess = string.IsNullOrWhiteSpace(item.HalfDaySession) ? "full" : item.HalfDaySession.Trim().ToLowerInvariant();
             var conflictLeaves = approvedLeaves.Where(l =>
                 l.StaffId == item.StaffId &&
                 l.RequestId != item.RequestId &&
                 l.StartDate <= item.EndDate &&
-                l.EndDate >= item.StartDate).ToList();
+                l.EndDate >= item.StartDate &&
+                !AreComplementaryHalfDayLeaves(item.StartDate, item.EndDate, itemSess, l.StartDate, l.EndDate, l.HalfDaySession)).ToList();
 
             decimal? annualBalance = null;
             if (string.Equals(item.LeaveType, "annual", StringComparison.OrdinalIgnoreCase))
             {
-                if (policyService is not null)
+                if (policyService is not null && quotaByStaffAndYear.TryGetValue((item.StaffId, item.StartDate.Year), out var q))
                 {
-                    var q = await policyService.GetStaffQuotaSummaryAsync(item.StaffId, item.StartDate.Year, ct);
                     // Remaining before approving pending requests
                     annualBalance = q.TotalEntitlementDays - q.UsedApprovedDays;
                 }
@@ -390,36 +412,86 @@ public sealed class LeaveApprovalService(
         Guid requestId,
         CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+
         var managerDeptId = await ResolveManagerDepartmentIdAsync(currentUserId, currentUserRole, ct);
 
         var lr = await db.LeaveRequests.FirstOrDefaultAsync(x => x.RequestId == requestId, ct)
             ?? throw new AppException(404, "Không tìm thấy đơn nghỉ phép.");
 
-        LeaveApprovalRules.EnsureApprovalAuthority(currentUserRole, managerDeptId, lr.DepartmentId);
+        var approverStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == currentUserId, ct);
+        if (approverStaff is not null && approverStaff.StaffId == lr.StaffId)
+            throw new AppException(403, "Bạn không thể tự phê duyệt đơn nghỉ phép của chính mình.");
+
+        var allowHrSubstitute = await CanHrSubstituteApproveAsync(currentUserRole, lr.DepartmentId, lr.StaffId, ct);
+        LeaveApprovalRules.EnsureApprovalAuthority(currentUserRole, managerDeptId, lr.DepartmentId, allowHrSubstitute);
         LeaveApprovalRules.EnsurePendingStatus(lr.Status);
         await EnsurePayrollMonthsUnlockedAsync(lr.StartDate, lr.EndDate, "phê duyệt", ct);
 
-        if (policyService is not null && string.Equals(lr.LeaveType, "annual", StringComparison.OrdinalIgnoreCase))
-        {
-            var holidays = await policyService.GetHolidayDatesInRangeAsync(lr.StartDate, lr.EndDate, ct);
-            for (int y = lr.StartDate.Year; y <= lr.EndDate.Year; y++)
-            {
-                var segStart = lr.StartDate.Year == y ? lr.StartDate : new DateOnly(y, 1, 1);
-                var segEnd = lr.EndDate.Year == y ? lr.EndDate : new DateOnly(y, 12, 31);
-                var segDays = (lr.StartDate.Year == lr.EndDate.Year && lr.TotalDays.HasValue)
-                    ? lr.TotalDays.Value
-                    : LaborPolicyService.CountLeaveDaysWithPolicy(segStart, segEnd, "working_days", lr.HalfDaySession, holidays).Days;
+        var requesterStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.StaffId == lr.StaffId, ct);
+        if (requesterStaff is null || !string.Equals(requesterStaff.Status, "active", StringComparison.OrdinalIgnoreCase))
+            throw new AppException(409, "Nhân sự không còn ở trạng thái đang làm việc (active), không thể phê duyệt đơn nghỉ.");
 
-                var quota = await policyService.GetStaffQuotaSummaryAsync(lr.StaffId, y, ct);
-                var availableBeforeThis = quota.TotalEntitlementDays - quota.UsedApprovedDays;
-                if (segDays > availableBeforeThis)
+        // Re-check overlapping approved leaves inside the Serializable transaction (half-day aware)
+        var existingApproved = await db.LeaveRequests.AsNoTracking()
+            .Where(l => l.StaffId == lr.StaffId
+                        && l.RequestId != lr.RequestId
+                        && l.Status == "approved"
+                        && l.StartDate <= lr.EndDate
+                        && l.EndDate >= lr.StartDate)
+            .Select(l => new { l.StartDate, l.EndDate, l.HalfDaySession })
+            .ToListAsync(ct);
+
+        var lrSess = string.IsNullOrWhiteSpace(lr.HalfDaySession) ? "full" : lr.HalfDaySession.Trim().ToLowerInvariant();
+        if (existingApproved.Any(ex => !AreComplementaryHalfDayLeaves(lr.StartDate, lr.EndDate, lrSess, ex.StartDate, ex.EndDate, ex.HalfDaySession)))
+        {
+            throw new AppException(409, "Nhân viên đã có đơn nghỉ phép đã duyệt trùng ngày / buổi trong khoảng thời gian này.");
+        }
+
+        if (policyService is not null)
+        {
+            if (lr.PolicyRuleId.HasValue)
+            {
+                var rule = await db.LeavePolicyRules.AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.RuleId == lr.PolicyRuleId.Value, ct);
+                if (rule is not null)
                 {
-                    throw new AppException(400, $"Không thể duyệt đơn: số ngày nghỉ phép năm {y} ({segDays:0.#} ngày) vượt số dư phép còn lại ({Math.Max(0m, availableBeforeThis):0.#} / {quota.TotalEntitlementDays:0.#} ngày).");
+                    var (scopes, isInsured) = await policyService.ResolveStaffContractEligibilityInRangeAsync(lr.StaffId, lr.StartDate, lr.EndDate, ct);
+                    var mismatched = scopes.FirstOrDefault(sc => !ContractRules.RuleMatchesStaffContract(rule.ApplicableContractScopes, rule.PayerType, sc, isInsured));
+                    if (mismatched is not null)
+                    {
+                        throw new AppException(400, mismatched == ContractRules.ScopeNone
+                            ? $"Không thể duyệt đơn: nhân sự không có hợp đồng đang hiệu lực phủ toàn bộ khoảng nghỉ cho chế độ '{rule.Name}'."
+                            : $"Không thể duyệt đơn: chế độ '{rule.Name}' không áp dụng cho nhóm hợp đồng '{ContractRules.ContractScopeLabelVi(mismatched)}'.");
+                    }
+                }
+            }
+
+            if (string.Equals(lr.LeaveType, "annual", StringComparison.OrdinalIgnoreCase))
+            {
+                var holidays = await policyService.GetHolidayDatesInRangeAsync(lr.StartDate, lr.EndDate, ct);
+                for (int y = lr.StartDate.Year; y <= lr.EndDate.Year; y++)
+                {
+                    var segStart = lr.StartDate.Year == y ? lr.StartDate : new DateOnly(y, 1, 1);
+                    var segEnd = lr.EndDate.Year == y ? lr.EndDate : new DateOnly(y, 12, 31);
+                    var segDays = (lr.StartDate.Year == lr.EndDate.Year && lr.TotalDays.HasValue)
+                        ? lr.TotalDays.Value
+                        : LaborPolicyService.CountLeaveDaysWithPolicy(segStart, segEnd, "working_days", lr.HalfDaySession, holidays).Days;
+
+                    var quota = await policyService.GetStaffQuotaSummaryAsync(lr.StaffId, y, ct);
+                    if (!quota.IsAnnualLeaveEligible)
+                    {
+                        throw new AppException(400, $"Không thể duyệt đơn nghỉ phép năm: {quota.IneligibleReason ?? "hợp đồng hiện tại không áp dụng quỹ phép năm."}");
+                    }
+                    var availableBeforeThis = quota.TotalEntitlementDays - quota.UsedApprovedDays;
+                    if (segDays > availableBeforeThis)
+                    {
+                        throw new AppException(400, $"Không thể duyệt đơn: số ngày nghỉ phép năm {y} ({segDays:0.#} ngày) vượt số dư phép còn lại ({Math.Max(0m, availableBeforeThis):0.#} / {quota.TotalEntitlementDays:0.#} ngày).");
+                    }
                 }
             }
         }
 
-        var approverStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == currentUserId, ct);
         var approverStaffId = approverStaff?.StaffId ?? currentUserId;
 
         lr.Status = "approved";
@@ -433,19 +505,21 @@ public sealed class LeaveApprovalService(
         {
             Status = "approved",
             ApprovedBy = approverStaffId,
-            ApprovedAt = lr.ApprovedAt
+            ApprovedAt = lr.ApprovedAt,
+            ApprovedBySubstituteHr = allowHrSubstitute
         };
 
         auditHelper.Log("approve", "LeaveRequest", lr.RequestId, oldSnapshot, newSnapshot);
 
         // Notify HR Manager and Employee
-        var requesterStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.StaffId == lr.StaffId, ct);
         var hrUsers = await db.Users.AsNoTracking()
             .Where(u => u.Role == AccountRoles.HrManager && u.AccountStatus == "active")
             .ToListAsync(ct);
 
+        var approverLabel = allowHrSubstitute ? "Quản lý nhân sự (duyệt thay)" : "Trưởng khoa";
         foreach (var hr in hrUsers)
         {
+            if (hr.UserId == currentUserId) continue;
             db.Notifications.Add(new Notification
             {
                 NotificationId = Guid.NewGuid(),
@@ -453,7 +527,7 @@ public sealed class LeaveApprovalService(
                 SenderService = "LeaveApproval",
                 Type = "leave_approved",
                 Title = "Đơn nghỉ phép đã được phê duyệt",
-                Body = $"Trưởng khoa {approverStaff?.FullName ?? "quản lý"} đã duyệt đơn nghỉ phép của {requesterStaff?.FullName ?? "nhân viên"} ({lr.StartDate:dd/MM/yyyy} - {lr.EndDate:dd/MM/yyyy}).",
+                Body = $"{approverLabel} {approverStaff?.FullName ?? "quản lý"} đã duyệt đơn nghỉ phép của {requesterStaff.FullName} ({lr.StartDate:dd/MM/yyyy} - {lr.EndDate:dd/MM/yyyy}).",
                 ActionUrl = "/leave-approvals",
                 EntityType = "LeaveRequest",
                 EntityId = lr.RequestId,
@@ -463,7 +537,7 @@ public sealed class LeaveApprovalService(
             });
         }
 
-        if (requesterStaff != null && requesterStaff.UserId != Guid.Empty)
+        if (requesterStaff.UserId != Guid.Empty)
         {
             db.Notifications.Add(new Notification
             {
@@ -472,7 +546,7 @@ public sealed class LeaveApprovalService(
                 SenderService = "LeaveApproval",
                 Type = "leave_approved",
                 Title = "Đơn xin nghỉ phép đã được phê duyệt",
-                Body = $"Đơn xin nghỉ phép từ ngày {lr.StartDate:dd/MM/yyyy} đến {lr.EndDate:dd/MM/yyyy} đã được Trưởng khoa {approverStaff?.FullName ?? ""} phê duyệt.",
+                Body = $"Đơn xin nghỉ phép từ ngày {lr.StartDate:dd/MM/yyyy} đến {lr.EndDate:dd/MM/yyyy} đã được {approverLabel} {approverStaff?.FullName ?? ""} phê duyệt.",
                 ActionUrl = "/me/leave-requests",
                 EntityType = "LeaveRequest",
                 EntityId = lr.RequestId,
@@ -483,6 +557,7 @@ public sealed class LeaveApprovalService(
         }
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         return await GetDetailAsync(currentUserId, currentUserRole, requestId, ct);
     }
@@ -494,18 +569,24 @@ public sealed class LeaveApprovalService(
         RejectLeaveRequestDto input,
         CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+
         var managerDeptId = await ResolveManagerDepartmentIdAsync(currentUserId, currentUserRole, ct);
 
         var lr = await db.LeaveRequests.FirstOrDefaultAsync(x => x.RequestId == requestId, ct)
             ?? throw new AppException(404, "Không tìm thấy đơn nghỉ phép.");
 
-        LeaveApprovalRules.EnsureApprovalAuthority(currentUserRole, managerDeptId, lr.DepartmentId);
+        var approverStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == currentUserId, ct);
+        if (approverStaff is not null && approverStaff.StaffId == lr.StaffId)
+            throw new AppException(403, "Bạn không thể tự từ chối đơn nghỉ phép của chính mình.");
+
+        var allowHrSubstitute = await CanHrSubstituteApproveAsync(currentUserRole, lr.DepartmentId, lr.StaffId, ct);
+        LeaveApprovalRules.EnsureApprovalAuthority(currentUserRole, managerDeptId, lr.DepartmentId, allowHrSubstitute);
         LeaveApprovalRules.EnsurePendingStatus(lr.Status);
         await EnsurePayrollMonthsUnlockedAsync(lr.StartDate, lr.EndDate, "từ chối", ct);
 
         var reason = LeaveApprovalRules.ValidateAndNormalizeRejectReason(input.RejectedReason);
 
-        var approverStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == currentUserId, ct);
         var approverStaffId = approverStaff?.StaffId ?? currentUserId;
 
         lr.Status = "rejected";
@@ -520,7 +601,8 @@ public sealed class LeaveApprovalService(
             Status = "rejected",
             ApprovedBy = approverStaffId,
             ApprovedAt = lr.ApprovedAt,
-            RejectedReason = reason
+            RejectedReason = reason,
+            RejectedBySubstituteHr = allowHrSubstitute
         };
 
         auditHelper.Log("reject", "LeaveRequest", lr.RequestId, oldSnapshot, newSnapshot);
@@ -531,8 +613,10 @@ public sealed class LeaveApprovalService(
             .Where(u => u.Role == AccountRoles.HrManager && u.AccountStatus == "active")
             .ToListAsync(ct);
 
+        var approverLabel = allowHrSubstitute ? "Quản lý nhân sự (xử lý thay)" : "Trưởng khoa";
         foreach (var hr in hrUsers)
         {
+            if (hr.UserId == currentUserId) continue;
             db.Notifications.Add(new Notification
             {
                 NotificationId = Guid.NewGuid(),
@@ -540,7 +624,7 @@ public sealed class LeaveApprovalService(
                 SenderService = "LeaveApproval",
                 Type = "leave_rejected",
                 Title = "Đơn nghỉ phép đã bị từ chối",
-                Body = $"Trưởng khoa {approverStaff?.FullName ?? "quản lý"} đã từ chối đơn nghỉ phép của {requesterStaff?.FullName ?? "nhân viên"}. Lý do: {reason}",
+                Body = $"{approverLabel} {approverStaff?.FullName ?? "quản lý"} đã từ chối đơn nghỉ phép của {requesterStaff?.FullName ?? "nhân viên"}. Lý do: {reason}",
                 ActionUrl = "/leave-approvals",
                 EntityType = "LeaveRequest",
                 EntityId = lr.RequestId,
@@ -570,6 +654,7 @@ public sealed class LeaveApprovalService(
         }
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         return await GetDetailAsync(currentUserId, currentUserRole, requestId, ct);
     }
@@ -581,9 +666,15 @@ public sealed class LeaveApprovalService(
         AdjustApprovedLeaveRequestDto input,
         CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+
         var managerDeptId = await ResolveManagerDepartmentIdAsync(currentUserId, currentUserRole, ct);
         var lr = await db.LeaveRequests.FirstOrDefaultAsync(x => x.RequestId == requestId, ct)
             ?? throw new AppException(404, "Không tìm thấy đơn nghỉ phép.");
+
+        var approverStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == currentUserId, ct);
+        if (approverStaff is not null && approverStaff.StaffId == lr.StaffId)
+            throw new AppException(403, "Bạn không thể tự điều chỉnh đơn nghỉ phép của chính mình ở màn hình phê duyệt.");
 
         LeaveApprovalRules.EnsureDepartmentAuthority(currentUserRole, managerDeptId, lr.DepartmentId);
 
@@ -681,7 +772,39 @@ public sealed class LeaveApprovalService(
         }
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return await GetDetailAsync(currentUserId, currentUserRole, requestId, ct);
+    }
+
+    private async Task<bool> CanHrSubstituteApproveAsync(string currentUserRole, Guid departmentId, Guid requesterStaffId, CancellationToken ct)
+    {
+        if (!string.Equals(currentUserRole, AccountRoles.HrManager, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var dept = await db.Departments.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.DepartmentId == departmentId, ct);
+        if (dept is null || !dept.ManagerId.HasValue || dept.ManagerId.Value == requesterStaffId)
+            return true;
+
+        var todayVn = TimeHelper.TodayInVietnam();
+        var managerOnLeave = await db.LeaveRequests.AsNoTracking()
+            .AnyAsync(l => l.StaffId == dept.ManagerId.Value
+                           && l.Status == "approved"
+                           && l.StartDate <= todayVn
+                           && l.EndDate >= todayVn, ct);
+        return managerOnLeave;
+    }
+
+    private static bool AreComplementaryHalfDayLeaves(
+        DateOnly startA, DateOnly endA, string? sessionA,
+        DateOnly startB, DateOnly endB, string? sessionB)
+    {
+        var a = string.IsNullOrWhiteSpace(sessionA) ? "full" : sessionA.Trim().ToLowerInvariant();
+        var b = string.IsNullOrWhiteSpace(sessionB) ? "full" : sessionB.Trim().ToLowerInvariant();
+        return startA == endA
+            && startB == endB
+            && startA == startB
+            && ((a == "morning" && b == "afternoon") || (a == "afternoon" && b == "morning"));
     }
 
     private async Task EnsurePayrollMonthsUnlockedAsync(DateOnly startDate, DateOnly endDate, string actionLabel, CancellationToken ct)
@@ -697,13 +820,24 @@ public sealed class LeaveApprovalService(
 
         var lockedMonth = await db.PayrollLocks.AsNoTracking()
             .Where(l => months.Contains(l.PayMonth)
-                        && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported"))
+                        && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported" || l.Status == "paid"))
             .Select(l => l.PayMonth)
             .FirstOrDefaultAsync(ct);
 
         if (lockedMonth is not null)
         {
             throw new AppException(409, $"Kỳ lương tháng {lockedMonth} đã chốt khóa sổ, không thể {actionLabel} đơn nghỉ phép thuộc kỳ lương này.");
+        }
+
+        var lockedTimesheetMonth = await db.MonthlyTimesheets.AsNoTracking()
+            .Where(t => months.Contains(t.PayMonth)
+                        && (t.Status == "locked" || t.Status == "confirmed"))
+            .Select(t => t.PayMonth)
+            .FirstOrDefaultAsync(ct);
+
+        if (lockedTimesheetMonth is not null)
+        {
+            throw new AppException(409, $"Bảng công tháng {lockedTimesheetMonth} đã chốt, không thể {actionLabel} đơn nghỉ phép thuộc tháng này.");
         }
     }
 
@@ -723,6 +857,6 @@ public sealed class LeaveApprovalService(
         var managedDept = await db.Departments.AsNoTracking()
             .FirstOrDefaultAsync(d => d.ManagerId == staff.StaffId && d.Status == "active", ct);
 
-        return managedDept?.DepartmentId ?? staff.DepartmentId;
+        return managedDept?.DepartmentId;
     }
 }

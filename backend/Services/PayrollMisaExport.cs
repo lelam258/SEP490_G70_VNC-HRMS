@@ -33,6 +33,7 @@ public static class PayrollMisaExport
             switch (d.DeductionName)
             {
                 case "BHXH (NLĐ)": social += d.Amount; break;
+                case "BHTNLĐ (NLĐ)": social += d.Amount; break;
                 case "BHYT (NLĐ)": health += d.Amount; break;
                 case "BHTN (NLĐ)": unemployment += d.Amount; break;
                 default: if (d.Amount != 0) Reject("bảo hiểm chưa tách đủ BHXH/BHYT/BHTN; cần cập nhật chi tiết trước khi xuất."); break;
@@ -41,17 +42,18 @@ public static class PayrollMisaExport
         if (Math.Abs(social + health + unemployment - p.InsuranceDeduction!.Value) > 0.01m)
             Reject("tổng chi tiết bảo hiểm không khớp phiếu lương.");
         var union = deductions.Where(d => d.Payer == "employee" && d.DeductionType == "union_fee").Sum(d => d.Amount);
-        if (Math.Abs(union - p.OtherDeduction!.Value) > 0.01m)
-            Reject("khoản khấu trừ khác chưa ánh xạ được vào KPCĐ của mẫu MISA.");
+        var attendancePenalty = deductions.Where(d => d.Payer == "employee" && d.DeductionType == "attendance_penalty").Sum(d => d.Amount);
+        if (Math.Abs(union + attendancePenalty - p.OtherDeduction!.Value) > 0.01m)
+            Reject("khoản khấu trừ khác chưa ánh xạ được vào KPCĐ / khấu trừ chấm công của mẫu MISA.");
         var gross = p.GrossPay!.Value;
         var basePay = p.BasePay!.Value;
         if (new[] { basePay, gross, p.NetPay!.Value, p.InsuranceSalaryBase!.Value,
-            social, health, unemployment, union, p.TaxDeduction!.Value,
+            social, health, unemployment, union, attendancePenalty, p.TaxDeduction!.Value,
             p.PersonalDeduction!.Value, p.DependentDeduction!.Value, p.TaxableIncome!.Value, maternity }.Any(v => v < 0m))
             Reject("có số tiền âm; cần đối soát trước khi xuất MISA.");
         if (maternity > gross) Reject("trợ cấp thai sản lớn hơn tổng thu nhập.");
         if (gross < basePay) Reject("tổng thu nhập nhỏ hơn lương cơ bản.");
-        var totalDeductions = social + health + unemployment + union + p.TaxDeduction!.Value;
+        var totalDeductions = social + health + unemployment + union + attendancePenalty + p.TaxDeduction!.Value;
         // Preserve rounding of take-home pay, but reject inconsistent saved results.
         if (Math.Abs(gross - totalDeductions - p.NetPay!.Value) > 500m)
             Reject("thực lĩnh không khớp thu nhập và khấu trừ (chênh lệch vượt 500 đồng).");

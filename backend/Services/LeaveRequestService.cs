@@ -64,10 +64,15 @@ public sealed class LeaveRequestService(
         return new LeaveDaysPreview(days, includesInternship);
     }
 
-    /// <summary>Số ngày nghỉ theo lịch đã công bố của nhân viên; tuần chưa có lịch tạm tính T2–T7.</summary>
+    /// <summary>Số ngày nghỉ đồng nhất với quy chế phép (T2–CN, loại trừ ngày nghỉ Lễ/Tết).</summary>
     private async Task<decimal> CountLeaveDaysAsync(Guid staffId, Guid departmentId, DateOnly startDate, DateOnly endDate, CancellationToken ct)
     {
         LeaveRules.ValidateDates(startDate, endDate);
+        if (policyService is not null)
+        {
+            var holidays = await policyService.GetHolidayDatesInRangeAsync(startDate, endDate, ct);
+            return LaborPolicyService.CountLeaveDaysWithPolicy(startDate, endDate, "working_days", "full", holidays).Days;
+        }
         var (publishedWeeks, workDates) = await repository.GetPublishedWorkScheduleAsync(staffId, departmentId, startDate, endDate, ct);
         return LeaveRules.CountLeaveDays(startDate, endDate, publishedWeeks, workDates);
     }
@@ -360,6 +365,148 @@ public sealed class LeaveRequestService(
         return result!;
     }
 
+    public async Task<LeaveRequestDetailDto> AttachDocumentAsync(Guid userId, Guid requestId, IFormFile attachment, CancellationToken ct)
+    {
+        if (attachment is null || attachment.Length == 0)
+            throw new AppException(400, Msg14);
+
+        await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
+        var staff = await repository.FindStaffByUserIdAsync(userId, ct)
+            ?? throw new AppException(404, NotFoundStaffMessage);
+
+        var leaveRequest = await repository.FindLeaveRequestByIdAsync(requestId, ct);
+        if (leaveRequest is null || leaveRequest.StaffId != staff.StaffId)
+            throw new AppException(404, "Không tìm thấy đơn nghỉ phép.");
+
+        if (leaveRequest.Status is not ("pending" or "approved"))
+            throw new AppException(409, "Chỉ có thể bổ sung chứng từ cho đơn đang chờ duyệt hoặc đã duyệt.");
+
+        var attachmentUrl = await UploadAttachmentAsync(attachment, ct);
+        var oldSnapshot = new { leaveRequest.AttachmentUrl };
+        leaveRequest.AttachmentUrl = attachmentUrl;
+        leaveRequest.UpdatedAt = DateTime.UtcNow;
+
+        auditHelper.Log("attach_document", "LeaveRequest", leaveRequest.RequestId, oldSnapshot, new { leaveRequest.AttachmentUrl });
+        await SaveChangesWithDeadlockHandlingAsync(ct);
+        await tx.CommitAsync(ct);
+
+        var result = await repository.GetLeaveRequestDetailAsync(requestId, ct);
+        return result!;
+    }
+
+    public async Task<LeaveRequestDetailDto> CancelApprovedLeaveRequestAsync(Guid userId, Guid requestId, string? reason, CancellationToken ct)
+    {
+        await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
+        var staff = await repository.FindStaffByUserIdAsync(userId, ct)
+            ?? throw new AppException(404, NotFoundStaffMessage);
+
+        var leaveRequest = await repository.FindLeaveRequestByIdAsync(requestId, ct);
+        if (leaveRequest is null || leaveRequest.StaffId != staff.StaffId)
+            throw new AppException(404, "Không tìm thấy đơn nghỉ phép.");
+
+        if (!string.Equals(leaveRequest.Status, "approved", StringComparison.OrdinalIgnoreCase))
+            throw new AppException(409, "Chỉ có thể tự hủy đơn đang ở trạng thái Đã duyệt.");
+
+        var todayVn = TimeHelper.TodayInVietnam();
+        if (leaveRequest.StartDate <= todayVn)
+            throw new AppException(409, "Chỉ có thể tự hủy đơn đã duyệt trước ngày bắt đầu nghỉ. Nếu đã qua hoặc đang trong ngày nghỉ, vui lòng liên hệ Trưởng khoa / Nhân sự để điều chỉnh.");
+
+        await EnsureMonthsUnlockedForLeaveAsync(leaveRequest.StartDate, leaveRequest.EndDate, ct);
+
+        var normReason = string.IsNullOrWhiteSpace(reason) ? "Nhân viên chủ động hủy kế hoạch nghỉ trước ngày bắt đầu." : reason.Trim();
+        if (normReason.Length > 500)
+            throw new AppException(400, "Lý do hủy đơn không được vượt quá 500 ký tự.");
+
+        var oldSnapshot = new { leaveRequest.Status };
+        leaveRequest.Status = "withdrawn";
+        leaveRequest.RejectedReason = $"[Nhân viên tự hủy đơn đã duyệt] {normReason}";
+        leaveRequest.UpdatedAt = DateTime.UtcNow;
+
+        auditHelper.Log("self_cancel_approved_leave", "LeaveRequest", leaveRequest.RequestId, oldSnapshot, new { leaveRequest.Status, Reason = normReason });
+        await SaveChangesWithDeadlockHandlingAsync(ct);
+
+        if (db is not null)
+        {
+            var dept = await db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.DepartmentId == leaveRequest.DepartmentId, ct);
+            if (dept?.ManagerId != null)
+            {
+                var mgrStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.StaffId == dept.ManagerId, ct);
+                if (mgrStaff != null && mgrStaff.UserId != Guid.Empty && mgrStaff.UserId != userId)
+                {
+                    db.Notifications.Add(new Notification
+                    {
+                        NotificationId = Guid.NewGuid(),
+                        RecipientId = mgrStaff.UserId,
+                        SenderService = "LeaveRequest",
+                        Type = "leave_cancelled",
+                        Title = "Nhân viên đã hủy đơn nghỉ phép đã duyệt",
+                        Body = $"{staff.FullName} ({staff.StaffCode}) đã hủy đơn nghỉ phép ({leaveRequest.StartDate:dd/MM/yyyy} – {leaveRequest.EndDate:dd/MM/yyyy}) trước ngày nghỉ. Lý do: {normReason}",
+                        ActionUrl = "/leave-approvals",
+                        EntityType = "LeaveRequest",
+                        EntityId = leaveRequest.RequestId,
+                        Channel = "in_app",
+                        IsRead = false,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
+        var result = await repository.GetLeaveRequestDetailAsync(requestId, ct);
+        return result!;
+    }
+
+    private async Task EnsureMonthsUnlockedForLeaveAsync(DateOnly startDate, DateOnly endDate, CancellationToken ct)
+    {
+        if (db is null) return;
+
+        var months = new HashSet<string>();
+        var cursor = new DateOnly(startDate.Year, startDate.Month, 1);
+        var lastMonth = new DateOnly(endDate.Year, endDate.Month, 1);
+        while (cursor <= lastMonth)
+        {
+            months.Add(cursor.ToString("yyyy-MM"));
+            cursor = cursor.AddMonths(1);
+        }
+
+        var lockedPayroll = await db.PayrollLocks.AsNoTracking()
+            .AnyAsync(l => months.Contains(l.PayMonth)
+                           && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported" || l.Status == "paid"), ct);
+        if (lockedPayroll)
+        {
+            throw new AppException(409, "Kỳ lương của khoảng thời gian xin nghỉ đã chốt khóa sổ, không thể tạo hoặc chỉnh sửa đơn nghỉ.");
+        }
+
+        var lockedTimesheet = await db.MonthlyTimesheets.AsNoTracking()
+            .AnyAsync(t => months.Contains(t.PayMonth)
+                           && (t.Status == "locked" || t.Status == "confirmed"), ct);
+        if (lockedTimesheet)
+        {
+            throw new AppException(409, "Bảng công của khoảng thời gian xin nghỉ đã chốt, không thể tạo hoặc chỉnh sửa đơn nghỉ.");
+        }
+    }
+
+    private static bool AllowsDeferredAttachment(string? subCode)
+    {
+        if (string.IsNullOrWhiteSpace(subCode)) return false;
+        var s = subCode.Trim().ToLowerInvariant();
+        return s.StartsWith("sick_")
+            || s.StartsWith("bereavement_")
+            || s is "occupational_accident" or "maternity_miscarriage";
+    }
+
+    private static int PreEventLeadDays(string? subCode)
+    {
+        if (string.IsNullOrWhiteSpace(subCode)) return 0;
+        return subCode.Trim().ToLowerInvariant() switch
+        {
+            "marriage_self" or "marriage_child" or "bereavement_immediate" or "bereavement_extended" => 2,
+            _ => 0
+        };
+    }
+
     /// <summary>Uploads an optional attachment and returns its URL; any invalid file is reported as MSG14.</summary>
     private async Task<string?> UploadAttachmentAsync(IFormFile? attachment, CancellationToken ct)
     {
@@ -429,19 +576,12 @@ public sealed class LeaveRequestService(
             return new ResolvedLeavePolicy(leaveType, null, null, normSession, leaveType is "annual" or "personal_paid" ? "employer" : "unpaid", fallbackDays);
         }
 
-        // Check payroll period lock for both start and end months
-        var startMonth = startDate.ToString("yyyy-MM");
-        var endMonth = endDate.ToString("yyyy-MM");
-        var locked = await db.PayrollLocks.AsNoTracking()
-            .AnyAsync(l => (l.PayMonth == startMonth || l.PayMonth == endMonth)
-                           && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported"), ct);
-        if (locked)
-        {
-            throw new AppException(409, "Kỳ lương của khoảng thời gian xin nghỉ đã chốt khóa sổ, không thể tạo hoặc chỉnh sửa đơn nghỉ.");
-        }
+        // Check payroll period lock & monthly timesheet lock across ALL spanned months
+        await EnsureMonthsUnlockedForLeaveAsync(startDate, endDate, ct);
 
         var staffRow = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.StaffId == staffId, ct);
         var staffNormGender = LaborPolicyService.NormalizeStaffGender(staffRow?.Gender);
+        var (staffScopes, staffInsured) = await policyService.ResolveStaffContractEligibilityInRangeAsync(staffId, startDate, endDate, ct);
 
         LeavePolicyRule? rule = null;
         if (policyRuleId.HasValue)
@@ -454,22 +594,71 @@ public sealed class LeaveRequestService(
             {
                 throw new AppException(400, $"Chế độ '{rule.Name}' không có hiệu lực tại ngày {startDate:dd/MM/yyyy}. Vui lòng chọn lại chế độ đang áp dụng.");
             }
-            if (staffNormGender is not null
-                && !string.Equals(rule.ApplicableGender, "all", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(rule.ApplicableGender, staffNormGender, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(rule.ApplicableGender, "all", StringComparison.OrdinalIgnoreCase))
             {
-                var targetGenderText = string.Equals(rule.ApplicableGender, "male", StringComparison.OrdinalIgnoreCase) ? "Nam" : "Nữ";
-                throw new AppException(400, $"Chế độ '{rule.Name}' chỉ áp dụng cho nhân sự giới tính {targetGenderText}.");
+                if (staffNormGender is null)
+                {
+                    throw new AppException(400, $"Vui lòng cập nhật Giới tính trong hồ sơ cá nhân để sử dụng chế độ '{rule.Name}'.");
+                }
+                if (!string.Equals(rule.ApplicableGender, staffNormGender, StringComparison.OrdinalIgnoreCase))
+                {
+                    var targetGenderText = string.Equals(rule.ApplicableGender, "male", StringComparison.OrdinalIgnoreCase) ? "Nam" : "Nữ";
+                    throw new AppException(400, $"Chế độ '{rule.Name}' chỉ áp dụng cho nhân sự giới tính {targetGenderText}.");
+                }
+            }
+            var mismatchedScope = staffScopes.FirstOrDefault(sc => !ContractRules.RuleMatchesStaffContract(rule.ApplicableContractScopes, rule.PayerType, sc, staffInsured));
+            if (mismatchedScope is not null)
+            {
+                if (mismatchedScope == ContractRules.ScopeNone)
+                {
+                    throw new AppException(400, $"Bạn chưa có hợp đồng lao động đang hiệu lực trong khoảng thời gian xin nghỉ để áp dụng chế độ '{rule.Name}'. Vui lòng chọn Nghỉ không hưởng lương hoặc liên hệ Nhân sự cập nhật hợp đồng.");
+                }
+                throw new AppException(400, $"Chế độ '{rule.Name}' không áp dụng cho nhóm hợp đồng '{ContractRules.ContractScopeLabelVi(mismatchedScope)}'.");
             }
             leaveType = rule.LeaveTypeCode.ToLowerInvariant();
         }
         else
         {
-            var applicable = await policyService.GetApplicableLeaveRulesAsync(startDate, staffRow?.Gender, ct);
+            var applicable = await policyService.GetApplicableLeaveRulesAsync(startDate, staffRow?.Gender, ct, staffId);
             var matched = applicable.FirstOrDefault(r => string.Equals(r.LeaveTypeCode, leaveType, StringComparison.OrdinalIgnoreCase));
             if (matched is not null)
             {
                 rule = await db.LeavePolicyRules.AsNoTracking().FirstOrDefaultAsync(r => r.RuleId == matched.RuleId, ct);
+            }
+            else
+            {
+                var fallbackRule = await db.LeavePolicyRules.AsNoTracking()
+                    .Where(r => r.IsActive
+                                && r.LeaveTypeCode == leaveType
+                                && r.EffectiveFrom <= startDate
+                                && (r.EffectiveTo == null || r.EffectiveTo >= startDate))
+                    .OrderBy(r => r.DisplayOrder)
+                    .FirstOrDefaultAsync(ct);
+                if (fallbackRule is not null)
+                {
+                    var mismatchedScope = staffScopes.FirstOrDefault(sc => !ContractRules.RuleMatchesStaffContract(fallbackRule.ApplicableContractScopes, fallbackRule.PayerType, sc, staffInsured));
+                    if (mismatchedScope is not null)
+                    {
+                        throw new AppException(400, mismatchedScope == ContractRules.ScopeNone
+                            ? $"Bạn chưa có hợp đồng đang hiệu lực trong khoảng thời gian xin nghỉ để áp dụng loại nghỉ này."
+                            : $"Loại nghỉ '{fallbackRule.Name}' không áp dụng cho nhóm hợp đồng '{ContractRules.ContractScopeLabelVi(mismatchedScope)}'.");
+                    }
+                    if (!string.Equals(fallbackRule.ApplicableGender, "all", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new AppException(400, staffNormGender is null
+                            ? $"Vui lòng cập nhật Giới tính trong hồ sơ cá nhân để sử dụng chế độ '{fallbackRule.Name}'."
+                            : $"Chế độ '{fallbackRule.Name}' không áp dụng cho giới tính trên hồ sơ của bạn.");
+                    }
+                }
+            }
+        }
+
+        if (rule is not null)
+        {
+            var childAgeError = LaborPolicyService.ValidateChildAgeForSickLeave(rule.SubCode, startDate, eventDate);
+            if (childAgeError is not null)
+            {
+                throw new AppException(400, childAgeError);
             }
         }
 
@@ -488,7 +677,7 @@ public sealed class LeaveRequestService(
             throw new AppException(400, $"Chế độ '{rule.Name}' không áp dụng hình thức nghỉ nửa ngày.");
         }
 
-        if (rule?.RequireAttachment == true && !hasAttachment)
+        if (rule?.RequireAttachment == true && !hasAttachment && !AllowsDeferredAttachment(rule.SubCode))
         {
             throw new AppException(400, $"Chế độ '{rule.Name}' bắt buộc đính kèm giấy tờ chứng minh hợp lệ (VD: Giấy chứng sinh, Giấy nghỉ hưởng BHXH, Giấy kết hôn/chứng tử).");
         }
@@ -499,10 +688,12 @@ public sealed class LeaveRequestService(
             {
                 throw new AppException(400, $"Vui lòng nhập '{rule.EventDateLabel ?? "Ngày sự kiện"}' để kiểm tra thời hạn hưởng chế độ ({rule.ClaimWindowDays.Value} ngày).");
             }
+            var leadDays = PreEventLeadDays(rule.SubCode);
+            var earliestWindowStart = eventDate.Value.AddDays(-leadDays);
             var latestWindowEnd = eventDate.Value.AddDays(rule.ClaimWindowDays.Value);
-            if (startDate < eventDate.Value || endDate > latestWindowEnd)
+            if (startDate < earliestWindowStart || endDate > latestWindowEnd)
             {
-                throw new AppException(400, $"Theo {rule.LegalReference ?? "quy định"}, thời gian nghỉ phải nằm trong vòng {rule.ClaimWindowDays.Value} ngày kể từ ngày sự kiện ({eventDate.Value:dd/MM/yyyy} – {latestWindowEnd:dd/MM/yyyy}).");
+                throw new AppException(400, $"Theo {rule.LegalReference ?? "quy định"}, thời gian nghỉ phải nằm trong khoảng ({earliestWindowStart:dd/MM/yyyy} – {latestWindowEnd:dd/MM/yyyy}) xung quanh ngày sự kiện.");
             }
         }
 
@@ -512,7 +703,7 @@ public sealed class LeaveRequestService(
 
         if (totalDays <= 0m)
         {
-            throw new AppException(400, "Khoảng thời gian đã chọn trùng toàn bộ vào Chủ nhật / Ngày nghỉ Lễ, Tết (không có ngày tính nghỉ).");
+            throw new AppException(400, "Khoảng thời gian đã chọn trùng toàn bộ vào ngày nghỉ Lễ, Tết (không có ngày tính nghỉ).");
         }
 
         if (rule?.MaxDaysPerRequest.HasValue == true && totalDays > rule.MaxDaysPerRequest.Value)

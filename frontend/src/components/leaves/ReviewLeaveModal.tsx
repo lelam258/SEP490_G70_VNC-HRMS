@@ -85,7 +85,7 @@ export default function ReviewLeaveModal({ requestId, onClose, onSuccess }: Revi
       return;
     }
     if (adjustAction === 'shorten' && (!newEndDate || newEndDate < detail.startDate || newEndDate >= detail.endDate)) {
-      setAdjustError(`Ngày kết thúc mới phải từ ${detail.startDate} đến trước ${detail.endDate}.`);
+      setAdjustError(`Ngày kết thúc mới phải từ ${formatDate(detail.startDate)} đến trước ${formatDate(detail.endDate)}.`);
       return;
     }
     try {
@@ -255,7 +255,7 @@ export default function ReviewLeaveModal({ requestId, onClose, onSuccess }: Revi
                     {formatDate(detail.startDate)} → {formatDate(detail.endDate)}
                   </div>
                   <div className="mt-2 text-xs text-slate-500">
-                    Tổng cộng: <strong className="text-slate-800 font-semibold">{detail.totalDays}</strong> ngày làm việc
+                    Tổng cộng: <strong className="text-slate-800 font-semibold">{detail.totalDays}</strong> ngày
                   </div>
                 </div>
               </div>
@@ -365,7 +365,7 @@ export default function ReviewLeaveModal({ requestId, onClose, onSuccess }: Revi
                   {adjustAction === 'shorten' && detail.startDate < detail.endDate && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Ngày kết thúc mới (từ {detail.startDate} đến trước {detail.endDate}) *
+                        Ngày kết thúc mới (từ {formatDate(detail.startDate)} đến trước {formatDate(detail.endDate)}) *
                       </label>
                       <input
                         type="date"

@@ -15,7 +15,7 @@ export interface MyPayslipSummary {
   inquiryOpen: boolean;
 }
 
-export type MyPayslipAvailability = 'available' | 'not_finalized' | 'not_found';
+export type MyPayslipAvailability = 'available' | 'not_finalized' | 'not_found' | 'unpaid_intern';
 
 export interface MyPayslipMonthLookup {
   payMonth: string;

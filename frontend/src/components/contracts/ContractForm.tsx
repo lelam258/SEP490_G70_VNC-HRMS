@@ -12,6 +12,20 @@ import { formatVnd } from '../../utils/format';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_FILES = '.pdf,.png,.jpg,.jpeg';
+const MAX_PROBATION_DAYS = 180;
+const STANDARD_PROBATION_DAYS = 60;
+
+function isProbationType(type: string) {
+  return ['hợp đồng thử việc', 'probation'].includes(type.toLowerCase());
+}
+
+function inclusiveDaysBetween(from: string, to: string): number | null {
+  if (!from || !to || to < from) return null;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  return Math.round((end - start) / 86_400_000) + 1;
+}
 
 type Props =
   | { mode: 'create'; employees: Employee[]; contract?: undefined; onSave: (value: CreateContractInput) => Promise<string | null>; onBack: () => void }
@@ -30,8 +44,9 @@ export default function ContractForm(props: Props) {
   const [chosenSalaryType, setSalaryType] = useState<string | null>(null);
   const salaryType = contract?.salaryType ?? chosenSalaryType ?? (employmentGroup === 'part_time' ? 'daily' : 'monthly');
   const intern = employmentGroup === 'intern';
-  const probation = ['hợp đồng thử việc', 'probation'].includes(contractType.toLowerCase());
-  const legacyProbation = !!contract && ['hợp đồng thử việc', 'probation'].includes(contract.contractType.toLowerCase()) && contract.probationPercent == null;
+  const partTime = employmentGroup === 'part_time';
+  const probation = isProbationType(contractType);
+  const legacyProbation = !!contract && isProbationType(contract.contractType) && contract.probationPercent == null;
   const [percent, setPercent] = useState(String(contract?.probationPercent ?? 85));
   const probationPercent = probation && !legacyProbation ? Number(percent) : null;
   const [baseSalary, setBaseSalary] = useState<number | null>(null);
@@ -45,6 +60,7 @@ export default function ContractForm(props: Props) {
   const [error, setError] = useState('');
 
   const indefinite = isIndefiniteContract(contractType);
+  const probationDays = probation ? inclusiveDaysBetween(effectiveFrom, effectiveTo) : null;
   const typeOptions = CONTRACT_TYPES.includes(initialType as typeof CONTRACT_TYPES[number]) ? [...CONTRACT_TYPES] : [initialType, ...CONTRACT_TYPES];
   const activeEmployees = props.employees?.filter(e => e.status === 'active') || [];
   const referencePay = isCreate ? baseSalary : salaryType === 'daily' ? contract.dailyRate : contract.monthlySalary;
@@ -82,7 +98,12 @@ export default function ContractForm(props: Props) {
     if (!effectiveFrom) return 'Ngày bắt đầu hiệu lực là bắt buộc.';
     if (!indefinite && !effectiveTo) return 'Hợp đồng có thời hạn phải có ngày kết thúc.';
     if (effectiveTo && effectiveTo < effectiveFrom) return 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.';
-    if (intern && probation) return 'Hãy chọn loại hợp đồng khác cho thực tập sinh không lương.';
+    if (intern && indefinite) return 'Thực tập sinh không áp dụng hợp đồng vô thời hạn; vui lòng chọn hợp đồng có thời hạn.';
+    if (intern && probation) return 'Thực tập không lương không áp dụng hợp đồng thử việc.';
+    if (partTime && probation) return 'Nhóm bán thời gian / chuyên gia / hợp tác chuyên môn không áp dụng hợp đồng thử việc.';
+    if (probation && probationDays != null && probationDays > MAX_PROBATION_DAYS) {
+      return `Thời hạn hợp đồng thử việc không được vượt quá ${MAX_PROBATION_DAYS} ngày theo Bộ luật Lao động.`;
+    }
     if (probationPercent != null && (probationPercent < 85 || probationPercent > 100)) return 'Tỷ lệ thử việc từ 85% đến 100%.';
     if (isCreate && !intern && (!baseSalary || baseSalary <= 0)) return 'Mức lương cơ bản phải lớn hơn 0.';
     const days = Number(standardWorkingDays);
@@ -152,22 +173,37 @@ export default function ContractForm(props: Props) {
               <div>
                 <label htmlFor="contract-type">Loại hợp đồng <span className="required">*</span></label>
                 <select id="contract-type" value={contractType} onChange={e => changeType(e.target.value)}>
-                  {typeOptions.map(t => <option key={t} value={t} disabled={intern && ['hợp đồng thử việc', 'probation'].includes(t.toLowerCase())}>{contractTypeLabel(t)}</option>)}
+                  {typeOptions.map(t => (
+                    <option
+                      key={t}
+                      value={t}
+                      disabled={
+                        (intern && (isProbationType(t) || isIndefiniteContract(t)))
+                        || (partTime && isProbationType(t))
+                      }
+                    >
+                      {contractTypeLabel(t)}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label htmlFor="contract-group">Nhóm nhân sự <span className="required">*</span></label>
                 <select id="contract-group" required={isCreate} value={employmentGroup ?? ''} onChange={e => {
-                    setEmploymentGroup((e.target.value || null) as EmploymentGroup | null);
-                    if (e.target.value === 'intern' && probation) changeType('Hợp đồng xác định thời hạn');
+                    const nextGroup = (e.target.value || null) as EmploymentGroup | null;
+                    setEmploymentGroup(nextGroup);
+                    if (nextGroup === 'intern' && (probation || indefinite)) changeType('Hợp đồng xác định thời hạn');
+                    else if (nextGroup === 'part_time' && probation) changeType('Hợp đồng xác định thời hạn');
                   }}>
                   {!isCreate && !contract.employmentGroup && <option value="">Chưa phân nhóm</option>}
                   {Object.entries(employmentGroupLabels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
                 </select>
                 <small className="directory-secondary">
-                  {employmentGroup === 'official' && !['hợp đồng thử việc', 'probation'].includes(contractType.toLowerCase())
-                    ? 'Có đóng bảo hiểm và phí công đoàn.'
-                    : 'Không trừ bảo hiểm và phí công đoàn.'}
+                  {intern
+                    ? 'Thực tập không hưởng lương; chỉ áp dụng hợp đồng có thời hạn.'
+                    : employmentGroup === 'official' && !probation
+                      ? 'Có đóng bảo hiểm và phí công đoàn; thuế TNCN mặc định theo biểu lũy tiến.'
+                      : 'Không trừ bảo hiểm và phí công đoàn; thuế TNCN mặc định khấu trừ 10%.'}
                 </small>
               </div>
               {!isCreate && (
@@ -189,6 +225,11 @@ export default function ContractForm(props: Props) {
                 <label htmlFor="contract-to">Hiệu lực đến {!indefinite && <span className="required">*</span>}</label>
                 <input id="contract-to" type="date" value={indefinite ? '' : effectiveTo} min={effectiveFrom || undefined} disabled={indefinite} onChange={e => setEffectiveTo(e.target.value)} />
                 {indefinite && <p className="field-hint">Hợp đồng vô thời hạn không có ngày kết thúc.</p>}
+                {probation && probationDays != null && probationDays > STANDARD_PROBATION_DAYS && probationDays <= MAX_PROBATION_DAYS && (
+                  <p className="field-hint text-amber-700">
+                    Thời gian thử việc là {probationDays} ngày. Theo Điều 25 BLLĐ 2019, thử việc thông thường tối đa {STANDARD_PROBATION_DAYS} ngày (tối đa {MAX_PROBATION_DAYS} ngày đối với chức danh quản lý doanh nghiệp).
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -285,6 +326,7 @@ export default function ContractForm(props: Props) {
             <li><strong>Số hợp đồng</strong> là duy nhất trong hệ thống.</li>
             <li>Mỗi nhân viên chỉ có <strong>một hợp đồng đang áp dụng</strong> tại một thời điểm; thời hạn không được chồng lấn.</li>
             <li>Hợp đồng <strong>vô thời hạn</strong> không có ngày kết thúc; các loại khác bắt buộc có.</li>
+            <li><strong>Thực tập sinh</strong> chỉ dùng hợp đồng có thời hạn; <strong>thử việc</strong> chỉ áp dụng cho nhân viên chính thức và tối đa {MAX_PROBATION_DAYS} ngày.</li>
             <li>Hợp đồng đã dùng để tính kỳ lương đã khóa không được đổi ngày bắt đầu hoặc rút ngắn qua tháng đó.</li>
           </ul>
           <div className="guide-note">Bảo hiểm, thuế, phụ cấp và điều chỉnh lương được Kế toán cấu hình ở màn Đãi ngộ hợp đồng.</div>

@@ -3,6 +3,33 @@ export type LeaveCountingMode = 'working_days' | 'calendar_days';
 export type DepartmentHazardLevel = 'normal_12' | 'hazardous_14' | 'special_16';
 export type HalfDaySession = 'full' | 'morning' | 'afternoon';
 export type ApplicableGender = 'all' | 'male' | 'female';
+export type ContractLeaveScope = 'official_longterm' | 'probation' | 'part_time' | 'intern';
+
+export const CONTRACT_LEAVE_SCOPE_OPTIONS: { code: ContractLeaveScope; label: string; shortLabel: string }[] = [
+  { code: 'official_longterm', label: 'Chính thức dài hạn (HĐ vô thời hạn / có thời hạn)', shortLabel: 'Chính thức' },
+  { code: 'probation', label: 'Hợp đồng thử việc', shortLabel: 'Thử việc' },
+  { code: 'part_time', label: 'Bán thời gian / Chuyên gia / CTV', shortLabel: 'Bán thời gian / CTV' },
+  { code: 'intern', label: 'Thực tập sinh', shortLabel: 'Thực tập sinh' },
+];
+
+export function contractScopeLabelVi(scope?: string | null): string {
+  switch ((scope || '').trim().toLowerCase()) {
+    case 'official_longterm':
+      return 'Chính thức dài hạn';
+    case 'probation':
+      return 'Hợp đồng thử việc';
+    case 'part_time':
+      return 'Bán thời gian / Chuyên gia / CTV';
+    case 'intern':
+      return 'Thực tập sinh';
+    case 'all':
+      return 'Tất cả hợp đồng';
+    case 'none':
+      return 'Chưa có hợp đồng hiệu lực';
+    default:
+      return scope || 'Chưa xác định';
+  }
+}
 
 export interface LeavePolicyRuleDto {
   ruleId: string;
@@ -16,6 +43,7 @@ export interface LeavePolicyRuleDto {
   maxDaysPerRequest: number | null;
   maxDaysPerYear: number | null;
   applicableGender: ApplicableGender;
+  applicableContractScopes: string;
   countingMode: LeaveCountingMode;
   allowHalfDay: boolean;
   requireAttachment: boolean;
@@ -39,6 +67,7 @@ export interface SaveLeavePolicyRuleRequest {
   maxDaysPerRequest?: number | null;
   maxDaysPerYear?: number | null;
   applicableGender?: ApplicableGender;
+  applicableContractScopes?: string;
   countingMode: LeaveCountingMode;
   allowHalfDay: boolean;
   requireAttachment: boolean;
@@ -126,10 +155,14 @@ export interface StaffLeaveQuotaSummaryDto {
   monthlyOvertimeCapHours: number;
   yearlyOvertimeHours: number;
   yearlyOvertimeCapHours: number;
+  contractScope?: string | null;
+  isAnnualLeaveEligible?: boolean;
+  ineligibleReason?: string | null;
 }
 
 export interface LeaveConflictPreviewDto {
   includesUnpaidInternship: boolean;
+  contractScope?: string | null;
   calculatedDays: number;
   countingMode: LeaveCountingMode;
   excludedSundays: number;
@@ -159,6 +192,8 @@ export interface StaffLeaveLedgerRowDto {
   pendingDays: number;
   remainingDays: number;
   note: string | null;
+  contractScope?: string | null;
+  isAnnualLeaveEligible?: boolean;
 }
 
 export interface SaveStaffLeaveLedgerRequest {

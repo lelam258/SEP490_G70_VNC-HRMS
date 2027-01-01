@@ -45,6 +45,7 @@ public sealed class ContractService(
         var contractType = PayrollParameterRules.RequireText(request.ContractType, "Loại hợp đồng", MaxContractTypeLength);
         ContractRules.EnsureTerm(contractType, request.EffectiveFrom, request.EffectiveTo);
         var group = ContractRules.ValidateGroup(request.EmploymentGroup ?? ContractRules.DefaultGroup(contractType));
+        ContractRules.EnsureTypeAndGroup(group, contractType);
         var contributes = ContractRules.PaysContributions(group, contractType);
         var percent = ContractRules.ResolveProbationPercent(group, contractType, request.ProbationPercent);
         var salaryType = PayrollParameterRules.RequireOption(group == ContractRules.Intern ? "monthly" : request.SalaryType, PayrollParameterRules.SalaryTypes, "Kiểu lương");
@@ -76,7 +77,7 @@ public sealed class ContractService(
             DailyRate = dailyRate,
             MonthlySalary = monthlySalary,
             StandardWorkingDays = standardWorkingDays,
-            TaxMethod = "progressive",
+            TaxMethod = ContractRules.DefaultTaxMethod(group, contractType),
             // Insurance defaults to the agreed salary; the accountant refines it in compensation settings.
             IsInsuranceEligible = contributes,
             InsuranceSalaryBasis = contributes ? monthlySalary : null,
@@ -114,12 +115,15 @@ public sealed class ContractService(
             throw new AppException(409, "Nhân viên đã có hợp đồng đang hiệu lực trùng thời gian này.", "effectiveFrom");
 
         var group = request.EmploymentGroup is null ? contract.EmploymentGroup : ContractRules.ValidateGroup(request.EmploymentGroup);
+        ContractRules.EnsureTypeAndGroup(group, contractType);
         var contributes = ContractRules.PaysContributions(group, contractType);
         var wasProbation = ContractRules.IsProbation(contract.ContractType);
         var percent = ContractRules.ResolveProbationPercent(group, contractType,
             request.ProbationPercent ?? contract.ProbationPercent, keepLegacy: wasProbation);
         if (contract.EmploymentGroup == ContractRules.Intern && group != ContractRules.Intern && contract.DailyRate <= 0 && contract.MonthlySalary is not > 0)
             throw new AppException(400, "Hãy kết thúc thực tập và tạo hợp đồng mới có mức lương thỏa thuận.", "employmentGroup");
+        var oldDefaultTaxMethod = ContractRules.DefaultTaxMethod(contract.EmploymentGroup, contract.ContractType);
+        var newDefaultTaxMethod = ContractRules.DefaultTaxMethod(group, contractType);
         var groupChanged = percent != contract.ProbationPercent || group != contract.EmploymentGroup || contributes != ContractRules.PaysContributions(contract.EmploymentGroup, contract.ContractType);
 
         // Months already paid from this contract keep the period they were paid under.
@@ -148,6 +152,10 @@ public sealed class ContractService(
             contract.InsuranceSalaryBasis = contributes
                 ? contract.InsuranceSalaryBasis ?? contract.MonthlySalary ?? contract.DailyRate * (contract.StandardWorkingDays ?? PayrollDefaults.StandardWorkingDays)
                 : null;
+            if (string.Equals(contract.TaxMethod, oldDefaultTaxMethod, StringComparison.OrdinalIgnoreCase))
+            {
+                contract.TaxMethod = newDefaultTaxMethod;
+            }
         }
         contract.EffectiveFrom = request.EffectiveFrom;
         contract.EffectiveTo = request.EffectiveTo;

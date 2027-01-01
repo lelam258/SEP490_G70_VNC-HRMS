@@ -6,6 +6,7 @@ import Icon from '../../components/ui/Icon';
 import AttendancePenaltyDropdownRow from '../../components/payroll/AttendancePenaltyDropdownRow';
 import { myPayslipApi } from '../../services/myPayslipApi';
 import type { MyPayslipMonthLookup, MyPayslipSummary } from '../../types/myPayslip';
+import { getContractScopeLabel } from '../../types/payrollPeriod';
 import { formatDate, formatVnd } from '../../utils/format';
 
 function formatMonthLabel(payMonth: string): string {
@@ -125,8 +126,9 @@ export default function MyPayslipsPage() {
       setDownloadingPdf(false);
     }
   };
+  // OtherDeduction từ API đã trừ sẵn UnionFeeDeduction, không trừ lặp lần 2.
   const extraOtherDeduction = payslip
-    ? Math.max(0, payslip.otherDeduction - payslip.unionFeeDeduction)
+    ? Math.max(0, payslip.otherDeduction)
     : 0;
   const totalDeductions = payslip
     ? payslip.insuranceDeduction + payslip.unionFeeDeduction + payslip.taxDeduction + extraOtherDeduction
@@ -141,6 +143,15 @@ export default function MyPayslipsPage() {
   }, [payslip]);
 
   const selectedSummary = history.find(h => h.payMonth === selectedPayMonth);
+  const isInquiryOpen = selectedSummary?.inquiryOpen ?? payslip?.inquiryOpen ?? false;
+  const canSendInquiry = Boolean(payslip && isInquiryOpen);
+  const inquiryDisabledReason = !payslip
+    ? lookup?.availability === 'unpaid_intern'
+      ? 'Thực tập sinh không hưởng lương không phát sinh phiếu lương trong kỳ này'
+      : 'Chưa có phiếu lương phát hành cho kỳ này'
+    : 'Kỳ lương đã chốt sổ, không thể gửi thắc mắc';
+  const isFlatTax = payslip?.taxMethod === 'flat_10';
+  const contractScopeLabel = getContractScopeLabel(payslip?.contractScope);
 
   return (
     <div className="workspace-list-page my-payslips-page">
@@ -184,22 +195,17 @@ export default function MyPayslipsPage() {
             </select>
           </div>
 
-          {selectedSummary && !selectedSummary.inquiryOpen ? (
-            /* Kỳ đã chốt: không nhận thắc mắc nữa */
+          {!canSendInquiry ? (
             <span
               className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-slate-400 text-xs font-semibold inline-flex items-center gap-1.5 cursor-not-allowed"
-              title="Kỳ lương đã chốt, không thể gửi thắc mắc"
+              title={inquiryDisabledReason}
             >
               <Icon name="mail" size={14} />
               <span>Gửi thắc mắc</span>
             </span>
           ) : (
             <Link
-              to={
-                payslip
-                  ? `/me/payroll-inquiries/new?payslipId=${payslip.payslipId}&month=${payslip.payMonth}`
-                  : `/me/payroll-inquiries/new?month=${selectedPayMonth}`
-              }
+              to={`/me/payroll-inquiries/new?payslipId=${payslip!.payslipId}&month=${payslip!.payMonth}`}
               className="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors no-underline"
               title="Gửi thắc mắc về bảng công hoặc phiếu lương kỳ này"
             >
@@ -265,9 +271,15 @@ export default function MyPayslipsPage() {
                           <span className={`text-sm font-semibold ${isSelected ? 'text-teal-800' : 'text-slate-800'}`}>
                             {formatMonthLabel(item.payMonth)}
                           </span>
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            Đã chốt
-                          </span>
+                          {item.inquiryOpen ? (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                              Đã phát hành
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Đã chốt
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1 flex items-baseline justify-between gap-2">
                           <span className="text-[11px] text-slate-500">
@@ -321,6 +333,19 @@ export default function MyPayslipsPage() {
                   </button>
                 )}
               </div>
+            ) : lookup.availability === 'unpaid_intern' ? (
+              /* Nhánh thực tập sinh không hưởng lương */
+              <div className="p-10 text-center max-w-md mx-auto">
+                <div className="w-12 h-12 rounded-full bg-sky-50 border border-sky-200 text-sky-600 flex items-center justify-center mx-auto mb-3">
+                  <Icon name="award" size={22} />
+                </div>
+                <h2 className="text-base font-semibold text-slate-900 mb-1">
+                  Thực tập sinh không hưởng lương — {formatMonthLabel(lookup.payMonth)}
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {lookup.message || 'Bạn đang thuộc nhóm Thực tập sinh không hưởng lương trong kỳ này nên hệ thống không phát hành phiếu lương.'}
+                </p>
+              </div>
             ) : lookup.availability === 'not_found' || !payslip ? (
               /* Alternative Flow A2 - MSG01: Không có phiếu lương cho kỳ đã chọn */
               <div className="p-10 text-center max-w-md mx-auto">
@@ -347,14 +372,14 @@ export default function MyPayslipsPage() {
                       PHIẾU LƯƠNG {formatMonthLabel(payslip.payMonth).toUpperCase()}
                     </h2>
                     <div className="text-xs text-slate-500 mt-0.5">
-                      {selectedSummary?.inquiryOpen
+                      {isInquiryOpen
                         ? 'Trạng thái: Đã phát hành, chưa chốt sổ — có thể gửi thắc mắc nếu thấy sai sót'
                         : selectedSummary?.finalizedAt
                           ? `Ngày chốt sổ: ${formatDate(selectedSummary.finalizedAt)}`
                           : 'Trạng thái: Đã chốt sổ (Chỉ đọc)'}
                     </div>
                   </div>
-                  {selectedSummary?.inquiryOpen ? (
+                  {isInquiryOpen ? (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                       Đang nhận thắc mắc
@@ -386,18 +411,30 @@ export default function MyPayslipsPage() {
                       <span className="text-slate-500">Chức vụ:</span>
                       <span className="font-medium text-slate-800">{payslip.positionName || '—'}</span>
                     </div>
+                    {contractScopeLabel && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Nhánh hợp đồng:</span>
+                        <span className="font-semibold text-teal-800 text-right">{contractScopeLabel}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-1.5 md:border-l md:border-slate-200 md:pl-3.5">
                     <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Hợp đồng & Kiểu lương:</span>
-                      <span className="font-medium text-slate-800">
+                      <span className="text-slate-500">Hợp đồng &amp; Kiểu lương:</span>
+                      <span className="font-medium text-slate-800 text-right">
                         {payslip.contractCode || '—'} ({payslip.salaryType === 'daily' ? 'Lương ngày' : 'Lương tháng'})
                       </span>
                     </div>
+                    {payslip.contractTransitionNote && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500 shrink-0">Chuyển đổi kỳ:</span>
+                        <span className="font-medium text-teal-800 text-right">{payslip.contractTransitionNote}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Căn cứ lương:</span>
-                      <span className="font-semibold text-slate-900 tabular-nums">
+                      <span className="font-semibold text-slate-900 tabular-nums text-right">
                         {payslip.probationPercent != null && <span className="block text-teal-800">Thử việc {payslip.probationPercent}% tổng thu nhập</span>}
                         {payslip.salaryType === 'daily'
                           ? `${formatVnd(payslip.dailyRate)} /ngày`
@@ -411,8 +448,14 @@ export default function MyPayslipsPage() {
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Công hưởng lương & Ca trực:</span>
-                      <span className="font-medium text-slate-800 tabular-nums">
+                      <span className="text-slate-500">Phương pháp thuế:</span>
+                      <span className="font-medium text-slate-800">
+                        {isFlatTax ? 'Khấu trừ 10% tại nguồn' : 'Biểu lũy tiến 5 bậc'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Công hưởng lương &amp; Ca trực:</span>
+                      <span className="font-medium text-slate-800 tabular-nums text-right">
                         <strong>{payslip.workDays}</strong> công
                         {payslip.noonDutyCount > 0 ? ` · ${payslip.noonDutyCount} trực trưa` : ''}
                         {payslip.eveningDutyCount > 0 ? ` · ${payslip.eveningDutyCount} trực tối` : ''}
@@ -485,18 +528,29 @@ export default function MyPayslipsPage() {
                         </div>
                       )}
 
-                      {payslip.overtimePay > 0 && (
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-700">
-                            Tiền trực ngoài giờ ({payslip.overtimeHours} giờ)
-                          </span>
-                          <span className="font-medium text-slate-900 tabular-nums">
-                            {formatVnd(payslip.overtimePay)}
-                          </span>
-                        </div>
+                      {payslip.overtimeItems && payslip.overtimeItems.length > 0 ? (
+                        payslip.overtimeItems.map((ot) => (
+                          <div key={ot.id} className="flex justify-between gap-2">
+                            <span className="text-slate-700">{ot.name}</span>
+                            <span className="font-medium text-slate-900 tabular-nums">
+                              {formatVnd(ot.amount)}
+                            </span>
+                          </div>
+                        ))
+                      ) : (
+                        payslip.overtimePay > 0 && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-700">
+                              Tiền trực ngoài giờ ({payslip.overtimeHours} giờ)
+                            </span>
+                            <span className="font-medium text-slate-900 tabular-nums">
+                              {formatVnd(payslip.overtimePay)}
+                            </span>
+                          </div>
+                        )
                       )}
 
-                      {payslip.onCallPay > 0 && (
+                      {payslip.onCallPay > 0 && payslip.noonDutyPay <= 0 && payslip.eveningDutyPay <= 0 && (
                         <div className="flex justify-between gap-2">
                           <span className="text-slate-700">
                             Tiền trực chuyên môn ({payslip.onCallDays} ca)
@@ -614,25 +668,45 @@ export default function MyPayslipsPage() {
                         </div>
 
                         <div className="bg-slate-50 border border-slate-200/80 rounded-md p-2.5 space-y-1 text-[11px] text-slate-600">
-                          <div className="flex justify-between">
-                            <span>Giảm trừ bản thân:</span>
-                            <span className="tabular-nums font-medium text-slate-800">{formatVnd(payslip.personalDeduction)}</span>
+                          <div className="flex justify-between gap-2">
+                            <span>Phương pháp tính thuế:</span>
+                            <span className="font-medium text-slate-800">
+                              {isFlatTax ? 'Khấu trừ 10% tại nguồn' : 'Biểu lũy tiến 5 bậc'}
+                            </span>
                           </div>
+                          {!isFlatTax && (
+                            <>
+                              <div className="flex justify-between">
+                                <span>Giảm trừ bản thân:</span>
+                                <span className="tabular-nums font-medium text-slate-800">{formatVnd(payslip.personalDeduction)}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Giảm trừ người phụ thuộc ({payslip.dependentCount} người):</span>
+                                <span className="tabular-nums font-medium text-slate-800">{formatVnd(payslip.dependentDeduction)}</span>
+                              </div>
+                            </>
+                          )}
                           <div className="flex justify-between">
-                            <span>Giảm trừ người phụ thuộc ({payslip.dependentCount} người):</span>
-                            <span className="tabular-nums font-medium text-slate-800">{formatVnd(payslip.dependentDeduction)}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Thu nhập tính thuế:</span>
+                            <span>{isFlatTax ? 'Thu nhập chịu thuế 10%:' : 'Thu nhập tính thuế:'}</span>
                             <span className="tabular-nums font-semibold text-slate-900">{formatVnd(payslip.taxableIncome)}</span>
                           </div>
+
+                          {payslip.taxCalculationNote && (
+                            <p className="pt-1 text-[11px] text-slate-500 italic leading-snug m-0">
+                              {payslip.taxCalculationNote}
+                            </p>
+                          )}
 
                           {payslip.taxDeduction > 0 && payslip.taxBrackets.length > 0 && (
                             <div className="pt-1.5 mt-1 border-t border-slate-200 space-y-0.5">
                               {payslip.taxBrackets.map((b) => (
-                                <div key={b.bracketIndex} className="flex justify-between">
-                                  <span>Bậc {b.bracketIndex} ({b.ratePercent}% × {formatVnd(b.taxableAmount)}):</span>
-                                  <span className="tabular-nums font-medium text-slate-800">{formatVnd(b.taxAmount)}</span>
+                                <div key={b.bracketIndex} className="flex justify-between gap-2">
+                                  <span>
+                                    {isFlatTax
+                                      ? `${b.rangeText} (${b.ratePercent}% × ${formatVnd(b.taxableAmount)}):`
+                                      : `Bậc ${b.bracketIndex} (${b.ratePercent}% × ${formatVnd(b.taxableAmount)}):`}
+                                  </span>
+                                  <span className="tabular-nums font-medium text-slate-800 shrink-0">{formatVnd(b.taxAmount)}</span>
                                 </div>
                               ))}
                             </div>

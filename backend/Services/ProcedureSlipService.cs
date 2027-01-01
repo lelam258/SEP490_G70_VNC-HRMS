@@ -59,11 +59,12 @@ public sealed partial class ProcedureSlipService(
         {
             var nowTotalMin = nowVn.Hour * 60 + nowVn.Minute;
             var startTotalMin = startPoint.Hour * 60 + startPoint.Minute;
-            var earliestAllowedMin = startTotalMin - 30;
+            // Cho phép bắt đầu sớm tối đa 2 giờ trong cùng ngày nếu phòng/máy đã trống và bệnh nhân đến sớm
+            var earliestAllowedMin = startTotalMin - 120;
             if (nowTotalMin < earliestAllowedMin)
             {
                 var earliestTime = TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(Math.Max(0, earliestAllowedMin)));
-                reason = $"Chưa đến giờ thực hiện ca thủ thuật (lịch hẹn {startPoint:HH:mm}, chỉ được bắt đầu sớm tối đa 30 phút từ {earliestTime:HH:mm}).";
+                reason = $"Chưa đến giờ thực hiện ca thủ thuật (lịch hẹn {startPoint:HH:mm}, có thể bắt đầu sớm tối đa 2 giờ từ {earliestTime:HH:mm}).";
                 return false;
             }
         }
@@ -1978,14 +1979,14 @@ public sealed partial class ProcedureSlipService(
 
     private async Task ValidateAndEnsureUnlockedMonthAsync(DateOnly procedureDate, CancellationToken ct)
     {
-        if (procedureDate < new DateOnly(2020, 1, 1) || procedureDate > PayrollParameterRules.TodayVn().AddDays(7))
+        if (procedureDate < new DateOnly(2020, 1, 1) || procedureDate > PayrollParameterRules.TodayVn().AddDays(30))
         {
-            throw new AppException(400, "Ngày thực hiện thủ thuật không hợp lệ.");
+            throw new AppException(400, "Ngày thực hiện thủ thuật không hợp lệ (chỉ cho phép hẹn lịch trước tối đa 30 ngày).");
         }
 
         var payMonth = procedureDate.ToString("yyyy-MM");
         var isLocked = await db.PayrollLocks.AsNoTracking()
-            .AnyAsync(l => l.PayMonth == payMonth && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported"), ct);
+            .AnyAsync(l => l.PayMonth == payMonth && (l.Status == "locked" || l.Status == "finalized" || l.Status == "exported" || l.Status == "paid"), ct);
 
         if (isLocked)
         {
@@ -2404,6 +2405,12 @@ public sealed partial class ProcedureSlipService(
 
         if (isAccountant)
         {
+            var actorStaff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == currentUserId, ct);
+            if (actorStaff is not null && calculatedAssignments.Any(a => a.StaffId == actorStaff.StaffId))
+            {
+                throw new AppException(403, "Bạn không thể tự điều chỉnh và xác minh phiếu thủ thuật có tên mình trong danh sách kíp thực hiện.");
+            }
+
             // Kế toán điều chỉnh xong -> Duyệt xác minh luôn và chuyển thẳng cho Bác sĩ thực hiện (trạng thái verified)
             slip.Status = "verified";
             slip.VerifiedBy = currentUserId;
@@ -3597,13 +3604,8 @@ public sealed partial class ProcedureSlipService(
 
             if (payslipsInMonth.TryGetValue(staffId, out var payslip))
             {
+                // Chỉ đồng bộ CommissionTotal và liên kết PayslipId; KHÔNG ghi đè GrossPay/NetPay để tránh bỏ qua tính lại thuế TNCN và cộng trùng trợ cấp thai sản.
                 payslip.CommissionTotal = payslipCommTotal;
-                var basePay = payslip.BasePay ?? 0m;
-                var allowance = payslip.AllowanceTotal ?? 0m;
-                var maternity = payslip.MaternityAllowance ?? 0m;
-                payslip.GrossPay = basePay + allowance + payslipCommTotal + maternity;
-                var deductions = (payslip.InsuranceDeduction ?? 0m) + (payslip.TaxDeduction ?? 0m) + (payslip.OtherDeduction ?? 0m);
-                payslip.NetPay = Math.Max(0m, (payslip.GrossPay ?? 0m) - deductions);
                 payslip.UpdatedAt = DateTime.UtcNow;
 
                 linkedPayslipId = payslip.PayslipId;
@@ -3647,12 +3649,6 @@ public sealed partial class ProcedureSlipService(
             if ((stalePayslip.CommissionTotal ?? 0m) != refreshedComm)
             {
                 stalePayslip.CommissionTotal = refreshedComm;
-                var basePay = stalePayslip.BasePay ?? 0m;
-                var allowance = stalePayslip.AllowanceTotal ?? 0m;
-                var maternity = stalePayslip.MaternityAllowance ?? 0m;
-                stalePayslip.GrossPay = basePay + allowance + refreshedComm + maternity;
-                var deductions = (stalePayslip.InsuranceDeduction ?? 0m) + (stalePayslip.TaxDeduction ?? 0m) + (stalePayslip.OtherDeduction ?? 0m);
-                stalePayslip.NetPay = Math.Max(0m, (stalePayslip.GrossPay ?? 0m) - deductions);
                 stalePayslip.UpdatedAt = DateTime.UtcNow;
                 updatedPayslipCount++;
             }

@@ -113,7 +113,7 @@ export default function ContractDetailPage() {
             <Field id="cd-tax" label="Cách tính thuế TNCN" value={taxMethodLabels[c.taxMethod] || c.taxMethod} />
           </div>
           <div className="form-grid">
-            <Field id="cd-insurance" label="Đóng bảo hiểm và phí công đoàn" value={c.isInsuranceEligible ? 'Có' : 'Không'} />
+            <Field id="cd-insurance" label="Tham gia BHXH / BHYT / BHTN" value={c.isInsuranceEligible ? 'Có' : 'Không'} />
             <Field id="cd-insurance-basis" label="Mức lương đóng bảo hiểm" value={c.isInsuranceEligible ? formatVnd(c.insuranceSalaryBasis) : '—'} />
           </div>
           </>}

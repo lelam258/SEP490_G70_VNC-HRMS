@@ -219,6 +219,10 @@ public sealed partial class PayrollInquiryService(
         var complaint = await repository.FindByIdTrackedAsync(complaintId, ct)
             ?? throw new AppException(404, "Bản ghi yêu cầu không tồn tại hoặc không khả dụng.");
 
+        var actorStaff = await repository.FindStaffByUserIdAsync(accountantUserId, ct);
+        if (actorStaff is not null && actorStaff.StaffId == complaint.StaffId)
+            throw new AppException(403, "Bạn không thể tự giải quyết hoặc từ chối thắc mắc lương của chính mình.");
+
         var currentStatus = PayrollInquiryRepository.NormalizeStatus(complaint.Status);
         if (currentStatus is "resolved" or "rejected")
             throw new AppException(400, "Thắc mắc này đã được đóng và chỉ cho phép xem.");
@@ -262,6 +266,10 @@ public sealed partial class PayrollInquiryService(
         await using var tx = await unitOfWork.BeginTransactionAsync(ct, IsolationLevel.Serializable);
         var complaint = await repository.FindByIdTrackedAsync(complaintId, ct)
             ?? throw new AppException(404, "Bản ghi yêu cầu không tồn tại hoặc không khả dụng.");
+
+        var actorStaff = await repository.FindStaffByUserIdAsync(accountantUserId, ct);
+        if (actorStaff is not null && actorStaff.StaffId == complaint.StaffId)
+            throw new AppException(403, "Bạn không thể tự giải quyết hoặc từ chối thắc mắc lương của chính mình.");
 
         var currentStatus = PayrollInquiryRepository.NormalizeStatus(complaint.Status);
 
@@ -376,8 +384,8 @@ public sealed partial class PayrollInquiryService(
 
         var status = PayrollInquiryRepository.NormalizeStatus(complaint.Status);
 
-        // Nhân viên chỉ được thấy số tiền phiếu lương khi kỳ lương đã chính thức chốt (SRS 7.9 A3, 7.10 A4, GB-16)
-        var canExposeSalary = isAccountantView || isFinalized;
+        // Nhân viên được xem số liệu phiếu lương ngay khi kỳ lương đã phát hành (approved/confirmed/finalized/locked/exported/paid)
+        var canExposeSalary = isAccountantView || PayrollPeriodRules.IsReleasedStatus(period?.Status);
         var sourceContext = new PayrollInquirySourceContextDto(
             PayMonth: payMonth,
             IsPeriodFinalized: isFinalized,
@@ -438,7 +446,14 @@ public sealed partial class PayrollInquiryService(
             if (string.IsNullOrWhiteSpace(item.FileUrl) || item.FileUrl.Length > 500)
                 throw new AppException(400, "Tệp đính kèm không hợp lệ. Vui lòng chọn tệp PDF, JPG hoặc PNG và dung lượng không vượt quá 10 MB.");
 
-            var urlPath = item.FileUrl.Split('?', '#')[0];
+            var trimmedUrl = item.FileUrl.Trim();
+            bool validScheme = trimmedUrl.StartsWith("/", StringComparison.Ordinal)
+                || trimmedUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || trimmedUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+            if (!validScheme || trimmedUrl.StartsWith("//", StringComparison.Ordinal))
+                throw new AppException(400, "Đường dẫn tệp đính kèm không hợp lệ.");
+
+            var urlPath = trimmedUrl.Split('?', '#')[0];
             var ext = Path.GetExtension(urlPath).ToLowerInvariant();
             if (!AllowedAttachmentExtensions.Contains(ext))
                 throw new AppException(400, "Tệp đính kèm không hợp lệ. Vui lòng chọn tệp PDF, JPG hoặc PNG và dung lượng không vượt quá 10 MB.");

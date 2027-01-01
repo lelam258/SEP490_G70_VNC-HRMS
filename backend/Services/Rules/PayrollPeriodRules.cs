@@ -20,10 +20,12 @@ public static class PayrollPeriodRules
     }
 
     public static (decimal InsuranceSalary, bool ChargeUnionFee) ContributionInputs(
-        decimal? insuranceBasis, decimal taxableGrossPay, bool insuranceExempt, decimal unionFee)
+        decimal? insuranceBasis, decimal taxableGrossPay, bool insuranceExempt, decimal unionFee, bool? isUnionMember = null)
     {
-        if (insuranceBasis is null || taxableGrossPay <= 0m) return (0m, false);
-        return (insuranceExempt ? 0m : insuranceBasis.Value, taxableGrossPay > unionFee);
+        if (taxableGrossPay <= 0m) return (0m, false);
+        decimal insSalary = (insuranceBasis is > 0m && !insuranceExempt) ? insuranceBasis.Value : 0m;
+        bool unionEligible = isUnionMember ?? (insuranceBasis is > 0m);
+        return (insSalary, unionEligible && taxableGrossPay > unionFee);
     }
 
     public static readonly string[] ValidReviewStatuses =
@@ -200,25 +202,50 @@ public static class PayrollPeriodRules
     }
 
     public static List<PayslipLeaveDto> PayslipLeaves(
-        StaffAttendanceCalculationMetrics metrics, IEnumerable<LeaveType> types)
+        StaffAttendanceCalculationMetrics metrics,
+        IEnumerable<LeaveType> types,
+        string? contractScope = null,
+        bool isInsuranceEligible = false)
     {
         var days = metrics.LeaveDaysByType ?? new Dictionary<string, decimal>();
         var catalog = types.ToDictionary(t => t.Code, StringComparer.OrdinalIgnoreCase);
+        var normScope = string.IsNullOrWhiteSpace(contractScope) ? null : contractScope.Trim().ToLowerInvariant();
+        HashSet<string>? zeroDayVisibleCodes = normScope switch
+        {
+            ContractRules.ScopeProbation => new(StringComparer.OrdinalIgnoreCase) { "personal_paid", "holiday", "unpaid" },
+            ContractRules.ScopePartTime when isInsuranceEligible => new(StringComparer.OrdinalIgnoreCase) { "sick", "maternity", "unpaid" },
+            ContractRules.ScopePartTime or ContractRules.ScopeIntern => new(StringComparer.OrdinalIgnoreCase) { "unpaid" },
+            ContractRules.ScopeOfficialLongTerm => new(StringComparer.OrdinalIgnoreCase) { "annual", "personal_paid", "holiday", "sick", "maternity", "unpaid" },
+            _ => null
+        };
+
         string[] preferred = ["annual", "personal_paid", "holiday", "sick", "maternity", "unpaid"];
         var rows = new List<PayslipLeaveDto>();
         foreach (var code in preferred.Concat(catalog.Keys).Concat(days.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             catalog.TryGetValue(code, out var type);
             var used = days.TryGetValue(code, out var count);
+            var hasPositiveDays = used && count > 0m;
+
             if (code == "holiday" && used && type is null)
             {
-                rows.Add(new(code, "Nghỉ lễ, Tết", true, count));
+                if (hasPositiveDays || zeroDayVisibleCodes is null || zeroDayVisibleCodes.Contains(code))
+                    rows.Add(new(code, "Nghỉ lễ, Tết", true, count));
                 continue;
             }
             if (!used && type?.Status != "active")
             {
-                if (code == "holiday" && !catalog.ContainsKey("public_holiday") && !days.ContainsKey("public_holiday"))
+                if (code == "holiday" && !catalog.ContainsKey("public_holiday") && !days.ContainsKey("public_holiday")
+                    && (zeroDayVisibleCodes is null || zeroDayVisibleCodes.Contains(code)))
                     rows.Add(new(code, "Nghỉ lễ, Tết", null, null));
+                continue;
+            }
+            if (!hasPositiveDays && zeroDayVisibleCodes is not null && !zeroDayVisibleCodes.Contains(code))
+            {
+                continue;
+            }
+            if (!hasPositiveDays && string.Equals(code, "other", StringComparison.OrdinalIgnoreCase))
+            {
                 continue;
             }
             rows.Add(new(code, type?.Name ?? code, type?.IsPaid ?? false,
@@ -251,7 +278,10 @@ public static class PayrollPeriodRules
         IReadOnlyDictionary<string, bool> leaveTypesIsPaid,
         IEnumerable<DateOnly>? scheduledNightDates = null,
         IReadOnlySet<DateOnly>? holidayDates = null,
-        IReadOnlySet<DateOnly>? internshipDates = null)
+        IReadOnlySet<DateOnly>? internshipDates = null,
+        bool includeAutoPaidHolidays = true,
+        IReadOnlySet<DateOnly>? autoPaidHolidayDates = null,
+        decimal maxDailyOtHours = 2m)
     {
         var recList = records as IReadOnlyList<AttendanceRecord> ?? records.ToArray();
         var shiftList = onCallShifts as IReadOnlyList<OnCallShift> ?? onCallShifts.ToArray();
@@ -266,7 +296,8 @@ public static class PayrollPeriodRules
         foreach (var dayGroup in confirmedMain.GroupBy(r => r.WorkDate))
         {
             var dayHours = dayGroup.Sum(x => x.ActualHours ?? 8m);
-            var credit = (dayHours > 0m && dayHours <= 4.5m) ? 0.5m : 1.0m;
+            // Ngưỡng nửa công <= 4.75h để bao trọn cả ca sáng mùa đông (07:10–11:45 = 4.58h)
+            var credit = (dayHours > 0m && dayHours <= 4.75m) ? 0.5m : 1.0m;
             mainDayCredits[dayGroup.Key] = credit;
             mainWorkDays += credit;
         }
@@ -314,14 +345,13 @@ public static class PayrollPeriodRules
             for (var d = from; d <= to; d = d.AddDays(1))
             {
                 if (internshipDates?.Contains(d) == true) continue;
-                bool isSunday = d.DayOfWeek == DayOfWeek.Sunday;
                 bool isHoliday = holidayDates is not null && holidayDates.Contains(d);
 
                 if (isMaternity)
                 {
                     if (isWorkingDayMaternity)
                     {
-                        if (!isSunday && !isHoliday && maternityWorkingSessions.Add((d, sessionKey)))
+                        if (!isHoliday && maternityWorkingSessions.Add((d, sessionKey)))
                         {
                             maternityWorkingDays += singleHalfDay;
                         }
@@ -332,7 +362,8 @@ public static class PayrollPeriodRules
                     }
                 }
 
-                if ((isSunday && !useStoredDays) || isHoliday) continue;
+                // Phòng khám làm việc cả tuần T2–CN nên Chủ nhật được tính như ngày thường; chỉ loại trừ ngày nghỉ Lễ, Tết.
+                if (isHoliday) continue;
                 // Tránh cộng trùng cùng buổi/cả ngày, nhưng cho phép 2 đơn nửa ngày (Sáng + Chiều) trong cùng 1 ngày
                 if (!leaveSessions.Add((d, sessionKey))) continue;
                 if (sessionKey == "full" && (leaveSessions.Contains((d, "morning")) || leaveSessions.Contains((d, "afternoon"))))
@@ -364,14 +395,15 @@ public static class PayrollPeriodRules
             }
         }
 
-        // Điều 112 BLLĐ 2019: Nghỉ Lễ, Tết hưởng nguyên lương (1.0 công/ngày) nếu nhân sự có phát sinh công/phép có lương trong kỳ,
-        // không chấm công vào ngày Lễ đó và không đang trong kỳ nghỉ dài ngày không lương / thai sản bao phủ ngày Lễ.
-        if (holidayDates is not null && holidayDates.Count > 0 && (mainWorkDays > 0m || paidLeaveDays > 0m))
+        // Điều 112 BLLĐ 2019: Nghỉ Lễ, Tết hưởng nguyên lương (1.0 công/ngày) cho nhân sự chính thức (dài hạn & thử việc)
+        // nếu có phát sinh công/phép có lương trong kỳ, không chấm công vào ngày Lễ đó và không đang trong kỳ nghỉ dài không lương / thai sản.
+        // Chủ nhật được tính như ngày làm việc bình thường tại phòng khám.
+        var effectiveAutoHolidays = autoPaidHolidayDates ?? (includeAutoPaidHolidays ? holidayDates : null);
+        if (effectiveAutoHolidays is not null && effectiveAutoHolidays.Count > 0 && (mainWorkDays > 0m || paidLeaveDays > 0m))
         {
-            foreach (var h in holidayDates)
+            foreach (var h in effectiveAutoHolidays)
             {
                 if (h < monthStart || h > monthEnd || internshipDates?.Contains(h) == true) continue;
-                if (h.DayOfWeek == DayOfWeek.Sunday) continue;
                 if (mainDayCredits.ContainsKey(h)) continue;
                 if (maternityCalendarDates.Contains(h)) continue;
 
@@ -379,7 +411,7 @@ public static class PayrollPeriodRules
                     l.StartDate <= h && l.EndDate >= h && !IsEmployerPaidLeave(l, leaveTypesIsPaid));
                 if (coveredByUnpaidLeave) continue;
 
-                daysByType["holiday"] += 1.0m;
+                daysByType["holiday"] = daysByType.GetValueOrDefault("holiday") + 1.0m;
                 paidLeaveDays += 1.0m;
                 paidDays[h] = 1m;
             }
@@ -406,7 +438,7 @@ public static class PayrollPeriodRules
             .Concat(shiftList.Where(o => o.Status == "confirmed" && o.ShiftCategory == "evening").Select(o => o.ShiftDate))
             .Distinct().ToArray();
 
-        var overtimeByDate = OvertimeRules.ConfirmedHoursByDate(recList, shiftList, scheduledNightDates);
+        var overtimeByDate = OvertimeRules.ConfirmedHoursByDate(recList, shiftList, scheduledNightDates, maxDailyOtHours);
         paidLeaveDays = Math.Round(paidLeaveDays, 2, MidpointRounding.AwayFromZero);
         decimal totalWorkDays = mainWorkDays + paidLeaveDays;
         decimal onCallDays = noonDates.Length + eveningDates.Length;
@@ -532,7 +564,9 @@ public static class PayrollPeriodRules
         IEnumerable<AttendanceRecord> records,
         IEnumerable<LeaveRequest> approvedLeaves,
         IReadOnlyDictionary<string, bool> leaveTypesIsPaid,
-        IReadOnlySet<DateOnly>? holidayDates = null)
+        IReadOnlySet<DateOnly>? holidayDates = null,
+        bool includeAutoPaidHolidays = true,
+        IReadOnlySet<DateOnly>? autoPaidHolidayDates = null)
     {
         var recordList = records as IReadOnlyList<AttendanceRecord> ?? records.ToArray();
         var leaveList = approvedLeaves as IReadOnlyList<LeaveRequest> ?? approvedLeaves.ToArray();
@@ -542,10 +576,37 @@ public static class PayrollPeriodRules
             var workDays = ComputeStaffAttendanceMetrics(
                 segment.From, segment.To,
                 recordList.Where(r => r.WorkDate >= segment.From && r.WorkDate <= segment.To),
-                [], leaveList, leaveTypesIsPaid, holidayDates: holidayDates).TotalWorkDays;
+                [], leaveList, leaveTypesIsPaid, holidayDates: holidayDates,
+                includeAutoPaidHolidays: includeAutoPaidHolidays,
+                autoPaidHolidayDates: autoPaidHolidayDates).TotalWorkDays;
             total += DailyRateOf(segment, clinicStandardDays) * workDays * ((segment.ProbationPercent ?? 100m) / 100m);
         }
         return Math.Round(total, 2, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>
+    /// Filters public holiday dates down to those falling inside contracts eligible for auto-credited paid holidays
+    /// (official long-term and probation), handling mid-month transitions accurately.
+    /// </summary>
+    public static HashSet<DateOnly> EligibleAutoHolidayDates(
+        IReadOnlySet<DateOnly>? monthHolidays,
+        IEnumerable<Vnc.HRMS.Models.Employees.Contract> monthContracts)
+    {
+        var result = new HashSet<DateOnly>();
+        if (monthHolidays is null || monthHolidays.Count == 0) return result;
+        var eligibleContracts = monthContracts
+            .Where(c => ContractRules.IsPaidHolidayEligible(c.EmploymentGroup, c.ContractType))
+            .ToArray();
+        if (eligibleContracts.Length == 0) return result;
+
+        foreach (var h in monthHolidays)
+        {
+            if (eligibleContracts.Any(c => c.EffectiveFrom <= h && (c.EffectiveTo == null || c.EffectiveTo >= h)))
+            {
+                result.Add(h);
+            }
+        }
+        return result;
     }
 
     // A monthly allowance shared across contracts follows paid days within its effective dates.

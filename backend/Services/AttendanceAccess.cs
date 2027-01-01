@@ -49,7 +49,7 @@ public sealed class AttendanceAccess(AppDbContext db, TimeProvider? timeProvider
                     && audit.Result == "success" && actor.Role == "accountant" && audit.CreatedAt > lockedAt
                 select audit.LogId).AnyAsync(ct);
         }
-        if (period?.Status is "locked" or "paid" or "exported"
+        if (period?.Status is "locked" or "finalized" or "paid" or "exported"
             || timesheetLocked
             || await db.Payslips.AnyAsync(x => x.PayMonth == month && (x.Status == "paid" || x.IsLocked == true), ct))
             throw new AppException(400, "Tháng đã khóa hoặc đã thanh toán. Không thể thay đổi dữ liệu chấm công.");

@@ -44,12 +44,20 @@ public sealed class CompensationService(
         var contract = await repository.FindContractAsync(contractId, ct)
             ?? throw new AppException(404, "Không tìm thấy hợp đồng lao động.");
         EnsurePaidContract(contract);
-        var contributes = ContractRules.PaysContributions(contract.EmploymentGroup, contract.ContractType);
+        var canConfigureInsurance = ContractRules.CanConfigureInsurance(contract.EmploymentGroup, contract.ContractType);
+        var canConfigureUnion = ContractRules.CanConfigureUnion(contract.EmploymentGroup, contract.ContractType);
+        if (!canConfigureInsurance && request.IsInsuranceEligible)
+            throw new AppException(400, "Hợp đồng thử việc và thực tập không thuộc diện tham gia BHXH bắt buộc.");
+        if (!canConfigureUnion && request.IsUnionMember == true)
+            throw new AppException(400, "Hợp đồng thử việc và thực tập không áp dụng trừ đoàn phí công đoàn.");
+
+        var isInsuranceEligible = ContractRules.ResolveInsuranceEligible(
+            contract.EmploymentGroup, contract.ContractType, request.IsInsuranceEligible);
         decimal? insuranceBasis = null;
-        if (contributes)
+        if (isInsuranceEligible)
         {
             if (request.InsuranceSalaryBasis is not > 0m)
-                throw new AppException(400, "Mức lương đóng bảo hiểm của nhân viên chính thức phải lớn hơn 0.");
+                throw new AppException(400, "Mức lương đóng bảo hiểm phải lớn hơn 0 khi bật tham gia BHXH.");
             PayrollParameterRules.EnsureMoney(request.InsuranceSalaryBasis.Value, "Mức lương đóng bảo hiểm");
             insuranceBasis = request.InsuranceSalaryBasis.Value;
         }
@@ -62,6 +70,10 @@ public sealed class CompensationService(
 
         var staff = await repository.FindStaffAsync(contract.StaffId, ct)
             ?? throw new AppException(404, "Không tìm thấy nhân viên của hợp đồng.");
+        var oldUnionMember = ContractRules.ResolveUnionMember(contract.EmploymentGroup, contract.ContractType, staff.IsUnionMember);
+        var newUnionMember = request.IsUnionMember.HasValue
+            ? ContractRules.ResolveUnionMember(contract.EmploymentGroup, contract.ContractType, request.IsUnionMember.Value)
+            : oldUnionMember;
 
         // The salary history is the source of truth; compare against its latest entry
         // (which may be a change scheduled for a future date), falling back to the contract.
@@ -73,7 +85,7 @@ public sealed class CompensationService(
                 contract.TaxMethod, contract.IsInsuranceEligible, contract.IsInsuranceEligible ? contract.InsuranceSalaryBasis : null);
 
         bool valuesChanged = baseline != (salaryType, dailyRate, monthlySalary, standardWorkingDays,
-            taxMethod, contributes, insuranceBasis);
+            taxMethod, isInsuranceEligible, insuranceBasis);
 
         if (valuesChanged)
         {
@@ -98,7 +110,7 @@ public sealed class CompensationService(
             IsInsuranceEligible = baseline.Item6,
             InsuranceSalaryBasis = baseline.Item7,
             staff.SiteId,
-            IsUnionMember = contributes
+            IsUnionMember = oldUnionMember
         };
 
         // Contract fields cache the salary in force today, so a future-dated change only goes into the history.
@@ -109,7 +121,7 @@ public sealed class CompensationService(
             contract.MonthlySalary = monthlySalary;
             contract.StandardWorkingDays = standardWorkingDays;
             contract.TaxMethod = taxMethod;
-            contract.IsInsuranceEligible = contributes;
+            contract.IsInsuranceEligible = isInsuranceEligible;
             contract.InsuranceSalaryBasis = insuranceBasis;
             contract.UpdatedAt = DateTime.UtcNow;
         }
@@ -117,6 +129,10 @@ public sealed class CompensationService(
         if (request.SiteId.HasValue)
         {
             staff.SiteId = request.SiteId.Value;
+        }
+        if (request.IsUnionMember.HasValue)
+        {
+            staff.IsUnionMember = newUnionMember;
         }
         staff.UpdatedAt = DateTime.UtcNow;
 
@@ -129,7 +145,7 @@ public sealed class CompensationService(
                 latestHistory.DailyRate = dailyRate;
                 latestHistory.MonthlySalary = monthlySalary;
                 latestHistory.StandardWorkingDays = standardWorkingDays;
-                latestHistory.IsInsuranceEligible = contributes;
+                latestHistory.IsInsuranceEligible = isInsuranceEligible;
                 latestHistory.InsuranceSalaryBasis = insuranceBasis;
                 latestHistory.TaxMethod = taxMethod;
                 latestHistory.Note = request.Note ?? latestHistory.Note;
@@ -149,7 +165,7 @@ public sealed class CompensationService(
                     DailyRate = dailyRate,
                     MonthlySalary = monthlySalary,
                     StandardWorkingDays = standardWorkingDays,
-                    IsInsuranceEligible = contributes,
+                    IsInsuranceEligible = isInsuranceEligible,
                     InsuranceSalaryBasis = insuranceBasis,
                     TaxMethod = taxMethod,
                     EffectiveFrom = effectiveChangeDate,
@@ -168,10 +184,10 @@ public sealed class CompensationService(
             MonthlySalary = monthlySalary,
             StandardWorkingDays = standardWorkingDays,
             TaxMethod = taxMethod,
-            IsInsuranceEligible = contributes,
+            IsInsuranceEligible = isInsuranceEligible,
             InsuranceSalaryBasis = insuranceBasis,
             staff.SiteId,
-            IsUnionMember = contributes
+            IsUnionMember = newUnionMember
         };
         auditHelper.Log("update", "Contract", contract.ContractId, oldSnapshot, newSnapshot);
 

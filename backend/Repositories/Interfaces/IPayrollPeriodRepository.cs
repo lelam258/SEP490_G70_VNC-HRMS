@@ -64,7 +64,11 @@ public interface IPayrollPeriodRepository
     Task<int> CountOpenInquiriesAsync(string payMonth, CancellationToken ct);
     Task<(bool AttendanceLocked, bool ProceduresVerified)> GetPeriodReadinessAsync(string payMonth, CancellationToken ct);
     Task<List<PayslipAllowance>> GetPayslipAllowancesAsync(Guid payslipId, CancellationToken ct);
+    Task<List<PayslipDeduction>> GetPayslipDeductionsAsync(Guid payslipId, CancellationToken ct);
     Task<bool> HasPayslipComplaintsAsync(string payMonth, CancellationToken ct);
+    Task<bool> HasPeriodBeenConfirmedOrFinalizedAsync(Guid lockId, CancellationToken ct);
+    Task<Dictionary<Guid, Guid>> GetStaffUserIdsByStaffIdsAsync(IReadOnlyCollection<Guid> staffIds, CancellationToken ct);
+    void AddNotifications(IEnumerable<Notification> notifications);
     Task DeleteDraftPeriodCascadeAsync(PayrollLock period, CancellationToken ct);
 
     // Self-service My Payslip (SRS 6.13)
@@ -72,4 +76,5 @@ public interface IPayrollPeriodRepository
     Task<List<MyPayslipSummaryDto>> ListFinalizedPayslipsByStaffAsync(Guid staffId, int? year, CancellationToken ct);
     Task<Payslip?> FindPayslipByIdAsync(Guid payslipId, CancellationToken ct);
     Task<Payslip?> FindPayslipByMonthAndStaffAsync(string payMonth, Guid staffId, CancellationToken ct);
+    Task<bool> IsUnpaidInternOnlyInMonthAsync(Guid staffId, string payMonth, CancellationToken ct);
 }

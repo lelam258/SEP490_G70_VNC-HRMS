@@ -12,6 +12,7 @@ public sealed record LeavePolicyRuleDto(
     decimal? MaxDaysPerRequest,
     decimal? MaxDaysPerYear,
     string ApplicableGender,
+    string ApplicableContractScopes,
     string CountingMode,
     bool AllowHalfDay,
     bool RequireAttachment,
@@ -34,6 +35,7 @@ public sealed record SaveLeavePolicyRuleRequest(
     decimal? MaxDaysPerRequest,
     decimal? MaxDaysPerYear,
     string? ApplicableGender,
+    string? ApplicableContractScopes,
     string CountingMode,
     bool AllowHalfDay,
     bool RequireAttachment,
@@ -118,7 +120,10 @@ public sealed record StaffLeaveQuotaSummaryDto(
     decimal MonthlyOvertimeHours,
     decimal MonthlyOvertimeCapHours,
     decimal YearlyOvertimeHours,
-    decimal YearlyOvertimeCapHours);
+    decimal YearlyOvertimeCapHours,
+    string? ContractScope = null,
+    bool IsAnnualLeaveEligible = true,
+    string? IneligibleReason = null);
 
 public sealed record ConflictingShiftItemDto(
     DateOnly Date,
@@ -143,7 +148,8 @@ public sealed record LeaveConflictPreviewDto(
     string? QuotaWarning,
     IReadOnlyList<ConflictingShiftItemDto> ConflictingShifts,
     IReadOnlyList<ConflictingProcedureItemDto> ConflictingProcedures,
-    bool IncludesUnpaidInternship);
+    bool IncludesUnpaidInternship,
+    string? ContractScope = null);
 
 public sealed record StaffLeaveLedgerRowDto(
     Guid StaffId,
@@ -160,7 +166,9 @@ public sealed record StaffLeaveLedgerRowDto(
     decimal UsedApprovedDays,
     decimal PendingDays,
     decimal RemainingDays,
-    string? Note);
+    string? Note,
+    string? ContractScope = null,
+    bool IsAnnualLeaveEligible = true);
 
 public sealed record SaveStaffLeaveLedgerRequest(
     int Year,

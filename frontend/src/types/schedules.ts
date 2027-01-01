@@ -29,8 +29,16 @@ export type ScheduleWeekStatus = {
 };
 export type ScheduleDraft = { staffId: string; facilityId: string; date: string; shift: string; reason: string; transferConsent: string; mode: 'week' | 'day' | 'edit'; monday: string; days: number[]; shifts: string[] };
 
+export type ScheduleAvailabilityLeave = {
+  startDate: string;
+  endDate: string;
+  halfDaySession?: 'full' | 'morning' | 'afternoon' | string | null;
+  leaveType?: string | null;
+};
+
 export type ScheduleAvailability = {
   staffId: string; monday: string;
   assignments: { id: string; date: string; shift: string; facilityId: string; facility: string }[];
-  leave: { startDate: string; endDate: string }[];
+  leave: ScheduleAvailabilityLeave[];
+  pendingLeave?: ScheduleAvailabilityLeave[];
 };

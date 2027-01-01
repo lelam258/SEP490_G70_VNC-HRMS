@@ -22,7 +22,9 @@ public sealed class LeavePolicyRule
     public decimal? MaxDaysPerYear { get; set; }
     /// <summary>all | male | female (Giới tính được phép áp dụng chế độ nghỉ)</summary>
     public string ApplicableGender { get; set; } = "all";
-    /// <summary>working_days (trừ CN & Lễ Tết) | calendar_days (tính cả CN & Lễ Tết như thai sản 6 tháng)</summary>
+    /// <summary>all | danh sách nhánh HĐ cách nhau bằng dấu phẩy: official_longterm, probation, part_time, intern</summary>
+    public string ApplicableContractScopes { get; set; } = "all";
+    /// <summary>working_days (T2–CN trừ Lễ Tết) | calendar_days (tính cả Lễ Tết như thai sản 6 tháng)</summary>
     public string CountingMode { get; set; } = "working_days";
     public bool AllowHalfDay { get; set; } = true;
     public bool RequireAttachment { get; set; }

@@ -205,8 +205,11 @@ public sealed class OnCallService(AppDbContext db, AttendanceAccess access, Atte
                 if (!patientConfirmed)
                     throw new AppException(400, "Ca trực tối kết thúc sớm do hết bệnh nhân bắt buộc có xác nhận của quản lý trước khi xác nhận.");
             }
-            if (await db.LeaveRequests.AnyAsync(x => x.StaffId == shift.StaffId && x.Status == "approved" && x.StartDate <= shift.ShiftDate && x.EndDate >= shift.ShiftDate, ct))
-                throw new AppException(400, "Nhân viên có nghỉ phép đã duyệt trong ngày trực. Cần đối chiếu lại.");
+            if (await db.LeaveRequests.AnyAsync(x => x.StaffId == shift.StaffId && x.Status == "approved"
+                && x.StartDate <= shift.ShiftDate && x.EndDate >= shift.ShiftDate
+                && (x.HalfDaySession == "full"
+                    || (shift.ShiftCategory == "evening" && x.HalfDaySession == "afternoon")), ct))
+                throw new AppException(400, "Nhân viên có nghỉ phép đã duyệt trùng ca trực này. Cần đối chiếu lại.");
             if (await db.OnCallShifts.AnyAsync(x => x.ShiftId != shift.ShiftId && x.StaffId == shift.StaffId && x.ShiftDate == shift.ShiftDate
                 && x.Status == "confirmed" && (x.ShiftCategory == shift.ShiftCategory || (x.ShiftStart < shift.ShiftEnd && x.ShiftEnd > shift.ShiftStart)), ct))
                 throw new AppException(400, "Đã có hồ sơ trực được xác nhận trùng ca hoặc thời gian cho nhân viên trong ngày này.");

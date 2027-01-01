@@ -56,7 +56,8 @@ public static class LeaveApprovalRules
     public static void EnsureApprovalAuthority(
         string userRole,
         Guid? userDepartmentId,
-        Guid staffDepartmentId)
+        Guid staffDepartmentId,
+        bool allowHrSubstitute = false)
     {
         if (string.Equals(userRole, AccountRoles.DepartmentManager, StringComparison.OrdinalIgnoreCase))
         {
@@ -74,7 +75,11 @@ public static class LeaveApprovalRules
 
         if (string.Equals(userRole, AccountRoles.HrManager, StringComparison.OrdinalIgnoreCase))
         {
-            throw new AppException(403, "Nhân sự (HR Manager) chỉ có quyền theo dõi và rà soát trạng thái. Thẩm quyền phê duyệt hoặc từ chối thuộc về Trưởng khoa/phòng quản lý trực tiếp nhân viên.");
+            if (allowHrSubstitute)
+            {
+                return;
+            }
+            throw new AppException(403, "Nhân sự (HR Manager) chỉ duyệt thay khi đơn của chính Trưởng khoa, khoa chưa có Trưởng khoa hoặc Trưởng khoa đang nghỉ phép. Đơn thường thuộc thẩm quyền Trưởng khoa/phòng trực tiếp.");
         }
 
         throw new AppException(403, "Tài khoản của bạn không có quyền phê duyệt hoặc từ chối đơn nghỉ phép.");

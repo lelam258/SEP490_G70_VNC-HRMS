@@ -4,12 +4,13 @@ import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
 import { laborPolicyApi } from '../../services/laborPolicyApi';
 import { leaveApi } from '../../services/leaveApi';
-import type {
-  HalfDaySession,
-  LeaveConflictPreviewDto,
-  LeavePolicyRuleDto,
-  PolicyChangeNoticeDto,
-  StaffLeaveQuotaSummaryDto,
+import {
+  contractScopeLabelVi,
+  type HalfDaySession,
+  type LeaveConflictPreviewDto,
+  type LeavePolicyRuleDto,
+  type PolicyChangeNoticeDto,
+  type StaffLeaveQuotaSummaryDto,
 } from '../../types/laborPolicy';
 import type { LeaveRequestDetail, LeaveType } from '../../types/leave';
 import { getTodayInVietnam } from '../../utils/leaveRules';
@@ -40,6 +41,7 @@ export default function LeaveRequestFormPage() {
   const isEdit = Boolean(requestId);
   const todayStr = getTodayInVietnam();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const loadedRulesDateRef = useRef<string>('');
 
   const [original, setOriginal] = useState<LeaveRequestDetail | null>(null);
   const [removeExistingAttachment, setRemoveExistingAttachment] = useState(false);
@@ -79,6 +81,7 @@ export default function LeaveRequestFormPage() {
         ]);
         setLeaveTypes(types);
         setPolicyRules(rules);
+        loadedRulesDateRef.current = todayStr;
         setQuotaSummary(quota);
         setRecentPolicyChanges(policyOverview?.recentChanges ?? []);
 
@@ -95,7 +98,12 @@ export default function LeaveRequestFormPage() {
             setNotEditable('Chỉ có thể sửa đơn ở trạng thái chờ duyệt.');
           }
         } else if (types.length > 0) {
-          const initialCode = types[0].code;
+          const allowedCodes = new Set(rules.map((r) => r.leaveTypeCode));
+          const initialType =
+            rules.length > 0
+              ? types.find((t) => allowedCodes.has(t.code)) ?? types[0]
+              : types[0];
+          const initialCode = initialType.code;
           setLeaveType(initialCode);
           const firstRule = rules.find((r) => r.leaveTypeCode === initialCode);
           if (firstRule) setPolicyRuleId(firstRule.ruleId);
@@ -109,14 +117,37 @@ export default function LeaveRequestFormPage() {
     void load();
   }, [requestId, todayStr]);
 
-  // Reload applicable rules if startDate changes to another effective period
+  // Reload applicable rules only when startDate actually moves to another date
   useEffect(() => {
-    if (!startDate) return;
+    if (!startDate || loadingTypes || startDate === loadedRulesDateRef.current) return;
+    let cancelled = false;
     laborPolicyApi
       .getMyApplicableRules(startDate)
-      .then((rules) => setPolicyRules(rules))
+      .then((rules) => {
+        if (cancelled) return;
+        loadedRulesDateRef.current = startDate;
+        setPolicyRules(rules);
+      })
       .catch(() => {});
-  }, [startDate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [startDate, loadingTypes]);
+
+  const availableLeaveTypes = useMemo(() => {
+    if (policyRules.length === 0) return leaveTypes;
+    const allowedCodes = new Set(policyRules.map((r) => r.leaveTypeCode));
+    const filtered = leaveTypes.filter((t) => allowedCodes.has(t.code));
+    return filtered.length > 0 ? filtered : leaveTypes;
+  }, [leaveTypes, policyRules]);
+
+  // If the current leaveType is no longer permitted on the chosen startDate (e.g. contract changed), switch automatically
+  useEffect(() => {
+    if (isEdit || availableLeaveTypes.length === 0) return;
+    if (!availableLeaveTypes.some((t) => t.code === leaveType)) {
+      setLeaveType(availableLeaveTypes[0].code);
+    }
+  }, [availableLeaveTypes, leaveType, isEdit]);
 
   const rulesForSelectedType = useMemo(
     () => policyRules.filter((r) => r.leaveTypeCode === leaveType),
@@ -176,11 +207,32 @@ export default function LeaveRequestFormPage() {
     return retro > 0 ? shiftDateString(todayStr, -retro) : todayStr;
   }, [selectedRule, todayStr]);
 
+  const isChildDobRequired = useMemo(
+    () =>
+      selectedRule?.subCode === 'sick_child_under3' ||
+      selectedRule?.subCode === 'sick_child_3to7',
+    [selectedRule?.subCode]
+  );
+  const isEventDateRequired = Boolean(
+    selectedRule && (selectedRule.claimWindowDays != null || isChildDobRequired)
+  );
+
   // Fetch server-side live calculation & conflict preview
   useEffect(() => {
     if (!startDate || !endDate || endDate < startDate) {
       setPreview(null);
       setDaysError(endDate < startDate ? 'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.' : '');
+      return;
+    }
+
+    if (startDate < minAllowedStartDate) {
+      setPreview(null);
+      const retro = selectedRule?.allowRetroactiveDays ?? 0;
+      setDaysError(
+        retro <= 0
+          ? 'Ngày bắt đầu nghỉ không được ở trong quá khứ.'
+          : `Chế độ "${selectedRule?.name || ''}" chỉ cho phép nộp bổ sung lùi tối đa ${retro} ngày (từ ${formatDateVi(minAllowedStartDate)}).`
+      );
       return;
     }
 
@@ -201,7 +253,7 @@ export default function LeaveRequestFormPage() {
           if (cancelled) return;
           setPreview(res);
           if (res.calculatedDays <= 0) {
-            setDaysError('Khoảng thời gian chọn trùng toàn bộ Chủ nhật / Ngày Lễ, Tết.');
+            setDaysError('Khoảng thời gian chọn trùng toàn bộ ngày Lễ, Tết.');
           } else if (res.quotaExceeded && res.quotaWarning) {
             setDaysError(res.quotaWarning);
           } else {
@@ -219,7 +271,7 @@ export default function LeaveRequestFormPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [leaveType, selectedRule?.ruleId, startDate, endDate, halfDaySession, eventDate, requestId]);
+  }, [leaveType, selectedRule?.ruleId, selectedRule?.name, selectedRule?.allowRetroactiveDays, startDate, endDate, minAllowedStartDate, halfDaySession, eventDate, requestId]);
 
   const handleStartDateChange = (val: string) => {
     setStartDate(val);
@@ -298,9 +350,11 @@ export default function LeaveRequestFormPage() {
       return;
     }
 
-    if (selectedRule?.claimWindowDays != null && !eventDate) {
+    if (isEventDateRequired && !eventDate) {
       setError(
-        `Vui lòng nhập "${selectedRule.eventDateLabel || 'Ngày sự kiện'}" để đối chiếu thời hạn ${selectedRule.claimWindowDays} ngày theo luật.`
+        isChildDobRequired
+          ? `Vui lòng nhập "${selectedRule?.eventDateLabel || 'Ngày sinh của con'}" để kiểm tra độ tuổi hưởng chế độ chăm con ốm.`
+          : `Vui lòng nhập "${selectedRule?.eventDateLabel || 'Ngày sự kiện'}" để đối chiếu thời hạn ${selectedRule?.claimWindowDays} ngày theo luật.`
       );
       return;
     }
@@ -419,20 +473,46 @@ export default function LeaveRequestFormPage() {
         {/* Live Annual Quota & Monthly OT Summary Strip */}
         {quotaSummary && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 text-xs">
-              <div className="text-slate-600 font-medium">
-                Quỹ phép năm {quotaSummary.year} của bạn
+            <div
+              className={`rounded-lg border px-3.5 py-2.5 text-xs ${
+                quotaSummary.isAnnualLeaveEligible === false
+                  ? 'border-slate-200 bg-slate-50'
+                  : 'border-teal-200 bg-teal-50/50'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-slate-600 font-medium">
+                  Quỹ phép năm {quotaSummary.year} của bạn
+                </span>
+                {quotaSummary.contractScope && (
+                  <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                    {contractScopeLabelVi(quotaSummary.contractScope)}
+                  </span>
+                )}
               </div>
-              <div className="mt-0.5 text-sm font-bold text-teal-900">
-                Còn lại: {Math.max(0, quotaSummary.remainingDays)} / {quotaSummary.totalEntitlementDays} ngày
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                Chuẩn: {quotaSummary.proratedBaseDays} ngày
-                {quotaSummary.seniorityBonusDays > 0
-                  ? ` + Thâm niên (${quotaSummary.seniorityYears} năm): ${quotaSummary.seniorityBonusDays} ngày`
-                  : ''}{' '}
-                · Đã dùng: {quotaSummary.usedApprovedDays} · Chờ duyệt: {quotaSummary.pendingDays}
-              </div>
+              {quotaSummary.isAnnualLeaveEligible === false ? (
+                <>
+                  <div className="mt-0.5 text-sm font-bold text-slate-700">
+                    Chưa áp dụng quỹ phép năm
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {quotaSummary.ineligibleReason || 'Chỉ áp dụng cho hợp đồng chính thức dài hạn.'}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mt-0.5 text-sm font-bold text-teal-900">
+                    Còn lại: {Math.max(0, quotaSummary.remainingDays)} / {quotaSummary.totalEntitlementDays} ngày
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Chuẩn: {quotaSummary.proratedBaseDays} ngày
+                    {quotaSummary.seniorityBonusDays > 0
+                      ? ` + Thâm niên (${quotaSummary.seniorityYears} năm): ${quotaSummary.seniorityBonusDays} ngày`
+                      : ''}{' '}
+                    · Đã dùng: {quotaSummary.usedApprovedDays} · Chờ duyệt: {quotaSummary.pendingDays}
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
@@ -479,7 +559,7 @@ export default function LeaveRequestFormPage() {
                   onChange={(e) => setLeaveType(e.target.value)}
                   disabled={loadingTypes || submitting}
                 >
-                  {leaveTypes.map((t) => (
+                  {availableLeaveTypes.map((t) => (
                     <option key={t.code} value={t.code}>
                       {t.name}
                     </option>
@@ -560,8 +640,22 @@ export default function LeaveRequestFormPage() {
                 )}
                 {preview?.includesUnpaidInternship ? (
                   <p className="text-teal-800">Bạn vẫn có thể gửi đơn xin nghỉ. Các ngày thuộc thời gian thực tập không được tính lương.</p>
-                ) : preview && selectedRule.description && (
-                  <p className="text-slate-600">{selectedRule.description}</p>
+                ) : (
+                  <>
+                    {preview && selectedRule.description && (
+                      <p className="text-slate-600">{selectedRule.description}</p>
+                    )}
+                    {preview?.contractScope === 'probation' && selectedRule.payerType === 'employer' && (
+                      <p className="text-[11px] font-medium text-amber-800">
+                        • Lưu ý hợp đồng thử việc: ngày nghỉ hưởng lương được tính theo tỷ lệ hưởng thử việc trên hợp đồng.
+                      </p>
+                    )}
+                    {selectedRule.payerType === 'social_insurance' && selectedRule.leaveTypeCode === 'sick' && (
+                      <p className="text-[11px] font-medium text-sky-800">
+                        • Lưu ý chi trả: trợ cấp ốm đau do Cơ quan BHXH chi trả theo giấy nghỉ C65-HD, không cộng vào lương công phòng khám.
+                      </p>
+                    )}
+                  </>
                 )}
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 pt-0.5">
                   {selectedRule.maxDaysPerRequest != null && (
@@ -594,7 +688,7 @@ export default function LeaveRequestFormPage() {
                   style={{ fontWeight: 600, fontSize: '12px', marginBottom: '4px', display: 'block' }}
                 >
                   {selectedRule.eventDateLabel || 'Ngày diễn ra sự kiện'}{' '}
-                  {selectedRule.claimWindowDays != null && <span style={{ color: '#dc2626' }}>*</span>}
+                  {isEventDateRequired && <span style={{ color: '#dc2626' }}>*</span>}
                 </label>
                 <input
                   id="event-date"
@@ -603,7 +697,7 @@ export default function LeaveRequestFormPage() {
                   value={eventDate}
                   onChange={(e) => setEventDate(e.target.value)}
                   disabled={submitting}
-                  required={selectedRule.claimWindowDays != null}
+                  required={isEventDateRequired}
                 />
               </div>
             )}
@@ -691,8 +785,8 @@ export default function LeaveRequestFormPage() {
                     Số ngày tính nghỉ:{' '}
                     <strong>{preview.calculatedDays} ngày</strong> (
                     {preview.countingMode === 'calendar_days'
-                      ? 'Tính theo ngày dương lịch'
-                      : 'Ngày làm việc — đã trừ Chủ nhật & Lễ Tết'}
+                      ? 'Tính theo ngày dương lịch (kể cả Lễ, Tết)'
+                      : 'Ngày làm việc (T2–CN) — đã trừ ngày Lễ, Tết'}
                     )
                   </div>
                   {preview.excludedHolidays.length > 0 && (

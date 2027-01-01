@@ -33,9 +33,7 @@ public sealed class ProcedureSessionHub(AppDbContext db) : Hub
                 .AnyAsync(m => m.MachineApiKey == trimmed && m.Status != "retired", Context.ConnectionAborted);
         }
 
-        // Allow simulator room subscription in standalone mode when simulator token header/query is "simulator-console"
-        var simMode = http?.Request.Query["mode"].ToString();
-        return string.Equals(simMode, "simulator", StringComparison.OrdinalIgnoreCase);
+        return false;
     }
 
     public async Task JoinSlip(Guid slipId)

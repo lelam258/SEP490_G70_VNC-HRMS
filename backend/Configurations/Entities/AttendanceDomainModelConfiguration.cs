@@ -149,6 +149,7 @@ public static class AttendanceDomainModelConfiguration
             entity.Property(x => x.MaxDaysPerRequest).HasColumnName("max_days_per_request").HasColumnType("decimal(5,1)");
             entity.Property(x => x.MaxDaysPerYear).HasColumnName("max_days_per_year").HasColumnType("decimal(5,1)");
             entity.Property(x => x.ApplicableGender).HasColumnName("applicable_gender").HasMaxLength(15).HasDefaultValue("all");
+            entity.Property(x => x.ApplicableContractScopes).HasColumnName("applicable_contract_scopes").HasMaxLength(120).HasDefaultValue("all");
             entity.Property(x => x.CountingMode).HasColumnName("counting_mode").HasMaxLength(25).HasDefaultValue("working_days");
             entity.Property(x => x.AllowHalfDay).HasColumnName("allow_half_day").HasDefaultValue(true);
             entity.Property(x => x.RequireAttachment).HasColumnName("require_attachment").HasDefaultValue(false);

@@ -11,7 +11,7 @@ namespace Vnc.HRMS.Repositories;
 
 public sealed class PayrollInquiryRepository(AppDbContext db) : IPayrollInquiryRepository
 {
-    private static readonly string[] FinalizedPeriodStatuses = ["finalized", "locked", "paid"];
+    private static readonly string[] FinalizedPeriodStatuses = ["finalized", "locked", "paid", "exported"];
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
     public Task<Staff?> FindStaffByUserIdAsync(Guid userId, CancellationToken ct)
@@ -317,6 +317,7 @@ public sealed class PayrollInquiryRepository(AppDbContext db) : IPayrollInquiryR
             .SingleOrDefaultAsync(x => x.PayMonth == payMonth, ct);
         var attendanceStatus = timesheet?.Status;
         var attendanceConfirmed = string.Equals(attendanceStatus, "locked", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(attendanceStatus, "confirmed", StringComparison.OrdinalIgnoreCase)
             || string.Equals(attendanceStatus, "finalized", StringComparison.OrdinalIgnoreCase);
 
         if (!DateOnly.TryParseExact(payMonth + "-01", "yyyy-MM-dd", out var monthStart))
@@ -330,8 +331,14 @@ public sealed class PayrollInquiryRepository(AppDbContext db) : IPayrollInquiryR
             select ps.Status
         ).ToListAsync(ct);
 
-        var verified = procStatuses.Count(s => string.Equals(s, "verified", StringComparison.OrdinalIgnoreCase));
-        var unverified = procStatuses.Count(s => !string.Equals(s, "verified", StringComparison.OrdinalIgnoreCase)
+        var verified = procStatuses.Count(s =>
+            string.Equals(s, "verified", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s, "approved", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s, "completed", StringComparison.OrdinalIgnoreCase));
+        var unverified = procStatuses.Count(s =>
+            !string.Equals(s, "verified", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(s, "approved", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(s, "completed", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(s, "rejected", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(s, "cancelled", StringComparison.OrdinalIgnoreCase));
 

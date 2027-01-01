@@ -1985,6 +1985,14 @@ namespace Vnc.HRMS.Persistence.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("allow_retroactive_days");
 
+                    b.Property<string>("ApplicableContractScopes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasDefaultValue("all")
+                        .HasColumnName("applicable_contract_scopes");
+
                     b.Property<string>("ApplicableGender")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

@@ -30,7 +30,34 @@ public static class AttendancePenaltyRules
         decimal StaffTier1Vnd = DefaultStaffTier1Vnd,
         decimal DoctorTier2DayRatio = DefaultDoctorTier2DayRatio,
         decimal StaffTier2Vnd = DefaultStaffTier2Vnd,
-        decimal Tier3DayRatio = DefaultTier3DayRatio);
+        decimal Tier3DayRatio = DefaultTier3DayRatio,
+        int Tier1MaxMinutes = Tier1MaxMinutes,
+        int Tier2MaxMinutes = Tier2MaxMinutes,
+        decimal MonthlyCapDays = 0m);
+
+    /// <summary>
+    /// Điều 137 BLLĐ 2019: Lao động nữ nuôi con dưới 12 tháng tuổi / thai phụ tháng 7+ công việc nặng nhọc
+    /// được nghỉ 60 phút/ngày hưởng nguyên lương — miễn giảm tối đa 60 phút về sớm/đi muộn trước khi tính phạt.
+    /// </summary>
+    public static (int EffectiveLate, int EffectiveEarly) ApplyArticle137Allowance(
+        int lateMinutes,
+        int earlyMinutes,
+        bool hasArticle137Reduction)
+    {
+        int safeLate = Math.Max(0, lateMinutes);
+        int safeEarly = Math.Max(0, earlyMinutes);
+        if (!hasArticle137Reduction) return (safeLate, safeEarly);
+
+        int remainingCredit = 60;
+        int earlyReduced = Math.Min(safeEarly, remainingCredit);
+        safeEarly -= earlyReduced;
+        remainingCredit -= earlyReduced;
+
+        int lateReduced = Math.Min(safeLate, remainingCredit);
+        safeLate -= lateReduced;
+
+        return (safeLate, safeEarly);
+    }
 
     public sealed record DailyPenaltyResult(
         int LateMinutes,
@@ -169,41 +196,44 @@ public static class AttendancePenaltyRules
         string tierCode;
         string tierLabel;
 
-        if (totalUnexcused <= Tier1MaxMinutes)
+        int tier1Max = Math.Max(cfg.GraceMinutes + 1, cfg.Tier1MaxMinutes);
+        int tier2Max = Math.Max(tier1Max + 1, cfg.Tier2MaxMinutes);
+
+        if (totalUnexcused <= tier1Max)
         {
             if (isDoctor)
             {
                 amount = cfg.DoctorTier1Vnd;
                 tierCode = "tier1_doctor";
-                tierLabel = $"Bác sĩ ({cfg.GraceMinutes + 1}–{Tier1MaxMinutes} phút: {cfg.DoctorTier1Vnd:N0}đ)";
+                tierLabel = $"Bác sĩ ({cfg.GraceMinutes + 1}–{tier1Max} phút: {cfg.DoctorTier1Vnd:N0}đ)";
             }
             else
             {
                 amount = cfg.StaffTier1Vnd;
                 tierCode = "tier1_staff";
-                tierLabel = $"Nhân sự ({cfg.GraceMinutes + 1}–{Tier1MaxMinutes} phút: {cfg.StaffTier1Vnd:N0}đ)";
+                tierLabel = $"Nhân sự ({cfg.GraceMinutes + 1}–{tier1Max} phút: {cfg.StaffTier1Vnd:N0}đ)";
             }
         }
-        else if (totalUnexcused <= Tier2MaxMinutes)
+        else if (totalUnexcused <= tier2Max)
         {
             if (isDoctor)
             {
                 amount = Math.Round(safeDailyRate * cfg.DoctorTier2DayRatio, 0, MidpointRounding.AwayFromZero);
                 tierCode = "tier2_doctor";
-                tierLabel = $"Bác sĩ (11–{Tier2MaxMinutes} phút: 1/2 ngày công)";
+                tierLabel = $"Bác sĩ ({tier1Max + 1}–{tier2Max} phút: {cfg.DoctorTier2DayRatio:0.##} ngày công)";
             }
             else
             {
                 amount = cfg.StaffTier2Vnd;
                 tierCode = "tier2_staff";
-                tierLabel = $"Nhân sự (11–{Tier2MaxMinutes} phút: {cfg.StaffTier2Vnd:N0}đ)";
+                tierLabel = $"Nhân sự ({tier1Max + 1}–{tier2Max} phút: {cfg.StaffTier2Vnd:N0}đ)";
             }
         }
         else
         {
             amount = Math.Round(safeDailyRate * cfg.Tier3DayRatio, 0, MidpointRounding.AwayFromZero);
             tierCode = "tier3_all";
-            tierLabel = $"Quá {Tier2MaxMinutes} phút (1 ngày công)";
+            tierLabel = $"Quá {tier2Max} phút ({cfg.Tier3DayRatio:0.##} ngày công)";
         }
 
         // Safety cap: daily penalty never exceeds 1 day's base rate when dailyRate is configured.
@@ -226,16 +256,26 @@ public static class AttendancePenaltyRules
     }
 
     public static (bool ExcusesLate, bool ExcusesEarly) MatchExcusesForDate(
-        IEnumerable<AttendanceExcuseRequest> validExcusesOnDate)
+        IEnumerable<AttendanceExcuseRequest> validExcusesOnDate,
+        string? lateSession = null,
+        string? earlySession = null)
     {
+        static bool SessionMatches(string? excuseSession, string? targetSession)
+        {
+            if (string.IsNullOrWhiteSpace(targetSession)) return true;
+            var normEx = (excuseSession ?? "full_day").Trim().ToLowerInvariant();
+            if (normEx == "full_day") return true;
+            return string.Equals(normEx, targetSession.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
         bool excusesLate = false;
         bool excusesEarly = false;
         foreach (var ex in validExcusesOnDate)
         {
             if (!string.Equals(ex.Status, "recorded", StringComparison.OrdinalIgnoreCase)) continue;
             var type = (ex.ExcuseType ?? "").Trim().ToLowerInvariant();
-            if (type is "late" or "both") excusesLate = true;
-            if (type is "early" or "both") excusesEarly = true;
+            if (type is "late" or "both" && SessionMatches(ex.ShiftSession, lateSession)) excusesLate = true;
+            if (type is "early" or "both" && SessionMatches(ex.ShiftSession, earlySession)) excusesEarly = true;
         }
         return (excusesLate, excusesEarly);
     }

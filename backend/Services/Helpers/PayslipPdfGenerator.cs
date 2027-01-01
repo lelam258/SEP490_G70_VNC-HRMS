@@ -3,11 +3,12 @@ using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
 using Vnc.HRMS.DTOs.Payroll;
+using Vnc.HRMS.Services.Rules;
 
 namespace Vnc.HRMS.Services.Helpers;
 
 /// <summary>
-/// Tạo file PDF khổ A4 cho phiếu lương đã chốt của nhân viên (SRS 6.13).
+/// Tạo file PDF khổ A4 cho phiếu lương của nhân viên (SRS 6.13).
 /// </summary>
 public static class PayslipPdfGenerator
 {
@@ -21,11 +22,19 @@ public static class PayslipPdfGenerator
 
     public static byte[] Generate(PayslipDetailDto detail)
     {
-        var extraOtherDeduction = Math.Max(0m, detail.OtherDeduction - detail.UnionFeeDeduction);
+        // OtherDeduction từ API đã trừ UnionFeeDeduction, không trừ lặp lần 2.
+        var extraOtherDeduction = Math.Max(0m, detail.OtherDeduction);
         var totalDeductions = detail.InsuranceDeduction
             + detail.UnionFeeDeduction
             + detail.TaxDeduction
             + extraOtherDeduction;
+
+        var isFlatTax = string.Equals(detail.TaxMethod, "flat_10", StringComparison.OrdinalIgnoreCase);
+        var taxMethodLabel = isFlatTax ? "Khấu trừ 10% tại nguồn" : "Biểu lũy tiến 5 bậc";
+        var statusText = detail.InquiryOpen ? "ĐÃ PHÁT HÀNH (CHƯA CHỐT SỔ)" : "ĐÃ CHỐT CHÍNH THỨC";
+        var statusBg = detail.InquiryOpen ? "#FFFBEB" : "#ECFDF5";
+        var statusBorder = detail.InquiryOpen ? "#FDE68A" : "#A7F3D0";
+        var statusFg = detail.InquiryOpen ? "#B45309" : "#047857";
 
         var monthLabel = FormatMonthLabel(detail.PayMonth);
         var exportedAt = TimeZoneInfo.ConvertTimeFromUtc(
@@ -61,10 +70,10 @@ public static class PayslipPdfGenerator
                         });
 
                         row.AutoItem().AlignRight().AlignMiddle()
-                            .Background("#ECFDF5").Border(1).BorderColor("#A7F3D0")
+                            .Background(statusBg).Border(1).BorderColor(statusBorder)
                             .PaddingVertical(4).PaddingHorizontal(10)
-                            .Text("ĐÃ CHỐT CHÍNH THỨC")
-                            .FontSize(8.5f).SemiBold().FontColor("#047857");
+                            .Text(statusText)
+                            .FontSize(8.5f).SemiBold().FontColor(statusFg);
                     });
 
                     col.Item().PaddingTop(8).LineHorizontal(1).LineColor("#CBD5E1");
@@ -95,6 +104,10 @@ public static class PayslipPdfGenerator
                                 ? "Lương ngày"
                                 : "Lương tháng";
                             InfoLine(right, "Hợp đồng:", $"{detail.ContractCode ?? "—"} ({salaryTypeLabel})");
+                            if (!string.IsNullOrWhiteSpace(detail.ContractScope) && detail.ContractScope != ContractRules.ScopeNone)
+                                InfoLine(right, "Nhánh hợp đồng:", ContractRules.ContractScopeLabelVi(detail.ContractScope));
+                            if (!string.IsNullOrWhiteSpace(detail.ContractTransitionNote))
+                                InfoLine(right, "Chuyển đổi kỳ:", detail.ContractTransitionNote);
 
                             var salaryBasis = string.Equals(detail.SalaryType, "daily", StringComparison.OrdinalIgnoreCase)
                                 ? $"{FormatVnd(detail.DailyRate)} /ngày"
@@ -105,6 +118,7 @@ public static class PayslipPdfGenerator
 
                             var insLabel = detail.IsInsuranceEligible ? FormatVnd(detail.InsuranceSalaryBase) : "Không đóng";
                             InfoLine(right, "Lương đóng BHXH:", insLabel);
+                            InfoLine(right, "Thuế TNCN:", taxMethodLabel);
 
                             var workParts = new List<string> { $"{FormatNum(detail.WorkDays)} công" };
                             if (detail.NoonDutyCount > 0) workParts.Add($"{FormatNum(detail.NoonDutyCount)} trực trưa");
@@ -169,9 +183,18 @@ public static class PayslipPdfGenerator
                                 AmountRow(list, $"Tiền trực trưa ({FormatNum(detail.NoonDutyCount)} buổi)", FormatVnd(detail.NoonDutyPay));
                             if (detail.EveningDutyPay > 0)
                                 AmountRow(list, $"Tiền trực tối ({FormatNum(detail.EveningDutyCount)} buổi)", FormatVnd(detail.EveningDutyPay));
-                            if (detail.OvertimePay > 0)
+                            if (detail.OvertimeItems is { Count: > 0 })
+                            {
+                                foreach (var ot in detail.OvertimeItems)
+                                {
+                                    AmountRow(list, ot.Name, FormatVnd(ot.Amount));
+                                }
+                            }
+                            else if (detail.OvertimePay > 0)
+                            {
                                 AmountRow(list, $"Tiền trực ngoài giờ ({FormatNum(detail.OvertimeHours)} giờ)", FormatVnd(detail.OvertimePay));
-                            if (detail.OnCallPay > 0)
+                            }
+                            if (detail.OnCallPay > 0 && detail.NoonDutyPay <= 0 && detail.EveningDutyPay <= 0)
                                 AmountRow(list, $"Tiền trực chuyên môn ({FormatNum(detail.OnCallDays)} ca)", FormatVnd(detail.OnCallPay));
 
                             foreach (var a in regularAllowances)
@@ -241,18 +264,27 @@ public static class PayslipPdfGenerator
                             list.Item().Background("#F8FAFC").Border(1).BorderColor("#E2E8F0").Padding(7).Column(tax =>
                             {
                                 tax.Spacing(2.5f);
-                                AmountRow(tax, "Giảm trừ bản thân:", FormatVnd(detail.PersonalDeduction), false, "#334155", 8.5f);
-                                AmountRow(tax, $"Giảm trừ người phụ thuộc ({detail.DependentCount} người):", FormatVnd(detail.DependentDeduction), false, "#334155", 8.5f);
-                                AmountRow(tax, "Thu nhập tính thuế:", FormatVnd(detail.TaxableIncome), true, "#0F172A", 8.5f);
+                                AmountRow(tax, "Phương pháp tính thuế:", taxMethodLabel, false, "#334155", 8.5f);
+                                if (!isFlatTax)
+                                {
+                                    AmountRow(tax, "Giảm trừ bản thân:", FormatVnd(detail.PersonalDeduction), false, "#334155", 8.5f);
+                                    AmountRow(tax, $"Giảm trừ người phụ thuộc ({detail.DependentCount} người):", FormatVnd(detail.DependentDeduction), false, "#334155", 8.5f);
+                                }
+                                AmountRow(tax, isFlatTax ? "Thu nhập chịu thuế 10%:" : "Thu nhập tính thuế:", FormatVnd(detail.TaxableIncome), true, "#0F172A", 8.5f);
+                                if (!string.IsNullOrWhiteSpace(detail.TaxCalculationNote))
+                                {
+                                    tax.Item().PaddingTop(2).Text(detail.TaxCalculationNote).FontSize(8).FontColor("#64748B");
+                                }
 
                                 if (detail.TaxDeduction > 0 && detail.TaxBrackets.Count > 0)
                                 {
                                     tax.Item().PaddingTop(3).LineHorizontal(0.5f).LineColor("#E2E8F0");
                                     foreach (var b in detail.TaxBrackets)
                                     {
-                                        AmountRow(tax,
-                                            $"Bậc {b.BracketIndex} ({FormatNum(b.RatePercent)}% × {FormatVnd(b.TaxableAmount)}):",
-                                            FormatVnd(b.TaxAmount), false, "#334155", 8.5f);
+                                        var bracketLabel = isFlatTax
+                                            ? $"{b.RangeText} ({FormatNum(b.RatePercent)}% × {FormatVnd(b.TaxableAmount)}):"
+                                            : $"Bậc {b.BracketIndex} ({FormatNum(b.RatePercent)}% × {FormatVnd(b.TaxableAmount)}):";
+                                        AmountRow(tax, bracketLabel, FormatVnd(b.TaxAmount), false, "#334155", 8.5f);
                                     }
                                 }
                             });

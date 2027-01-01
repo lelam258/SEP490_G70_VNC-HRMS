@@ -1,22 +1,31 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
 using Vnc.HRMS.DTOs.Payroll;
+using Vnc.HRMS.Security;
 using Vnc.HRMS.Services.Interfaces;
 
 namespace Vnc.HRMS.Controllers;
 
 [ApiController]
 [Route("api/machine-gateway")]
-public sealed class MachineGatewayController(IMachineGatewayService gatewayService) : ControllerBase
+public sealed class MachineGatewayController(
+    IMachineGatewayService gatewayService,
+    IHostEnvironment hostEnvironment) : ControllerBase
 {
     private string GetMachineKey()
         => Request.Headers["X-Machine-Key"].ToString();
 
     [HttpGet("simulator-dashboard")]
+    [Authorize]
     public Task<SimulatorDashboardResponseDto> GetSimulatorDashboard(
         [FromQuery] Guid? facilityId = null,
         [FromQuery] Guid? departmentId = null,
         CancellationToken ct = default)
-        => gatewayService.GetSimulatorDashboardAsync(facilityId, departmentId, ct);
+    {
+        var includeApiKey = User.IsInRole(AccountRoles.Administrator) || hostEnvironment.IsDevelopment();
+        return gatewayService.GetSimulatorDashboardAsync(facilityId, departmentId, includeApiKey, ct);
+    }
 
     [HttpPost("pre-check")]
     public Task<MachinePreCheckResultDto> PreCheck(

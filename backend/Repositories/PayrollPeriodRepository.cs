@@ -172,6 +172,23 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         }
     }
 
+    public Task<bool> HasPeriodBeenConfirmedOrFinalizedAsync(Guid lockId, CancellationToken ct)
+        => db.AuditLogs.AsNoTracking().AnyAsync(a =>
+            a.EntityType == "PayrollLock"
+            && a.EntityId == lockId
+            && (a.Action == "confirm" || a.Action == "finalize"), ct);
+
+    public async Task<Dictionary<Guid, Guid>> GetStaffUserIdsByStaffIdsAsync(IReadOnlyCollection<Guid> staffIds, CancellationToken ct)
+    {
+        if (staffIds.Count == 0) return new Dictionary<Guid, Guid>();
+        return await db.Staff.AsNoTracking()
+            .Where(s => staffIds.Contains(s.StaffId) && s.UserId != Guid.Empty)
+            .ToDictionaryAsync(s => s.StaffId, s => s.UserId, ct);
+    }
+
+    public void AddNotifications(IEnumerable<Notification> notifications)
+        => db.Notifications.AddRange(notifications);
+
     public Task<List<Payslip>> GetPayslipsByMonthAsync(string payMonth, CancellationToken ct)
         => db.Payslips.Where(x => x.PayMonth == payMonth).ToListAsync(ct);
 
@@ -226,9 +243,17 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             try
             {
                 using var doc = JsonDocument.Parse(reopenAudit.NewValue);
-                if (doc.RootElement.TryGetProperty("reason", out var reasonElem))
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
                 {
-                    reopenReason = reasonElem.GetString();
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, "reason", StringComparison.OrdinalIgnoreCase)
+                            && prop.Value.ValueKind == JsonValueKind.String)
+                        {
+                            reopenReason = prop.Value.GetString();
+                            break;
+                        }
+                    }
                 }
             }
             catch
@@ -705,8 +730,14 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         var leaves = await db.LeaveRequests.AsNoTracking()
             .Where(l => l.StaffId == ps.StaffId && l.Status == "approved" && l.StartDate <= monthEnd && l.EndDate >= monthStart)
             .ToListAsync(ct);
-        var internships = await db.Contracts.AsNoTracking().Where(c => c.StaffId == ps.StaffId && c.Status == "active"
-            && c.EmploymentGroup == ContractRules.Intern && c.EffectiveFrom <= monthEnd && (c.EffectiveTo == null || c.EffectiveTo >= monthStart)).ToListAsync(ct);
+        var monthContracts = await db.Contracts.AsNoTracking()
+            .Where(c => c.StaffId == ps.StaffId && c.Status == "active"
+                && c.EffectiveFrom <= monthEnd && (c.EffectiveTo == null || c.EffectiveTo >= monthStart))
+            .OrderBy(c => c.EffectiveFrom)
+            .ThenBy(c => c.ContractId)
+            .ToListAsync(ct);
+        var internships = monthContracts.Where(c => c.EmploymentGroup == ContractRules.Intern).ToList();
+        var paidMonthContracts = monthContracts.Where(c => c.EmploymentGroup != ContractRules.Intern).ToList();
         var internshipDates = InternshipDates(internships, monthStart, monthEnd);
         records.RemoveAll(r => internshipDates.Contains(r.WorkDate));
         onCalls.RemoveAll(r => internshipDates.Contains(r.ShiftDate));
@@ -720,9 +751,35 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         var holidayDates = await db.PublicHolidays.AsNoTracking()
             .Where(h => h.IsActive && h.HolidayDate.Year == monthStart.Year)
             .Select(h => h.HolidayDate).ToListAsync(ct);
+        var holidaySet = holidayDates.ToHashSet();
+        bool eligibleForAutoHolidays = contract is null || ContractRules.IsPaidHolidayEligible(contract.EmploymentGroup, contract.ContractType);
+        IReadOnlySet<DateOnly>? autoPaidHolidays = paidMonthContracts.Count > 0
+            ? PayrollPeriodRules.EligibleAutoHolidayDates(holidaySet, paidMonthContracts)
+            : (contract is not null
+                ? PayrollPeriodRules.EligibleAutoHolidayDates(holidaySet, [contract])
+                : null);
         var attMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
             monthStart, monthEnd, records, onCalls, leaves, leaveTypesIsPaid, scheduledNightDates,
-            holidayDates.ToHashSet(), internshipDates);
+            holidaySet, internshipDates, eligibleForAutoHolidays, autoPaidHolidays);
+
+        string contractScope = contract is null
+            ? ContractRules.ScopeNone
+            : ContractRules.ResolveLeaveContractScope(contract.EmploymentGroup, contract.ContractType);
+        string? contractTransitionNote = null;
+        if (monthContracts.Count > 1)
+        {
+            var segmentsText = monthContracts.Select(c =>
+            {
+                var segFrom = c.EffectiveFrom < monthStart ? monthStart : c.EffectiveFrom;
+                var segTo = c.EffectiveTo.HasValue && c.EffectiveTo.Value < monthEnd ? c.EffectiveTo.Value : monthEnd;
+                var segScope = ContractRules.ResolveLeaveContractScope(c.EmploymentGroup, c.ContractType);
+                var segLabel = segScope == ContractRules.ScopeProbation && c.ProbationPercent is decimal pct
+                    ? $"{ContractRules.ContractScopeLabelVi(segScope)} ({pct:0.##}%)"
+                    : ContractRules.ContractScopeLabelVi(segScope);
+                return $"{segLabel} ({segFrom:dd/MM}–{segTo:dd/MM})";
+            });
+            contractTransitionNote = string.Join(" → ", segmentsText);
+        }
 
         var hasUnverifiedProc = await (
             from pa in db.ProcedureAssignments.AsNoTracking()
@@ -800,6 +857,20 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             decimal preTaxUnion = taxPolicy.DeductUnionFeeBeforeTax && unionFeeDeduction > 0m ? unionFeeDeduction : 0m;
             taxableGrossPay = ps.TaxableIncome.Value + effectivePersonal + effectiveDependent + preTaxIns + preTaxUnion;
         }
+        else if (ps.TaxableIncome.HasValue
+            && string.Equals(termsTaxMethod, "flat_10", StringComparison.OrdinalIgnoreCase)
+            && ps.TaxableIncome.Value > 0m)
+        {
+            decimal preTaxIns = taxPolicy.DeductInsuranceBeforeTax && hasInsurance ? (ps.InsuranceDeduction ?? 0m) : 0m;
+            decimal preTaxUnion = taxPolicy.DeductUnionFeeBeforeTax && unionFeeDeduction > 0m ? unionFeeDeduction : 0m;
+            decimal reconstructed = string.Equals(taxPolicy.FlatTaxBase, "after_deductions", StringComparison.OrdinalIgnoreCase)
+                ? ps.TaxableIncome.Value + preTaxIns + preTaxUnion
+                : ps.TaxableIncome.Value;
+            if (reconstructed < taxableGrossPay)
+            {
+                taxableGrossPay = reconstructed;
+            }
+        }
 
         var formulaResult = PayrollFormula.Calculate(new PayrollFormulaInput(
             TotalIncome: taxableGrossPay,
@@ -836,6 +907,15 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
         var (reviewStatus, reviewNote) = PayrollPeriodRules.ParseReviewState(ps.Status, ps.DeptApprovedAt, ps.DeptRejectedReason);
         bool isLocked = (ps.IsLocked ?? false)
             || PayrollPeriodRules.IsLockedStatus(periodLock?.Status);
+        bool inquiryOpen = PayrollPeriodRules.IsOpenForInquiry(periodLock?.Status);
+        var taxNoteParts = new[] { formulaResult.Step5_Note, formulaResult.Step4_Note }
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct()
+            .ToArray();
+        string? taxCalculationNote = taxNoteParts.Length > 0 ? string.Join(" ", taxNoteParts) : null;
+        var taxBrackets = (ps.TaxDeduction ?? 0m) > 0m
+            ? formulaResult.Step5_BracketBreakdowns.ToList()
+            : [];
 
         return new PayslipDetailDto(
             PayslipId: ps.PayslipId,
@@ -863,7 +943,11 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             MainWorkDays: attMetrics.MainWorkDays,
             PaidLeaveDays: attMetrics.PaidLeaveDays,
             UnpaidLeaveDays: attMetrics.UnpaidLeaveDays,
-            LeaveBreakdown: PayrollPeriodRules.PayslipLeaves(attMetrics, leaveTypes),
+            LeaveBreakdown: PayrollPeriodRules.PayslipLeaves(
+                attMetrics,
+                leaveTypes,
+                contractScope,
+                hasInsurance || ContractSalaryRules.InsuranceBasis(contract, salaryTerms).HasValue),
             NoonDutyCount: (ps.OnCallDays ?? attMetrics.OnCallDays) <= 0m
                 ? 0m
                 : (split.NoonDutyCount > 0m || split.EveningDutyCount > 0m ? split.NoonDutyCount : attMetrics.NoonDutyCount),
@@ -897,12 +981,16 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             ReviewedAt: ps.DeptApprovedAt,
             Allowances: split.PureAllowances,
             Deductions: deductions,
-            TaxBrackets: formulaResult.Step5_BracketBreakdowns.ToList(),
-            TaxCalculationNote: formulaResult.Step4_Note ?? formulaResult.Step5_Note,
+            TaxBrackets: taxBrackets,
+            TaxCalculationNote: taxCalculationNote,
             OvertimeItems: split.OvertimeItems,
             SiteId: site?.SiteId,
             SiteCode: site?.SiteCode,
-            SiteName: site?.Name
+            SiteName: site?.Name,
+            EmploymentGroup: contract?.EmploymentGroup,
+            ContractScope: contractScope,
+            ContractTransitionNote: contractTransitionNote,
+            InquiryOpen: inquiryOpen
         );
     }
 
@@ -929,6 +1017,7 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
                 && i.Payer == "employee"
                 && i.EffectiveFrom <= monthEnd
                 && (i.EffectiveTo == null || i.EffectiveTo >= monthStart))
+            .OrderByDescending(i => i.EffectiveFrom)
             .Select(i => new { i.InsuranceType, i.RatePercent })
             .ToListAsync(ct);
 
@@ -941,12 +1030,19 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
             ? insList.Sum(x => x.Item2)
             : PayrollDefaults.EmployeeInsuranceRatePercent;
 
-        var bracketRows = await db.PayrollTaxBrackets.AsNoTracking()
+        var rawBracketRows = await db.PayrollTaxBrackets.AsNoTracking()
             .Where(b => b.Status == "active"
                 && b.EffectiveFrom <= monthEnd
                 && (b.EffectiveTo == null || b.EffectiveTo >= monthStart))
-            .OrderBy(b => b.IncomeFrom)
             .ToListAsync(ct);
+
+        // Nếu trong cùng tháng có 2 bảng biểu thuế hiệu lực chồng lấn, chỉ lấy bảng có EffectiveFrom mới nhất để tránh tính thuế trùng bậc.
+        var bracketRows = rawBracketRows.Count > 0
+            ? rawBracketRows
+                .Where(b => b.EffectiveFrom == rawBracketRows.Max(x => x.EffectiveFrom))
+                .OrderBy(b => b.IncomeFrom)
+                .ToList()
+            : [];
 
         var brackets = bracketRows.Count > 0
             ? bracketRows.Select((b, idx) => new TaxBracketItem(idx + 1, b.IncomeFrom, b.IncomeTo, b.TaxRatePercent)).ToList()
@@ -1049,4 +1145,28 @@ public sealed class PayrollPeriodRepository(AppDbContext db) : IPayrollPeriodRep
 
     public Task<Payslip?> FindPayslipByMonthAndStaffAsync(string payMonth, Guid staffId, CancellationToken ct)
         => db.Payslips.AsNoTracking().SingleOrDefaultAsync(x => x.PayMonth == payMonth && x.StaffId == staffId, ct);
+
+    public Task<List<PayslipDeduction>> GetPayslipDeductionsAsync(Guid payslipId, CancellationToken ct)
+        => db.PayslipDeductions.AsNoTracking()
+            .Where(d => d.PayslipId == payslipId)
+            .OrderBy(d => d.DeductionType)
+            .ThenBy(d => d.DeductionName)
+            .ToListAsync(ct);
+
+    public async Task<bool> IsUnpaidInternOnlyInMonthAsync(Guid staffId, string payMonth, CancellationToken ct)
+    {
+        var (y, m) = PayrollPeriodRules.ParsePayMonth(payMonth);
+        var monthStart = new DateOnly(y, m, 1);
+        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+
+        var groups = await db.Contracts.AsNoTracking()
+            .Where(c => c.StaffId == staffId
+                && c.Status == "active"
+                && c.EffectiveFrom <= monthEnd
+                && (c.EffectiveTo == null || c.EffectiveTo >= monthStart))
+            .Select(c => c.EmploymentGroup)
+            .ToListAsync(ct);
+
+        return groups.Count > 0 && groups.All(g => g == ContractRules.Intern);
+    }
 }

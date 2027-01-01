@@ -9,10 +9,12 @@ namespace Vnc.HRMS.Services.Rules;
 /// </summary>
 public static class ContractSalaryRules
 {
-    // Salary history supplies the amount. The contract group decides whether it applies.
+    // Salary history supplies the eligibility & amount; probation and unpaid intern contracts never contribute to BHXH.
     public static decimal? InsuranceBasis(Contract? contract, ContractSalaryHistory? entry)
     {
-        if (contract is null || !ContractRules.PaysContributions(contract.EmploymentGroup, contract.ContractType)) return null;
+        if (contract is null || !ContractRules.CanConfigureInsurance(contract.EmploymentGroup, contract.ContractType)) return null;
+        bool eligible = entry is not null ? entry.IsInsuranceEligible : contract.IsInsuranceEligible;
+        if (!eligible) return null;
         return entry?.InsuranceSalaryBasis ?? contract.InsuranceSalaryBasis ?? PayrollDefaults.InsuranceSalaryBasis;
     }
 

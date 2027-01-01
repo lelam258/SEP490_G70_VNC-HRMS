@@ -207,7 +207,9 @@ public sealed partial class PayrollHistoryService(IPayrollHistoryRepository repo
         if (!string.IsNullOrEmpty(statusFilter) && statusFilter != "all")
         {
             var lockStatus = periodLock.Status?.Trim().ToLowerInvariant() ?? "draft";
-            if (lockStatus != statusFilter) return false;
+            if (lockStatus == "open") lockStatus = "draft";
+            var normFilter = statusFilter == "open" ? "draft" : statusFilter;
+            if (lockStatus != normFilter) return false;
         }
 
         return true;
@@ -247,16 +249,26 @@ public sealed partial class PayrollHistoryService(IPayrollHistoryRepository repo
         try
         {
             using var doc = JsonDocument.Parse(newValueJson);
-            if (doc.RootElement.TryGetProperty("Reason", out var reasonEl) &&
-                reasonEl.ValueKind == JsonValueKind.String)
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
             {
-                return $"Lý do: {reasonEl.GetString()}";
-            }
-            if (doc.RootElement.TryGetProperty("Note", out var noteEl) &&
-                noteEl.ValueKind == JsonValueKind.String &&
-                !string.IsNullOrWhiteSpace(noteEl.GetString()))
-            {
-                return noteEl.GetString();
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, "Reason", StringComparison.OrdinalIgnoreCase) &&
+                        prop.Value.ValueKind == JsonValueKind.String &&
+                        !string.IsNullOrWhiteSpace(prop.Value.GetString()))
+                    {
+                        return $"Lý do: {prop.Value.GetString()}";
+                    }
+                }
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, "Note", StringComparison.OrdinalIgnoreCase) &&
+                        prop.Value.ValueKind == JsonValueKind.String &&
+                        !string.IsNullOrWhiteSpace(prop.Value.GetString()))
+                    {
+                        return prop.Value.GetString();
+                    }
+                }
             }
         }
         catch (JsonException)

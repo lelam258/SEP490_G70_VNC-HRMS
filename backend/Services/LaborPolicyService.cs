@@ -29,6 +29,42 @@ public sealed class LaborPolicyService(
         _ => "Khác"
     };
 
+    public static string DefaultContractScopesForSubCode(string? subCode) => (subCode ?? "").Trim().ToLowerInvariant() switch
+    {
+        "annual_standard" => ContractRules.ScopeOfficialLongTerm,
+        "marriage_self" or "marriage_child" => ContractRules.ScopeOfficialLongTerm,
+        "bereavement_immediate" or "compensatory_duty" or "occupational_accident"
+            => $"{ContractRules.ScopeOfficialLongTerm},{ContractRules.ScopeProbation}",
+        "cme_training" => ContractRules.ScopeOfficialLongTerm,
+        "sick_self" or "sick_child_under3" or "sick_child_3to7" or "sick_long_term" or "recovery_leave"
+            => ContractRules.ScopeOfficialLongTerm,
+        "prenatal_checkup" or "maternity_birth_standard" or "maternity_miscarriage"
+            or "paternity_normal" or "paternity_csection" or "paternity_twins" or "paternity_twins_csection"
+            => ContractRules.ScopeOfficialLongTerm,
+        _ => ContractRules.ScopeAll
+    };
+
+    public static string? ValidateChildAgeForSickLeave(string? subCode, DateOnly startDate, DateOnly? childBirthDate)
+    {
+        var norm = (subCode ?? "").Trim().ToLowerInvariant();
+        if (norm is not ("sick_child_under3" or "sick_child_3to7"))
+            return null;
+
+        if (!childBirthDate.HasValue)
+            return "Vui lòng nhập 'Ngày sinh của con' để kiểm tra điều kiện độ tuổi hưởng chế độ chăm con ốm.";
+
+        if (childBirthDate.Value > startDate)
+            return "Ngày sinh của con không được lớn hơn ngày bắt đầu nghỉ.";
+
+        if (norm == "sick_child_under3" && startDate >= childBirthDate.Value.AddYears(3))
+            return "Chế độ chăm con ốm dưới 03 tuổi chỉ áp dụng khi con chưa đủ 03 tuổi tại ngày bắt đầu nghỉ.";
+
+        if (norm == "sick_child_3to7" && (startDate < childBirthDate.Value.AddYears(3) || startDate >= childBirthDate.Value.AddYears(7)))
+            return "Chế độ chăm con ốm từ đủ 03 đến dưới 07 tuổi chỉ áp dụng khi tuổi của con nằm trong khoảng này tại ngày bắt đầu nghỉ.";
+
+        return null;
+    }
+
     public static string? NormalizeStaffGender(string? rawGender)
     {
         if (string.IsNullOrWhiteSpace(rawGender)) return null;
@@ -38,213 +74,202 @@ public sealed class LaborPolicyService(
         return null;
     }
 
+    private static List<LeavePolicyRule> BuildExtraClinicRules(DateTime nowSeed) =>
+    [
+        new()
+        {
+            RuleId = Guid.NewGuid(),
+            LeaveTypeCode = "personal_paid",
+            SubCode = "occupational_accident",
+            Name = "Tai nạn lao động / Bệnh nghề nghiệp & Phơi nhiễm y tế",
+            Description = "Điều trị tai nạn lao động, phơi nhiễm máu/dịch tiết hoặc tia xạ trong ca làm việc: đơn vị trả 100% lương theo hợp đồng trong thời gian nghỉ điều trị.",
+            PayerType = "employer",
+            BenefitRatePercent = 100m,
+            MaxDaysPerRequest = null,
+            MaxDaysPerYear = null,
+            ApplicableGender = "all",
+            ApplicableContractScopes = DefaultContractScopesForSubCode("occupational_accident"),
+            CountingMode = "working_days",
+            AllowHalfDay = false,
+            RequireAttachment = true,
+            AllowRetroactiveDays = 10,
+            EventDateLabel = "Ngày xảy ra tai nạn / phơi nhiễm",
+            EffectiveFrom = DefaultLawEffectiveDate,
+            EffectiveTo = null,
+            LegalReference = "Điều 38 Luật An toàn, vệ sinh lao động",
+            DisplayOrder = 24,
+            IsActive = true,
+            CreatedAt = nowSeed,
+            UpdatedAt = nowSeed
+        },
+        new()
+        {
+            RuleId = Guid.NewGuid(),
+            LeaveTypeCode = "personal_paid",
+            SubCode = "cme_training",
+            Name = "Nghỉ đi đào tạo / Hội thảo chuyên môn & CME",
+            Description = "Tham gia khóa học nâng cao, tập huấn chuyên môn hoặc hội thảo cấp chứng chỉ CME theo cử đi của Phòng khám (hưởng 100% lương, không trừ phép năm).",
+            PayerType = "employer",
+            BenefitRatePercent = 100m,
+            MaxDaysPerRequest = 10m,
+            MaxDaysPerYear = 20m,
+            ApplicableGender = "all",
+            ApplicableContractScopes = DefaultContractScopesForSubCode("cme_training"),
+            CountingMode = "working_days",
+            AllowHalfDay = true,
+            RequireAttachment = true,
+            AllowRetroactiveDays = 2,
+            EffectiveFrom = DefaultLawEffectiveDate,
+            EffectiveTo = null,
+            LegalReference = "Quy chế đào tạo liên tục CME & Luật Khám bệnh, chữa bệnh",
+            DisplayOrder = 25,
+            IsActive = true,
+            CreatedAt = nowSeed,
+            UpdatedAt = nowSeed
+        },
+        new()
+        {
+            RuleId = Guid.NewGuid(),
+            LeaveTypeCode = "sick",
+            SubCode = "sick_long_term",
+            Name = "Nghỉ ốm đau bệnh cần chữa trị dài ngày (Danh mục BYT)",
+            Description = "Áp dụng cho bệnh thuộc Danh mục bệnh cần chữa trị dài ngày của BYT: hưởng 75% trong hạn mức ngày làm việc/năm, sau đó hưởng tiếp 65%/55%/50% theo thời gian đóng BHXH.",
+            PayerType = "social_insurance",
+            BenefitRatePercent = 75m,
+            MaxDaysPerRequest = 180m,
+            MaxDaysPerYear = 180m,
+            ApplicableGender = "all",
+            ApplicableContractScopes = DefaultContractScopesForSubCode("sick_long_term"),
+            CountingMode = "working_days",
+            AllowHalfDay = false,
+            RequireAttachment = true,
+            AllowRetroactiveDays = 10,
+            EffectiveFrom = DefaultLawEffectiveDate,
+            EffectiveTo = null,
+            LegalReference = "Điều 43 Luật BHXH 2024 & Thông tư 46/2016/TT-BYT",
+            DisplayOrder = 33,
+            IsActive = true,
+            CreatedAt = nowSeed,
+            UpdatedAt = nowSeed
+        },
+        new()
+        {
+            RuleId = Guid.NewGuid(),
+            LeaveTypeCode = "maternity",
+            SubCode = "maternity_miscarriage",
+            Name = "Nghỉ sẩy thai, phá thai bệnh lý, thai chết lưu",
+            Description = "Nghỉ từ 10 đến 50 ngày dương lịch tùy tuổi thai (10 ngày < 5 tuần; 20 ngày 5–13 tuần; 40 ngày 13–25 tuần; 50 ngày ≥ 25 tuần), hưởng 100% BHXH.",
+            PayerType = "social_insurance",
+            BenefitRatePercent = 100m,
+            MaxDaysPerRequest = 50m,
+            MaxDaysPerYear = 50m,
+            ApplicableGender = "female",
+            ApplicableContractScopes = DefaultContractScopesForSubCode("maternity_miscarriage"),
+            CountingMode = "calendar_days",
+            AllowHalfDay = false,
+            RequireAttachment = true,
+            AllowRetroactiveDays = 10,
+            EventDateLabel = "Ngày chỉ định y tế / ra viện",
+            EffectiveFrom = DefaultLawEffectiveDate,
+            EffectiveTo = null,
+            LegalReference = "Điều 52 Luật Bảo hiểm xã hội 2024",
+            DisplayOrder = 46,
+            IsActive = true,
+            CreatedAt = nowSeed,
+            UpdatedAt = nowSeed
+        },
+        new()
+        {
+            RuleId = Guid.NewGuid(),
+            LeaveTypeCode = "sick",
+            SubCode = "recovery_leave",
+            Name = "Nghỉ dưỡng sức, phục hồi sức khỏe sau ốm đau / thai sản",
+            Description = "Nghỉ từ 05 đến 10 ngày (tính cả ngày lễ, Tết, nghỉ hằng tuần) hưởng 30% mức tham chiếu từ Quỹ BHXH.",
+            PayerType = "social_insurance",
+            BenefitRatePercent = 30m,
+            MaxDaysPerRequest = 10m,
+            MaxDaysPerYear = 10m,
+            ApplicableGender = "all",
+            ApplicableContractScopes = DefaultContractScopesForSubCode("recovery_leave"),
+            CountingMode = "calendar_days",
+            AllowHalfDay = false,
+            RequireAttachment = true,
+            AllowRetroactiveDays = 5,
+            EffectiveFrom = DefaultLawEffectiveDate,
+            EffectiveTo = null,
+            LegalReference = "Điều 46 & Điều 60 Luật Bảo hiểm xã hội 2024",
+            DisplayOrder = 34,
+            IsActive = true,
+            CreatedAt = nowSeed,
+            UpdatedAt = nowSeed
+        },
+        new()
+        {
+            RuleId = Guid.NewGuid(),
+            LeaveTypeCode = "unpaid",
+            SubCode = "sick_unpaid",
+            Name = "Nghỉ ốm đau / Khám chữa bệnh không hưởng BHXH",
+            Description = "Áp dụng cho nhân sự không thuộc diện đóng BHXH (thử việc, bán thời gian/CTV, thực tập sinh) hoặc nhân sự chính thức nghỉ ốm không có giấy hưởng BHXH C65-HD. Cho phép nộp bổ sung lùi tối đa 07 ngày.",
+            PayerType = "unpaid",
+            BenefitRatePercent = 0m,
+            MaxDaysPerRequest = null,
+            MaxDaysPerYear = null,
+            ApplicableGender = "all",
+            ApplicableContractScopes = ContractRules.ScopeAll,
+            CountingMode = "working_days",
+            AllowHalfDay = true,
+            RequireAttachment = false,
+            AllowRetroactiveDays = 7,
+            EffectiveFrom = DefaultLawEffectiveDate,
+            EffectiveTo = null,
+            LegalReference = "Quy chế nội bộ phòng khám & Điều 115 BLLĐ 2019",
+            DisplayOrder = 49,
+            IsActive = true,
+            CreatedAt = nowSeed,
+            UpdatedAt = nowSeed
+        },
+        new()
+        {
+            RuleId = Guid.NewGuid(),
+            LeaveTypeCode = "other",
+            SubCode = "other_special",
+            Name = "Nghỉ chế độ khác (Theo phê duyệt)",
+            Description = "Áp dụng cho các trường hợp nghỉ đặc biệt khác không thuộc nhóm chuẩn.",
+            PayerType = "unpaid",
+            BenefitRatePercent = 0m,
+            ApplicableGender = "all",
+            ApplicableContractScopes = ContractRules.ScopeAll,
+            CountingMode = "working_days",
+            AllowHalfDay = true,
+            RequireAttachment = false,
+            AllowRetroactiveDays = 2,
+            EffectiveFrom = DefaultLawEffectiveDate,
+            EffectiveTo = null,
+            LegalReference = "Quy chế nội bộ đơn vị",
+            DisplayOrder = 90,
+            IsActive = true,
+            CreatedAt = nowSeed,
+            UpdatedAt = nowSeed
+        }
+    ];
+
     public async Task EnsureSeededAsync(CancellationToken ct)
     {
-        bool hasRules = await db.LeavePolicyRules.AsNoTracking().AnyAsync(ct);
-        bool hasConfigs = await db.LaborPolicyConfigs.AsNoTracking().AnyAsync(ct);
-        if (hasRules && hasConfigs)
-        {
-            // Backfill ApplicableGender on previously seeded maternity/paternity rules if still "all"
-            var needsGenderFix = await db.LeavePolicyRules
-                .Where(r => r.ApplicableGender == "all" &&
-                            (r.SubCode == "prenatal_checkup"
-                             || r.SubCode == "maternity_birth_standard"
-                             || r.SubCode.StartsWith("paternity_")))
-                .ToListAsync(ct);
-            if (needsGenderFix.Count > 0)
-            {
-                foreach (var r in needsGenderFix)
-                {
-                    r.ApplicableGender = r.SubCode.StartsWith("paternity_", StringComparison.OrdinalIgnoreCase)
-                        ? "male"
-                        : "female";
-                }
-                await unitOfWork.SaveChangesAsync(ct);
-            }
-            // Idempotently backfill additional clinic-specific & statutory rules for existing databases
-            var existingSubCodes = (await db.LeavePolicyRules.AsNoTracking()
-                .Select(r => r.SubCode)
-                .ToListAsync(ct))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            var nowSeed = DateTime.UtcNow;
-            var extraClinicRules = new List<LeavePolicyRule>
-            {
-                new()
-                {
-                    RuleId = Guid.NewGuid(),
-                    LeaveTypeCode = "personal_paid",
-                    SubCode = "occupational_accident",
-                    Name = "Tai nạn lao động / Bệnh nghề nghiệp & Phơi nhiễm y tế",
-                    Description = "Điều trị tai nạn lao động, phơi nhiễm máu/dịch tiết hoặc tia xạ trong ca làm việc: đơn vị trả 100% lương trong thời gian nghỉ điều trị.",
-                    PayerType = "employer",
-                    BenefitRatePercent = 100m,
-                    MaxDaysPerRequest = null,
-                    MaxDaysPerYear = null,
-                    ApplicableGender = "all",
-                    CountingMode = "working_days",
-                    AllowHalfDay = false,
-                    RequireAttachment = true,
-                    AllowRetroactiveDays = 10,
-                    EventDateLabel = "Ngày xảy ra tai nạn / phơi nhiễm",
-                    EffectiveFrom = DefaultLawEffectiveDate,
-                    EffectiveTo = null,
-                    LegalReference = "Điều 38 Luật An toàn, vệ sinh lao động",
-                    DisplayOrder = 24,
-                    IsActive = true,
-                    CreatedAt = nowSeed,
-                    UpdatedAt = nowSeed
-                },
-                new()
-                {
-                    RuleId = Guid.NewGuid(),
-                    LeaveTypeCode = "personal_paid",
-                    SubCode = "cme_training",
-                    Name = "Nghỉ đi học chuyên môn / Hội thảo đào tạo CME",
-                    Description = "Tham gia khóa học nâng cao, tập huấn chuyên khoa hoặc hội thảo cấp chứng chỉ CME theo cử đi của Phòng khám (hưởng 100% lương, không trừ phép năm).",
-                    PayerType = "employer",
-                    BenefitRatePercent = 100m,
-                    MaxDaysPerRequest = 10m,
-                    MaxDaysPerYear = 20m,
-                    ApplicableGender = "all",
-                    CountingMode = "working_days",
-                    AllowHalfDay = true,
-                    RequireAttachment = true,
-                    AllowRetroactiveDays = 2,
-                    EffectiveFrom = DefaultLawEffectiveDate,
-                    EffectiveTo = null,
-                    LegalReference = "Quy chế đào tạo liên tục CME & Luật Khám bệnh, chữa bệnh",
-                    DisplayOrder = 25,
-                    IsActive = true,
-                    CreatedAt = nowSeed,
-                    UpdatedAt = nowSeed
-                },
-                new()
-                {
-                    RuleId = Guid.NewGuid(),
-                    LeaveTypeCode = "sick",
-                    SubCode = "sick_long_term",
-                    Name = "Nghỉ ốm đau bệnh cần chữa trị dài ngày (Danh mục BYT)",
-                    Description = "Áp dụng cho các bệnh thuộc Danh mục bệnh cần chữa trị dài ngày của Bộ Y tế (tối đa 180 ngày hưởng 75% BHXH, sau đó hưởng 65%/55%/50%).",
-                    PayerType = "social_insurance",
-                    BenefitRatePercent = 75m,
-                    MaxDaysPerRequest = 180m,
-                    MaxDaysPerYear = 180m,
-                    ApplicableGender = "all",
-                    CountingMode = "calendar_days",
-                    AllowHalfDay = false,
-                    RequireAttachment = true,
-                    AllowRetroactiveDays = 10,
-                    EffectiveFrom = DefaultLawEffectiveDate,
-                    EffectiveTo = null,
-                    LegalReference = "Điều 43 Luật BHXH 2024 & Thông tư 46/2016/TT-BYT",
-                    DisplayOrder = 33,
-                    IsActive = true,
-                    CreatedAt = nowSeed,
-                    UpdatedAt = nowSeed
-                },
-                new()
-                {
-                    RuleId = Guid.NewGuid(),
-                    LeaveTypeCode = "maternity",
-                    SubCode = "maternity_miscarriage",
-                    Name = "Nghỉ sẩy thai, phá thai bệnh lý, thai chết lưu",
-                    Description = "Nghỉ từ 10 đến 50 ngày dương lịch tùy tuổi thai (10 ngày < 5 tuần; 20 ngày 5–13 tuần; 40 ngày 13–25 tuần; 50 ngày ≥ 25 tuần), hưởng 100% BHXH.",
-                    PayerType = "social_insurance",
-                    BenefitRatePercent = 100m,
-                    MaxDaysPerRequest = 50m,
-                    MaxDaysPerYear = 50m,
-                    ApplicableGender = "female",
-                    CountingMode = "calendar_days",
-                    AllowHalfDay = false,
-                    RequireAttachment = true,
-                    AllowRetroactiveDays = 10,
-                    EventDateLabel = "Ngày chỉ định y tế / ra viện",
-                    EffectiveFrom = DefaultLawEffectiveDate,
-                    EffectiveTo = null,
-                    LegalReference = "Điều 52 Luật Bảo hiểm xã hội 2024",
-                    DisplayOrder = 46,
-                    IsActive = true,
-                    CreatedAt = nowSeed,
-                    UpdatedAt = nowSeed
-                },
-                new()
-                {
-                    RuleId = Guid.NewGuid(),
-                    LeaveTypeCode = "sick",
-                    SubCode = "recovery_leave",
-                    Name = "Nghỉ dưỡng sức, phục hồi sức khỏe sau ốm đau / thai sản",
-                    Description = "Nghỉ từ 05 đến 10 ngày (tính cả ngày lễ, Tết, nghỉ hằng tuần) hưởng 30% mức tham chiếu từ Quỹ BHXH.",
-                    PayerType = "social_insurance",
-                    BenefitRatePercent = 30m,
-                    MaxDaysPerRequest = 10m,
-                    MaxDaysPerYear = 10m,
-                    ApplicableGender = "all",
-                    CountingMode = "calendar_days",
-                    AllowHalfDay = false,
-                    RequireAttachment = true,
-                    AllowRetroactiveDays = 5,
-                    EffectiveFrom = DefaultLawEffectiveDate,
-                    EffectiveTo = null,
-                    LegalReference = "Điều 46 & Điều 60 Luật Bảo hiểm xã hội 2024",
-                    DisplayOrder = 34,
-                    IsActive = true,
-                    CreatedAt = nowSeed,
-                    UpdatedAt = nowSeed
-                },
-                new()
-                {
-                    RuleId = Guid.NewGuid(),
-                    LeaveTypeCode = "other",
-                    SubCode = "other_special",
-                    Name = "Nghỉ chế độ khác (Theo phê duyệt)",
-                    Description = "Áp dụng cho các trường hợp nghỉ đặc biệt khác không thuộc nhóm chuẩn.",
-                    PayerType = "unpaid",
-                    BenefitRatePercent = 0m,
-                    ApplicableGender = "all",
-                    CountingMode = "working_days",
-                    AllowHalfDay = true,
-                    RequireAttachment = false,
-                    AllowRetroactiveDays = 2,
-                    EffectiveFrom = DefaultLawEffectiveDate,
-                    EffectiveTo = null,
-                    LegalReference = "Quy chế nội bộ đơn vị",
-                    DisplayOrder = 90,
-                    IsActive = true,
-                    CreatedAt = nowSeed,
-                    UpdatedAt = nowSeed
-                }
-            };
-
-            bool addedAny = false;
-            foreach (var r in extraClinicRules)
-            {
-                if (!existingSubCodes.Contains(r.SubCode))
-                {
-                    db.LeavePolicyRules.Add(r);
-                    addedAny = true;
-                }
-            }
-            if (addedAny)
-            {
-                await unitOfWork.SaveChangesAsync(ct);
-            }
-            return;
-        }
-
         var now = DateTime.UtcNow;
 
-        // 1. Ensure standard leave_types exist with legally accurate IsPaid flags for clinic payroll
+        // Always ensure all 6 standard leave_types exist (including "other")
         var existingLeaveTypes = await db.LeaveTypes.ToDictionaryAsync(t => t.Code.ToLowerInvariant(), ct);
         (string Code, string Name, string Desc, bool IsPaid)[] stdLeaveTypes =
         [
             ("annual", "Nghỉ phép năm", "Nghỉ phép hằng năm hưởng 100% lương đơn vị (Điều 113 BLLĐ 2019)", true),
-            ("personal_paid", "Nghỉ việc riêng (hưởng lương)", "Nghỉ kết hôn, tang chế tứ thân phụ mẫu, nghỉ bù trực hưởng 100% lương", true),
-            ("sick", "Nghỉ ốm đau, chăm con ốm", "Nghỉ hưởng trợ cấp 75% từ Quỹ BHXH (Luật BHXH 2024) — Đơn vị không trả trùng lương công", false),
+            ("personal_paid", "Nghỉ việc riêng (hưởng lương)", "Nghỉ kết hôn, tang chế tứ thân phụ mẫu, nghỉ bù trực, TNLĐ/đào tạo hưởng 100% lương", true),
+            ("sick", "Nghỉ ốm đau, chăm con ốm", "Nghỉ hưởng trợ cấp từ Quỹ BHXH (Luật BHXH 2024) — Đơn vị không trả trùng lương công", false),
             ("maternity", "Nghỉ thai sản", "Khám thai, sinh con, nam nghỉ khi vợ sinh hưởng 100% từ Quỹ BHXH (Luật BHXH 2024)", false),
-            ("unpaid", "Nghỉ không lương", "Nghỉ việc riêng không hưởng lương theo thông báo hoặc thỏa thuận (Điều 115 BLLĐ 2019)", false)
+            ("unpaid", "Nghỉ không lương", "Nghỉ việc riêng / nghỉ ốm không hưởng lương theo thông báo hoặc thỏa thuận (Điều 115 BLLĐ 2019)", false),
+            ("other", "Nghỉ chế độ khác", "Các trường hợp nghỉ đặc biệt khác theo phê duyệt của Quản lý / Phòng khám", false)
         ];
 
+        bool addedLeaveTypes = false;
         foreach (var lt in stdLeaveTypes)
         {
             if (!existingLeaveTypes.ContainsKey(lt.Code))
@@ -260,7 +285,86 @@ public sealed class LaborPolicyService(
                     CreatedAt = now,
                     UpdatedAt = now
                 });
+                addedLeaveTypes = true;
             }
+        }
+
+        bool hasRules = await db.LeavePolicyRules.AsNoTracking().AnyAsync(ct);
+        bool hasConfigs = await db.LaborPolicyConfigs.AsNoTracking().AnyAsync(ct);
+        if (hasRules && hasConfigs)
+        {
+            bool changedExisting = addedLeaveTypes;
+
+            // Backfill ApplicableGender & ApplicableContractScopes on previously seeded unedited rules
+            var existingRules = await db.LeavePolicyRules.ToListAsync(ct);
+            foreach (var r in existingRules)
+            {
+                if (r.ApplicableGender == "all" &&
+                    (r.SubCode == "prenatal_checkup"
+                     || r.SubCode == "maternity_birth_standard"
+                     || r.SubCode == "maternity_miscarriage"
+                     || r.SubCode.StartsWith("paternity_", StringComparison.OrdinalIgnoreCase)))
+                {
+                    r.ApplicableGender = r.SubCode.StartsWith("paternity_", StringComparison.OrdinalIgnoreCase)
+                        ? "male"
+                        : "female";
+                    changedExisting = true;
+                }
+
+                // Only auto-assign default contract scopes if never manually edited by HR/Admin and still default "all"
+                var defaultScope = DefaultContractScopesForSubCode(r.SubCode);
+                if (r.UpdatedBy == null
+                    && string.Equals(r.ApplicableContractScopes, ContractRules.ScopeAll, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(defaultScope, ContractRules.ScopeAll, StringComparison.OrdinalIgnoreCase))
+                {
+                    r.ApplicableContractScopes = defaultScope;
+                    changedExisting = true;
+                }
+
+                // Refresh outdated statutory descriptions on untouched seeded rules
+                if (r.UpdatedBy == null)
+                {
+                    if (string.Equals(r.SubCode, "annual_standard", StringComparison.OrdinalIgnoreCase)
+                        && (r.Description?.Contains("Chủ nhật", StringComparison.OrdinalIgnoreCase) == true))
+                    {
+                        r.Description = "Hưởng 100% lương theo hợp đồng, trừ vào quỹ phép năm (12/14/16 ngày + thâm niên). Tự động trừ ngày nghỉ Lễ, Tết (phòng khám làm việc cả tuần T2–CN).";
+                        changedExisting = true;
+                    }
+                    else if (string.Equals(r.SubCode, "prenatal_checkup", StringComparison.OrdinalIgnoreCase)
+                        && (r.Description?.Contains("thông thường 01 ngày/lần", StringComparison.OrdinalIgnoreCase) == true))
+                    {
+                        r.Description = "Tối đa 05 lần khám thai, tối đa 02 ngày làm việc/lần hưởng 100% BHXH (Điều 51 Luật BHXH 2024).";
+                        changedExisting = true;
+                    }
+                    else if (string.Equals(r.SubCode, "sick_long_term", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(r.CountingMode, "calendar_days", StringComparison.OrdinalIgnoreCase))
+                    {
+                        r.CountingMode = "working_days";
+                        r.Description = "Áp dụng cho bệnh thuộc Danh mục bệnh cần chữa trị dài ngày của BYT: hưởng 75% trong hạn mức ngày làm việc/năm, sau đó hưởng tiếp 65%/55%/50% theo thời gian đóng BHXH.";
+                        changedExisting = true;
+                    }
+                }
+            }
+
+            // Idempotently backfill additional clinic-specific & statutory rules for existing databases
+            var existingSubCodes = existingRules
+                .Select(r => r.SubCode)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var r in BuildExtraClinicRules(now))
+            {
+                if (!existingSubCodes.Contains(r.SubCode))
+                {
+                    db.LeavePolicyRules.Add(r);
+                    changedExisting = true;
+                }
+            }
+
+            if (changedExisting)
+            {
+                await unitOfWork.SaveChangesAsync(ct);
+            }
+            return;
         }
 
         // 2. Seed statutory LeavePolicyRules (BLLĐ 2019 + NĐ 145/2020 + Luật BHXH 2024)
@@ -301,9 +405,10 @@ public sealed class LaborPolicyService(
                 EventDateLabel = eventLabel,
                 ApplicableGender = subCode.StartsWith("paternity_", StringComparison.OrdinalIgnoreCase)
                     ? "male"
-                    : subCode is "prenatal_checkup" or "maternity_birth_standard"
+                    : subCode is "prenatal_checkup" or "maternity_birth_standard" or "maternity_miscarriage"
                         ? "female"
                         : "all",
+                ApplicableContractScopes = DefaultContractScopesForSubCode(subCode),
                 EffectiveFrom = DefaultLawEffectiveDate,
                 EffectiveTo = null,
                 LegalReference = legalRef,
@@ -316,7 +421,7 @@ public sealed class LaborPolicyService(
             db.LeavePolicyRules.AddRange(
                 Rule(10, "annual", "annual_standard",
                     "Nghỉ phép hằng năm (Theo quỹ phép cá nhân)",
-                    "Hưởng 100% lương theo hợp đồng, trừ vào quỹ phép năm (12/14/16 ngày + thâm niên). Tự động trừ Chủ nhật và ngày Lễ, Tết.",
+                    "Hưởng 100% lương theo hợp đồng, trừ vào quỹ phép năm (12/14/16 ngày + thâm niên). Tự động trừ ngày nghỉ Lễ, Tết (phòng khám làm việc cả tuần T2–CN).",
                     "employer", 100m, null, null, "working_days", true, false, null, 1, null,
                     "Điều 113, 114 BLLĐ 2019 & Điều 65–67 NĐ 145/2020/NĐ-CP"),
 
@@ -334,7 +439,7 @@ public sealed class LaborPolicyService(
 
                 Rule(22, "personal_paid", "bereavement_immediate",
                     "Tang chế tứ thân phụ mẫu, vợ/chồng, con",
-                    "Cha đẻ, mẹ đẻ, cha nuôi, mẹ nuôi (của bản thân hoặc vợ/chồng); vợ/chồng; con đẻ, con nuôi mất: nghỉ tối đa 03 ngày hưởng nguyên lương.",
+                    "Cha đẻ, mẹ đẻ, cha nuôi, mẹ nuôi (của bản thân hoặc vợ/chồng); vợ/chồng; con đẻ, con nuôi mất: nghỉ tối đa 03 ngày hưởng nguyên lương theo hợp đồng.",
                     "employer", 100m, 3m, null, "working_days", false, true, 15, 7, "Ngày mất",
                     "Khoản 1c Điều 115 Bộ luật Lao động 2019"),
 
@@ -346,7 +451,7 @@ public sealed class LaborPolicyService(
 
                 Rule(30, "sick", "sick_self",
                     "Bản thân ốm đau / tai nạn (Có giấy BHXH)",
-                    "Quỹ BHXH chi trả 75% lương đóng BHXH. Hỗ trợ tính nghỉ ốm nửa ngày (0.5 ngày) theo Luật BHXH 2024.",
+                    "Quỹ BHXH chi trả 75% lương đóng BHXH theo hồ sơ C65-HD (không cộng vào lương công đơn vị). Hỗ trợ nghỉ ốm nửa ngày (0.5 ngày) theo Luật BHXH 2024.",
                     "social_insurance", 75m, null, 30m, "working_days", true, true, null, 7, null,
                     "Điều 42–45 Luật Bảo hiểm xã hội 2024"),
 
@@ -364,13 +469,13 @@ public sealed class LaborPolicyService(
 
                 Rule(40, "maternity", "prenatal_checkup",
                     "Nghỉ đi khám thai",
-                    "Tối đa 05 lần khám thai, thông thường 01 ngày/lần (tối đa 02 ngày/lần nếu ở xa hoặc thai bệnh lý).",
+                    "Tối đa 05 lần khám thai, tối đa 02 ngày làm việc/lần hưởng 100% BHXH (Điều 51 Luật BHXH 2024).",
                     "social_insurance", 100m, 2m, 10m, "working_days", true, true, null, 3, null,
                     "Điều 51 Luật Bảo hiểm xã hội 2024"),
 
                 Rule(41, "maternity", "maternity_birth_standard",
                     "Lao động nữ nghỉ sinh con (06 tháng)",
-                    "Nghỉ 06 tháng tính theo ngày dương lịch (bao gồm cả Lễ, Tết, Chủ nhật); nghỉ trước sinh không quá 02 tháng.",
+                    "Nghỉ 06 tháng tính theo ngày dương lịch (bao gồm cả ngày Lễ, Tết); nghỉ trước sinh không quá 02 tháng.",
                     "social_insurance", 100m, 186m, 245m, "calendar_days", false, true, null, 10, "Ngày dự sinh / ngày sinh",
                     "Điều 139 BLLĐ 2019 & Điều 53 Luật BHXH 2024"),
 
@@ -410,6 +515,7 @@ public sealed class LaborPolicyService(
                     "unpaid", 0m, null, null, "working_days", true, false, null, 2, null,
                     "Khoản 3 Điều 115 BLLĐ 2019 & Luật BHXH 2024")
             );
+            db.LeavePolicyRules.AddRange(BuildExtraClinicRules(now));
         }
 
         // 3. Seed statutory LaborPolicyConfigs
@@ -494,6 +600,44 @@ public sealed class LaborPolicyService(
                     "Lao động nữ mang thai từ tháng thứ 7 không được bố trí làm đêm, làm thêm giờ.", 7m, "months",
                     "Khoản 1 Điều 137 Bộ luật Lao động 2019")
             );
+        }
+
+        // Bổ sung các tham số cấu hình phạt đi muộn / về sớm nếu chưa có (AT-05)
+        var existingPenaltyKeys = (await db.LaborPolicyConfigs.AsNoTracking()
+            .Where(c => c.Category == "attendance_penalty" && c.IsActive)
+            .Select(c => c.PolicyKey)
+            .ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var penaltyDefaults = new[]
+        {
+            ("penalty_tier1_max_minutes", "Ngưỡng tối đa mức phạt bậc 1 (phút)", "Đi muộn/về sớm từ sau mốc ân hạn đến mốc này áp dụng mức phạt bậc 1.", 10m, "minutes", "Quy chế chấm công phòng khám"),
+            ("penalty_tier2_max_minutes", "Ngưỡng tối đa mức phạt bậc 2 (phút)", "Đi muộn/về sớm từ sau bậc 1 đến mốc này áp dụng mức phạt bậc 2; vượt quá áp dụng bậc 3.", 20m, "minutes", "Quy chế chấm công phòng khám"),
+            ("penalty_doctor_tier1_vnd", "Mức phạt bậc 1 — Bác sĩ (VNĐ)", "Khấu trừ cố định bậc 1 đối với Bác sĩ / Ban Giám đốc.", 50_000m, "vnd", "Quy chế chấm công phòng khám"),
+            ("penalty_staff_tier1_vnd", "Mức phạt bậc 1 — Nhân sự khác (VNĐ)", "Khấu trừ cố định bậc 1 đối với Điều dưỡng / KTV / Hành chính.", 20_000m, "vnd", "Quy chế chấm công phòng khám"),
+            ("penalty_doctor_tier2_day_ratio", "Tỷ lệ phạt bậc 2 — Bác sĩ (ngày công)", "Tỷ lệ ngày công khấu trừ bậc 2 đối với Bác sĩ (VD 0.5 = nửa công).", 0.5m, "days", "Quy chế chấm công phòng khám"),
+            ("penalty_staff_tier2_vnd", "Mức phạt bậc 2 — Nhân sự khác (VNĐ)", "Khấu trừ cố định bậc 2 đối với Điều dưỡng / KTV / Hành chính.", 50_000m, "vnd", "Quy chế chấm công phòng khám"),
+            ("penalty_tier3_day_ratio", "Tỷ lệ phạt bậc 3 — Toàn viện (ngày công)", "Tỷ lệ ngày công khấu trừ khi vượt ngưỡng bậc 2 (mặc định 1.0 ngày công).", 1.0m, "days", "Quy chế chấm công phòng khám"),
+            ("penalty_monthly_cap_days", "Trần tổng khấu trừ đi muộn / tháng (ngày công)", "0 = không đặt trần; > 0 giới hạn tổng tiền khấu trừ giờ giấc mỗi tháng không vượt quá số ngày công này.", 0m, "days", "Quy chế chấm công phòng khám")
+        };
+        foreach (var (pk, pName, pDesc, pVal, pUnit, pRef) in penaltyDefaults)
+        {
+            if (existingPenaltyKeys.Contains(pk)) continue;
+            db.LaborPolicyConfigs.Add(new LaborPolicyConfig
+            {
+                ConfigId = Guid.NewGuid(),
+                Category = "attendance_penalty",
+                PolicyKey = pk,
+                DisplayName = pName,
+                Description = pDesc,
+                NumericValue = pVal,
+                Unit = pUnit,
+                LegalReference = pRef,
+                EffectiveFrom = new DateOnly(2025, 1, 1),
+                EffectiveTo = null,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
         }
 
         await unitOfWork.SaveChangesAsync(ct);
@@ -585,6 +729,7 @@ public sealed class LaborPolicyService(
         r.MaxDaysPerRequest,
         r.MaxDaysPerYear,
         r.ApplicableGender,
+        string.IsNullOrWhiteSpace(r.ApplicableContractScopes) ? ContractRules.ScopeAll : r.ApplicableContractScopes,
         r.CountingMode,
         r.AllowHalfDay,
         r.RequireAttachment,
@@ -626,14 +771,29 @@ public sealed class LaborPolicyService(
             .ThenByDescending(r => r.EffectiveFrom)
             .ToListAsync(ct);
 
-        // Current/upcoming open-ended versions vs closed historical versions
+        // Phiên bản đang hiệu lực tại hôm nay (EffectiveFrom <= today <= EffectiveTo); không bị bản tương lai che mất (LV-01).
+        var activeRuleIds = allRules
+            .Where(r => r.EffectiveFrom <= today && (r.EffectiveTo == null || r.EffectiveTo >= today))
+            .GroupBy(r => r.SubCode, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(x => x.EffectiveFrom).First().RuleId)
+            .ToHashSet();
+        // Nếu có sub_code mới chỉ có phiên bản tương lai chưa tới ngày hiệu lực thì vẫn hiển thị ở danh sách hiện hành để Admin quản lý.
+        foreach (var g in allRules.GroupBy(r => r.SubCode, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!g.Any(r => activeRuleIds.Contains(r.RuleId)))
+            {
+                var fallback = g.OrderByDescending(x => x.EffectiveFrom).First();
+                activeRuleIds.Add(fallback.RuleId);
+            }
+        }
+
         var activeRules = allRules
-            .Where(r => r.EffectiveTo == null)
+            .Where(r => activeRuleIds.Contains(r.RuleId))
             .Select(r => MapRuleDto(r, leaveTypeNames))
             .ToList();
 
         var historicalRules = allRules
-            .Where(r => r.EffectiveTo != null)
+            .Where(r => !activeRuleIds.Contains(r.RuleId))
             .Select(r => MapRuleDto(r, leaveTypeNames))
             .ToList();
 
@@ -643,13 +803,26 @@ public sealed class LaborPolicyService(
             .ThenByDescending(c => c.EffectiveFrom)
             .ToListAsync(ct);
 
+        var activeConfigIds = allConfigs
+            .Where(c => c.EffectiveFrom <= today && (c.EffectiveTo == null || c.EffectiveTo >= today))
+            .GroupBy(c => c.PolicyKey, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(x => x.EffectiveFrom).First().ConfigId)
+            .ToHashSet();
+        foreach (var g in allConfigs.GroupBy(c => c.PolicyKey, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!g.Any(c => activeConfigIds.Contains(c.ConfigId)))
+            {
+                activeConfigIds.Add(g.OrderByDescending(x => x.EffectiveFrom).First().ConfigId);
+            }
+        }
+
         var activeConfigs = allConfigs
-            .Where(c => c.EffectiveTo == null)
+            .Where(c => activeConfigIds.Contains(c.ConfigId))
             .Select(MapConfigDto)
             .ToList();
 
         var historicalConfigs = allConfigs
-            .Where(c => c.EffectiveTo != null)
+            .Where(c => !activeConfigIds.Contains(c.ConfigId))
             .Select(MapConfigDto)
             .ToList();
 
@@ -674,11 +847,107 @@ public sealed class LaborPolicyService(
             departments);
     }
 
-    public async Task<IReadOnlyList<LeavePolicyRuleDto>> GetApplicableLeaveRulesAsync(DateOnly asOfDate, string? staffGender, CancellationToken ct)
+    public async Task<IReadOnlyList<string>> ResolveStaffContractScopesInRangeAsync(
+        Guid staffId,
+        DateOnly startDate,
+        DateOnly endDate,
+        CancellationToken ct)
+    {
+        var (scopes, _) = await ResolveStaffContractEligibilityInRangeAsync(staffId, startDate, endDate, ct);
+        return scopes;
+    }
+
+    public async Task<(IReadOnlyList<string> Scopes, bool IsInsuranceEligible)> ResolveStaffContractEligibilityInRangeAsync(
+        Guid staffId,
+        DateOnly startDate,
+        DateOnly endDate,
+        CancellationToken ct)
+    {
+        var overlapping = await db.Contracts.AsNoTracking()
+            .Where(c => c.StaffId == staffId
+                        && c.Status == "active"
+                        && c.EffectiveFrom <= endDate
+                        && (c.EffectiveTo == null || c.EffectiveTo >= startDate))
+            .OrderBy(c => c.EffectiveFrom)
+            .ToListAsync(ct);
+
+        if (overlapping.Count == 0)
+            return ([ContractRules.ScopeNone], false);
+
+        var contractIds = overlapping.Select(c => c.ContractId).ToArray();
+        var historiesByContract = (await db.ContractSalaryHistories.AsNoTracking()
+            .Where(h => contractIds.Contains(h.ContractId))
+            .ToListAsync(ct))
+            .GroupBy(h => h.ContractId)
+            .ToDictionary(g => g.Key, g => g.ToArray());
+
+        var scopes = overlapping
+            .Select(c => ContractRules.ResolveLeaveContractScope(c.EmploymentGroup, c.ContractType))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Detect uncovered gaps within [startDate, endDate] (e.g. contract expires mid-leave)
+        var coveredThrough = startDate.AddDays(-1);
+        bool allSegmentsInsured = true;
+        foreach (var c in overlapping)
+        {
+            var segFrom = c.EffectiveFrom < startDate ? startDate : c.EffectiveFrom;
+            var segTo = c.EffectiveTo.HasValue && c.EffectiveTo.Value < endDate ? c.EffectiveTo.Value : endDate;
+            if (segFrom > coveredThrough.AddDays(1))
+            {
+                scopes.Add(ContractRules.ScopeNone);
+                allSegmentsInsured = false;
+                break;
+            }
+            var entryOnSeg = historiesByContract.TryGetValue(c.ContractId, out var hList)
+                ? ContractSalaryRules.EntryOn(hList, segFrom)
+                : null;
+            if (!ContractSalaryRules.InsuranceBasis(c, entryOnSeg).HasValue)
+            {
+                allSegmentsInsured = false;
+            }
+            if (segTo > coveredThrough)
+                coveredThrough = segTo;
+            if (coveredThrough >= endDate)
+                break;
+        }
+
+        if (coveredThrough < endDate)
+        {
+            if (!scopes.Contains(ContractRules.ScopeNone, StringComparer.OrdinalIgnoreCase))
+            {
+                scopes.Add(ContractRules.ScopeNone);
+            }
+            allSegmentsInsured = false;
+        }
+
+        return (scopes, allSegmentsInsured);
+    }
+
+    private static bool RuleMatchesGenderStrict(LeavePolicyRule r, string? normGender)
+    {
+        if (string.Equals(r.ApplicableGender, "all", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return normGender is not null
+            && string.Equals(r.ApplicableGender, normGender, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<IReadOnlyList<LeavePolicyRuleDto>> GetApplicableLeaveRulesAsync(
+        DateOnly asOfDate,
+        string? staffGender,
+        CancellationToken ct,
+        Guid? staffId = null)
     {
         await EnsureSeededAsync(ct);
 
         var normGender = NormalizeStaffGender(staffGender);
+        IReadOnlyList<string>? staffScopes = null;
+        bool staffInsured = false;
+        if (staffId.HasValue)
+        {
+            (staffScopes, staffInsured) = await ResolveStaffContractEligibilityInRangeAsync(staffId.Value, asOfDate, asOfDate, ct);
+        }
+
         var leaveTypeNames = await db.LeaveTypes.AsNoTracking()
             .ToDictionaryAsync(t => t.Code.ToLowerInvariant(), t => t.Name, ct);
 
@@ -688,13 +957,13 @@ public sealed class LaborPolicyService(
             .ThenBy(r => r.Name)
             .ToListAsync(ct);
 
-        // Deduplicate by SubCode taking the latest EffectiveFrom <= asOfDate, and filter by staff gender
+        // Deduplicate by SubCode taking the latest EffectiveFrom <= asOfDate, then filter by gender & contract scope
         return rules
             .GroupBy(r => r.SubCode, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.OrderByDescending(x => x.EffectiveFrom).First())
-            .Where(r => normGender is null
-                        || string.Equals(r.ApplicableGender, "all", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(r.ApplicableGender, normGender, StringComparison.OrdinalIgnoreCase))
+            .Where(r => RuleMatchesGenderStrict(r, normGender))
+            .Where(r => staffScopes is null
+                        || staffScopes.All(sc => ContractRules.RuleMatchesStaffContract(r.ApplicableContractScopes, r.PayerType, sc, staffInsured)))
             .OrderBy(r => r.DisplayOrder)
             .Select(r => MapRuleDto(r, leaveTypeNames))
             .ToList();
@@ -754,6 +1023,8 @@ public sealed class LaborPolicyService(
             : request.ApplicableGender.Trim().ToLowerInvariant();
         if (applicableGender is not ("all" or "male" or "female"))
             throw new AppException(400, "Giới tính áp dụng không hợp lệ (all | male | female).");
+
+        var applicableContractScopes = ContractRules.NormalizeLeaveContractScopes(request.ApplicableContractScopes);
 
         if (request.BenefitRatePercent is < 0m or > 300m)
             throw new AppException(400, "Tỷ lệ hưởng phải từ 0% đến 300%.");
@@ -822,7 +1093,8 @@ public sealed class LaborPolicyService(
                 MaxDaysPerYear = exactMatch.MaxDaysPerYear,
                 BenefitRatePercent = exactMatch.BenefitRatePercent,
                 AllowRetroactiveDays = exactMatch.AllowRetroactiveDays,
-                RequireAttachment = exactMatch.RequireAttachment
+                RequireAttachment = exactMatch.RequireAttachment,
+                ApplicableContractScopes = exactMatch.ApplicableContractScopes
             };
         LeavePolicyRule saved;
 
@@ -836,6 +1108,7 @@ public sealed class LaborPolicyService(
             exactMatch.MaxDaysPerRequest = request.MaxDaysPerRequest;
             exactMatch.MaxDaysPerYear = request.MaxDaysPerYear;
             exactMatch.ApplicableGender = applicableGender;
+            exactMatch.ApplicableContractScopes = applicableContractScopes;
             exactMatch.CountingMode = counting;
             exactMatch.AllowHalfDay = request.AllowHalfDay;
             exactMatch.RequireAttachment = request.RequireAttachment;
@@ -875,6 +1148,7 @@ public sealed class LaborPolicyService(
                 MaxDaysPerRequest = request.MaxDaysPerRequest,
                 MaxDaysPerYear = request.MaxDaysPerYear,
                 ApplicableGender = applicableGender,
+                ApplicableContractScopes = applicableContractScopes,
                 CountingMode = counting,
                 AllowHalfDay = request.AllowHalfDay,
                 RequireAttachment = request.RequireAttachment,
@@ -917,7 +1191,8 @@ public sealed class LaborPolicyService(
                 entityId: saved.RuleId,
                 applicableGender: saved.ApplicableGender,
                 departmentId: null,
-                ct: ct);
+                ct: ct,
+                applicableContractScopes: saved.ApplicableContractScopes);
         }
 
         await unitOfWork.SaveChangesAsync(ct);
@@ -947,12 +1222,18 @@ public sealed class LaborPolicyService(
         switch (key)
         {
             case "annual_base_normal":
+                if (val is < 12m or > 60m || !IsHalfStep(val))
+                    throw new AppException(400, "Số ngày phép năm chuẩn (bình thường) theo Điều 113 BLLĐ 2019 phải từ 12 đến 60 ngày (bội số 0.5).");
+                break;
+
             case "annual_base_hazardous":
+                if (val is < 14m or > 60m || !IsHalfStep(val))
+                    throw new AppException(400, "Số ngày phép năm công việc nặng nhọc/độc hại theo Điều 113 BLLĐ 2019 phải từ 14 đến 60 ngày (bội số 0.5).");
+                break;
+
             case "annual_base_special":
-                if (val is <= 0m or > 60m)
-                    throw new AppException(400, "Số ngày phép năm chuẩn phải lớn hơn 0 và không vượt quá 60 ngày.");
-                if (!IsHalfStep(val))
-                    throw new AppException(400, "Số ngày phép năm chuẩn phải là bội số của 0.5 ngày.");
+                if (val is < 16m or > 60m || !IsHalfStep(val))
+                    throw new AppException(400, "Số ngày phép năm đặc biệt nặng nhọc/độc hại theo Điều 113 BLLĐ 2019 phải từ 16 đến 60 ngày (bội số 0.5).");
                 break;
 
             case "seniority_years_step":
@@ -966,13 +1247,13 @@ public sealed class LaborPolicyService(
                 break;
 
             case "standard_hours_per_day":
-                if (val is <= 0m or > 24m || !IsHalfStep(val))
-                    throw new AppException(400, "Giờ làm việc bình thường/ngày phải lớn hơn 0 và không vượt quá 24 giờ (bội số 0.5).");
+                if (val is <= 0m or > 12m || !IsHalfStep(val))
+                    throw new AppException(400, "Giờ làm việc bình thường/ngày phải lớn hơn 0 và không vượt quá 12 giờ (bội số 0.5).");
                 break;
 
             case "max_hours_per_week":
-                if (val is <= 0m or > 168m || !IsHalfStep(val))
-                    throw new AppException(400, "Giờ làm việc bình thường tối đa/tuần phải lớn hơn 0 và không vượt quá 168 giờ (bội số 0.5).");
+                if (val is <= 0m or > 72m || !IsHalfStep(val))
+                    throw new AppException(400, "Giờ làm việc bình thường tối đa/tuần phải lớn hơn 0 và không vượt quá 72 giờ (bội số 0.5).");
                 break;
 
             case "min_rest_hours_between_shifts":
@@ -986,19 +1267,43 @@ public sealed class LaborPolicyService(
                 break;
 
             case "ot_cap_daily_hours":
-                if (val is < 0m or > 24m || !IsHalfStep(val))
-                    throw new AppException(400, "Trần giờ làm thêm/ngày phải từ 0 đến 24 giờ (bội số 0.5).");
+                if (val is < 0m or > 12m || !IsHalfStep(val))
+                    throw new AppException(400, "Trần giờ làm thêm/ngày phải từ 0 đến 12 giờ (bội số 0.5).");
                 break;
 
             case "ot_cap_monthly_hours":
-                if (val is < 0m or > 744m || !IsHalfStep(val))
-                    throw new AppException(400, "Trần giờ làm thêm/tháng phải từ 0 đến 744 giờ (bội số 0.5).");
+                if (val is < 0m or > 120m || !IsHalfStep(val))
+                    throw new AppException(400, "Trần giờ làm thêm/tháng phải từ 0 đến 120 giờ (bội số 0.5).");
                 break;
 
             case "ot_cap_yearly_hours":
             case "ot_cap_yearly_special_hours":
-                if (val is < 0m or > 8760m || !IsHalfStep(val))
-                    throw new AppException(400, "Trần giờ làm thêm/năm phải từ 0 đến 8760 giờ (bội số 0.5).");
+                if (val is < 0m or > 1000m || !IsHalfStep(val))
+                    throw new AppException(400, "Trần giờ làm thêm/năm phải từ 0 đến 1000 giờ (bội số 0.5).");
+                break;
+
+            case "penalty_tier1_max_minutes":
+            case "penalty_tier2_max_minutes":
+                if (!IsWholeNumber(val) || val is < 1m or > 180m)
+                    throw new AppException(400, "Ngưỡng phút phạt đi muộn/về sớm phải là số nguyên từ 1 đến 180 phút.");
+                break;
+
+            case "penalty_doctor_tier1_vnd":
+            case "penalty_staff_tier1_vnd":
+            case "penalty_staff_tier2_vnd":
+                if (val is < 0m or > 5_000_000m)
+                    throw new AppException(400, "Mức khấu trừ cố định phải từ 0 đến 5.000.000 VNĐ.");
+                break;
+
+            case "penalty_doctor_tier2_day_ratio":
+            case "penalty_tier3_day_ratio":
+                if (val is < 0m or > 1.0m)
+                    throw new AppException(400, "Tỷ lệ ngày công khấu trừ mỗi ngày phải nằm trong khoảng 0 đến 1.0 ngày công.");
+                break;
+
+            case "penalty_monthly_cap_days":
+                if (val is < 0m or > 10m || !IsHalfStep(val))
+                    throw new AppException(400, "Trần tổng khấu trừ theo tháng phải từ 0 đến 10 ngày công (bội số 0.5).");
                 break;
 
             case "ot_rate_weekday_percent":
@@ -1394,16 +1699,38 @@ public sealed class LaborPolicyService(
         }
         decimal seniorityBonusDays = (seniorityYears / seniorityStep) * seniorityBonusPerStep;
 
-        // Pro-rate if joined during the target year or left during the target year (Article 66 Decree 145/2020)
         var yearStart = new DateOnly(year, 1, 1);
         var yearEnd = new DateOnly(year, 12, 31);
+        var scopesAtRef = await ResolveStaffContractScopesInRangeAsync(staffId, calcRefDate, calcRefDate, ct);
+        var primaryScope = scopesAtRef.FirstOrDefault() ?? ContractRules.ScopeNone;
+        if (primaryScope == ContractRules.ScopeNone)
+        {
+            var yearScopes = await ResolveStaffContractScopesInRangeAsync(staffId, yearStart, yearEnd, ct);
+            primaryScope = yearScopes.FirstOrDefault() ?? ContractRules.ScopeNone;
+        }
+
+        bool isAnnualLeaveEligible = string.Equals(primaryScope, ContractRules.ScopeOfficialLongTerm, StringComparison.OrdinalIgnoreCase);
+        string? ineligibleReason = primaryScope switch
+        {
+            ContractRules.ScopeProbation => "Hợp đồng thử việc chưa áp dụng sử dụng quỹ phép năm (chỉ mở khi chuyển sang hợp đồng chính thức dài hạn).",
+            ContractRules.ScopePartTime => "Nhóm Bán thời gian / Chuyên gia / Hợp tác chuyên môn không áp dụng quỹ phép năm.",
+            ContractRules.ScopeIntern => "Thực tập sinh không hưởng lương không áp dụng quỹ phép năm.",
+            ContractRules.ScopeNone => "Chưa có hợp đồng chính thức dài hạn đang hiệu lực để áp dụng quỹ phép năm.",
+            _ => null
+        };
+
+        // Pro-rate if joined during the target year or left during the target year (Article 66 Decree 145/2020)
         var effectiveStart = staff.DateJoined > yearStart ? staff.DateJoined : yearStart;
         var effectiveEnd = staff.DateLeft.HasValue && staff.DateLeft.Value < yearEnd ? staff.DateLeft.Value : yearEnd;
 
         decimal proratedBaseDays;
-        if (effectiveEnd < effectiveStart)
+        if (!isAnnualLeaveEligible || effectiveEnd < effectiveStart)
         {
             proratedBaseDays = 0m;
+            if (!isAnnualLeaveEligible)
+            {
+                seniorityBonusDays = 0m;
+            }
         }
         else if (effectiveStart == yearStart && effectiveEnd == yearEnd)
         {
@@ -1434,9 +1761,11 @@ public sealed class LaborPolicyService(
             proratedBaseDays = Math.Max(0m, roundedTotal - seniorityBonusDays);
         }
 
-        decimal carryOver = ledger?.CarryOverDays ?? 0m;
-        decimal manualAdj = ledger?.ManualAdjustmentDays ?? 0m;
-        decimal totalEntitlement = Math.Max(0m, proratedBaseDays + seniorityBonusDays + carryOver + manualAdj);
+        decimal carryOver = isAnnualLeaveEligible ? (ledger?.CarryOverDays ?? 0m) : 0m;
+        decimal manualAdj = isAnnualLeaveEligible ? (ledger?.ManualAdjustmentDays ?? 0m) : 0m;
+        decimal totalEntitlement = isAnnualLeaveEligible
+            ? Math.Max(0m, proratedBaseDays + seniorityBonusDays + carryOver + manualAdj)
+            : 0m;
 
         var annualLeavesInYear = await db.LeaveRequests.AsNoTracking()
             .Where(l => l.StaffId == staffId
@@ -1511,11 +1840,249 @@ public sealed class LaborPolicyService(
             totalEntitlement,
             usedApproved,
             pending,
-            totalEntitlement - usedApproved - pending,
+            isAnnualLeaveEligible ? totalEntitlement - usedApproved - pending : 0m,
             monthlyOt,
             monthlyOtCap,
             yearlyOt,
-            yearlyOtCap);
+            yearlyOtCap,
+            primaryScope,
+            isAnnualLeaveEligible,
+            ineligibleReason);
+    }
+
+    public async Task<Dictionary<Guid, StaffLeaveQuotaSummaryDto>> GetStaffQuotaSummariesBatchAsync(
+        IReadOnlyCollection<Guid> staffIds,
+        int year,
+        CancellationToken ct)
+    {
+        await EnsureSeededAsync(ct);
+
+        var distinctIds = staffIds.Distinct().ToList();
+        if (distinctIds.Count == 0)
+        {
+            return new Dictionary<Guid, StaffLeaveQuotaSummaryDto>();
+        }
+
+        var today = TimeHelper.TodayInVietnam();
+        var yearStart = new DateOnly(year, 1, 1);
+        var yearEnd = new DateOnly(year, 12, 31);
+        var calcRefDate = year == today.Year ? today : yearEnd;
+
+        var baseNormal = await GetConfigValueAsync("annual_base_normal", calcRefDate, 12m, ct);
+        var baseHazardous = await GetConfigValueAsync("annual_base_hazardous", calcRefDate, 14m, ct);
+        var baseSpecial = await GetConfigValueAsync("annual_base_special", calcRefDate, 16m, ct);
+        var seniorityStep = Math.Max(1, (int)await GetConfigValueAsync("seniority_years_step", calcRefDate, 5m, ct));
+        var seniorityBonusPerStep = await GetConfigValueAsync("seniority_bonus_days_per_step", calcRefDate, 1m, ct);
+        var monthlyOtCap = await GetConfigValueAsync("ot_cap_monthly_hours", calcRefDate, 40m, ct);
+        var yearlyOtCap = await GetConfigValueAsync("ot_cap_yearly_hours", calcRefDate, 200m, ct);
+
+        var staffRows = await db.Staff.AsNoTracking()
+            .Where(s => distinctIds.Contains(s.StaffId))
+            .ToListAsync(ct);
+
+        var deptIds = staffRows.Where(s => s.DepartmentId.HasValue).Select(s => s.DepartmentId!.Value).Distinct().ToList();
+        var deptMap = deptIds.Count > 0
+            ? await db.Departments.AsNoTracking()
+                .Where(d => deptIds.Contains(d.DepartmentId))
+                .ToDictionaryAsync(d => d.DepartmentId, ct)
+            : new Dictionary<Guid, Vnc.HRMS.Models.Organization.Department>();
+
+        var ledgerMap = await db.StaffAnnualLeaveLedgers.AsNoTracking()
+            .Where(l => l.Year == year && distinctIds.Contains(l.StaffId))
+            .ToDictionaryAsync(l => l.StaffId, ct);
+
+        var contractsByStaff = (await db.Contracts.AsNoTracking()
+            .Where(c => distinctIds.Contains(c.StaffId)
+                        && c.Status == "active"
+                        && c.EffectiveFrom <= yearEnd
+                        && (c.EffectiveTo == null || c.EffectiveTo >= yearStart))
+            .OrderByDescending(c => c.EffectiveFrom)
+            .Select(c => new { c.StaffId, c.EmploymentGroup, c.ContractType, c.EffectiveFrom, c.EffectiveTo })
+            .ToListAsync(ct))
+            .GroupBy(c => c.StaffId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var leavesByStaff = (await db.LeaveRequests.AsNoTracking()
+            .Where(l => distinctIds.Contains(l.StaffId)
+                        && l.LeaveType == "annual"
+                        && (l.Status == "approved" || l.Status == "pending")
+                        && l.StartDate <= yearEnd
+                        && l.EndDate >= yearStart)
+            .ToListAsync(ct))
+            .GroupBy(l => l.StaffId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var holidaysInYear = await GetHolidayDatesInRangeAsync(yearStart, yearEnd, ct);
+
+        var targetMonthStart = year == today.Year ? new DateOnly(year, today.Month, 1) : new DateOnly(year, 12, 1);
+        var targetMonthEnd = targetMonthStart.AddMonths(1).AddDays(-1);
+
+        var recordsByStaff = (await db.AttendanceRecords.AsNoTracking()
+            .Where(r => distinctIds.Contains(r.StaffId) && r.WorkDate >= yearStart && r.WorkDate <= yearEnd)
+            .ToListAsync(ct))
+            .GroupBy(r => r.StaffId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var onCallsByStaff = (await db.OnCallShifts.AsNoTracking()
+            .Where(o => distinctIds.Contains(o.StaffId) && o.ShiftDate >= yearStart && o.ShiftDate <= yearEnd)
+            .ToListAsync(ct))
+            .GroupBy(o => o.StaffId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var nightPlansByStaff = (await PublishedAttendancePlans.Load(db, yearStart, yearEnd, ct))
+            .Where(p => distinctIds.Contains(p.StaffId) && p.Shift == "evening")
+            .GroupBy(p => p.StaffId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Date).ToHashSet());
+
+        var result = new Dictionary<Guid, StaffLeaveQuotaSummaryDto>(staffRows.Count);
+        foreach (var staff in staffRows)
+        {
+            Vnc.HRMS.Models.Organization.Department? dept = staff.DepartmentId.HasValue && deptMap.TryGetValue(staff.DepartmentId.Value, out var d) ? d : null;
+            ledgerMap.TryGetValue(staff.StaffId, out var ledger);
+
+            var hazardLevel = !string.IsNullOrWhiteSpace(ledger?.HazardLevelOverride)
+                ? ledger.HazardLevelOverride!
+                : (dept?.HazardLevel ?? "normal_12");
+
+            var baseAnnualDays = hazardLevel switch
+            {
+                "hazardous_14" => baseHazardous,
+                "special_16" => baseSpecial,
+                _ => baseNormal
+            };
+
+            int seniorityYears = 0;
+            if (staff.DateJoined <= calcRefDate)
+            {
+                seniorityYears = calcRefDate.Year - staff.DateJoined.Year;
+                if (staff.DateJoined > calcRefDate.AddYears(-seniorityYears))
+                {
+                    seniorityYears = Math.Max(0, seniorityYears - 1);
+                }
+            }
+            decimal seniorityBonusDays = (seniorityYears / seniorityStep) * seniorityBonusPerStep;
+
+            string primaryScope = ContractRules.ScopeNone;
+            if (contractsByStaff.TryGetValue(staff.StaffId, out var staffContracts) && staffContracts.Count > 0)
+            {
+                var atRef = staffContracts.FirstOrDefault(c => c.EffectiveFrom <= calcRefDate && (c.EffectiveTo == null || c.EffectiveTo >= calcRefDate));
+                var chosen = atRef ?? staffContracts[0];
+                primaryScope = ContractRules.ResolveLeaveContractScope(chosen.EmploymentGroup, chosen.ContractType);
+            }
+
+            bool isAnnualLeaveEligible = string.Equals(primaryScope, ContractRules.ScopeOfficialLongTerm, StringComparison.OrdinalIgnoreCase);
+            string? ineligibleReason = primaryScope switch
+            {
+                ContractRules.ScopeProbation => "Hợp đồng thử việc chưa áp dụng sử dụng quỹ phép năm (chỉ mở khi chuyển sang hợp đồng chính thức dài hạn).",
+                ContractRules.ScopePartTime => "Nhóm Bán thời gian / Chuyên gia / Hợp tác chuyên môn không áp dụng quỹ phép năm.",
+                ContractRules.ScopeIntern => "Thực tập sinh không hưởng lương không áp dụng quỹ phép năm.",
+                ContractRules.ScopeNone => "Chưa có hợp đồng chính thức dài hạn đang hiệu lực để áp dụng quỹ phép năm.",
+                _ => null
+            };
+
+            var effectiveStart = staff.DateJoined > yearStart ? staff.DateJoined : yearStart;
+            var effectiveEnd = staff.DateLeft.HasValue && staff.DateLeft.Value < yearEnd ? staff.DateLeft.Value : yearEnd;
+
+            decimal proratedBaseDays;
+            if (!isAnnualLeaveEligible || effectiveEnd < effectiveStart)
+            {
+                proratedBaseDays = 0m;
+                if (!isAnnualLeaveEligible) seniorityBonusDays = 0m;
+            }
+            else if (effectiveStart == yearStart && effectiveEnd == yearEnd)
+            {
+                proratedBaseDays = baseAnnualDays;
+            }
+            else
+            {
+                int activeMonths = 0;
+                for (int m = 1; m <= 12; m++)
+                {
+                    var mStart = new DateOnly(year, m, 1);
+                    var mEnd = mStart.AddMonths(1).AddDays(-1);
+                    var overlapStart = effectiveStart > mStart ? effectiveStart : mStart;
+                    var overlapEnd = effectiveEnd < mEnd ? effectiveEnd : mEnd;
+                    if (overlapEnd >= overlapStart)
+                    {
+                        int daysEmployed = overlapEnd.DayNumber - overlapStart.DayNumber + 1;
+                        int monthTotalDays = DateTime.DaysInMonth(year, m);
+                        if (daysEmployed * 2 >= monthTotalDays) activeMonths++;
+                    }
+                }
+                var rawQuota = ((baseAnnualDays + seniorityBonusDays) / 12m) * activeMonths;
+                var roundedTotal = Math.Floor(rawQuota) + ((rawQuota - Math.Floor(rawQuota)) >= 0.5m ? 1m : 0m);
+                proratedBaseDays = Math.Max(0m, roundedTotal - seniorityBonusDays);
+            }
+
+            decimal carryOver = isAnnualLeaveEligible ? (ledger?.CarryOverDays ?? 0m) : 0m;
+            decimal manualAdj = isAnnualLeaveEligible ? (ledger?.ManualAdjustmentDays ?? 0m) : 0m;
+            decimal totalEntitlement = isAnnualLeaveEligible
+                ? Math.Max(0m, proratedBaseDays + seniorityBonusDays + carryOver + manualAdj)
+                : 0m;
+
+            decimal usedApproved = 0m;
+            decimal pending = 0m;
+            if (leavesByStaff.TryGetValue(staff.StaffId, out var annualLeavesInYear))
+            {
+                foreach (var lv in annualLeavesInYear)
+                {
+                    decimal daysInThisYear;
+                    if (lv.StartDate >= yearStart && lv.EndDate <= yearEnd && lv.TotalDays.HasValue)
+                    {
+                        daysInThisYear = lv.TotalDays.Value;
+                    }
+                    else
+                    {
+                        var s = lv.StartDate < yearStart ? yearStart : lv.StartDate;
+                        var e = lv.EndDate > yearEnd ? yearEnd : lv.EndDate;
+                        daysInThisYear = CountLeaveDaysWithPolicy(s, e, "working_days", lv.HalfDaySession, holidaysInYear).Days;
+                    }
+
+                    if (string.Equals(lv.Status, "approved", StringComparison.OrdinalIgnoreCase))
+                        usedApproved += daysInThisYear;
+                    else if (string.Equals(lv.Status, "pending", StringComparison.OrdinalIgnoreCase))
+                        pending += daysInThisYear;
+                }
+            }
+
+            var yearRecords = recordsByStaff.TryGetValue(staff.StaffId, out var yrRec) ? yrRec : new List<AttendanceRecord>();
+            var yearOnCalls = onCallsByStaff.TryGetValue(staff.StaffId, out var yrOc) ? yrOc : new List<OnCallShift>();
+            var publishedNight = nightPlansByStaff.TryGetValue(staff.StaffId, out var np) ? np : new HashSet<DateOnly>();
+
+            var monthRecords = yearRecords.Where(r => r.WorkDate >= targetMonthStart && r.WorkDate <= targetMonthEnd);
+            var monthOnCalls = yearOnCalls.Where(o => o.ShiftDate >= targetMonthStart && o.ShiftDate <= targetMonthEnd);
+            var monthNight = publishedNight.Where(d => d >= targetMonthStart && d <= targetMonthEnd);
+
+            var monthlyOt = OvertimeRules.ConfirmedHours(monthRecords, monthOnCalls, monthNight);
+            var yearlyOt = OvertimeRules.ConfirmedHours(yearRecords, yearOnCalls, publishedNight);
+
+            result[staff.StaffId] = new StaffLeaveQuotaSummaryDto(
+                staff.StaffId,
+                staff.StaffCode,
+                staff.FullName,
+                dept?.Name,
+                year,
+                hazardLevel,
+                baseAnnualDays,
+                proratedBaseDays,
+                seniorityYears,
+                seniorityBonusDays,
+                carryOver,
+                manualAdj,
+                totalEntitlement,
+                usedApproved,
+                pending,
+                isAnnualLeaveEligible ? totalEntitlement - usedApproved - pending : 0m,
+                monthlyOt,
+                monthlyOtCap,
+                yearlyOt,
+                yearlyOtCap,
+                primaryScope,
+                isAnnualLeaveEligible,
+                ineligibleReason);
+        }
+
+        return result;
     }
 
     public static (decimal Days, int ExcludedSundays, List<DateOnly> ExcludedHolidays) CountLeaveDaysWithPolicy(
@@ -1534,17 +2101,12 @@ public sealed class LaborPolicyService(
             return (isHalfDay && startDate == endDate ? 0.5m : Math.Max(0m, calDays), 0, []);
         }
 
-        int sundays = 0;
+        // Phòng khám làm việc cả tuần T2–CN nên Chủ nhật được tính là ngày làm việc bình thường; chỉ loại trừ ngày nghỉ Lễ, Tết.
         var excludedHols = new List<DateOnly>();
         decimal workingDays = 0m;
 
         for (var d = startDate; d <= endDate; d = d.AddDays(1))
         {
-            if (d.DayOfWeek == DayOfWeek.Sunday)
-            {
-                sundays++;
-                continue;
-            }
             if (holidayDates.Contains(d))
             {
                 excludedHols.Add(d);
@@ -1558,7 +2120,7 @@ public sealed class LaborPolicyService(
             workingDays = 0.5m;
         }
 
-        return (workingDays, sundays, excludedHols);
+        return (workingDays, 0, excludedHols);
     }
 
     public async Task<LeaveConflictPreviewDto> PreviewLeaveImpactAsync(
@@ -1578,6 +2140,10 @@ public sealed class LaborPolicyService(
             throw new AppException(400, "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.");
 
         var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.StaffId == staffId, ct);
+        var staffNormGender = NormalizeStaffGender(staff?.Gender);
+        var (staffScopes, staffInsured) = await ResolveStaffContractEligibilityInRangeAsync(staffId, startDate, endDate, ct);
+        var primaryContractScope = staffScopes.FirstOrDefault() ?? ContractRules.ScopeNone;
+
         LeavePolicyRule? rule = null;
         if (policyRuleId.HasValue)
         {
@@ -1586,7 +2152,7 @@ public sealed class LaborPolicyService(
         }
         if (rule is null)
         {
-            var applicable = await GetApplicableLeaveRulesAsync(startDate, staff?.Gender, ct);
+            var applicable = await GetApplicableLeaveRulesAsync(startDate, staff?.Gender, ct, staffId);
             var matched = applicable.FirstOrDefault(r => string.Equals(r.LeaveTypeCode, leaveTypeCode, StringComparison.OrdinalIgnoreCase));
             if (matched is not null)
             {
@@ -1614,7 +2180,31 @@ public sealed class LaborPolicyService(
         bool quotaExceeded = false;
         string? quotaWarning = null;
 
-        if (rule?.MaxDaysPerRequest.HasValue == true && calcDays > rule.MaxDaysPerRequest.Value)
+        var mismatchedScope = rule is null
+            ? null
+            : staffScopes.FirstOrDefault(sc => !ContractRules.RuleMatchesStaffContract(rule.ApplicableContractScopes, rule.PayerType, sc, staffInsured));
+        var childAgeErr = rule is null ? null : ValidateChildAgeForSickLeave(rule.SubCode, startDate, eventDate);
+
+        if (mismatchedScope is not null)
+        {
+            quotaExceeded = true;
+            quotaWarning = mismatchedScope == ContractRules.ScopeNone
+                ? $"Bạn chưa có hợp đồng lao động đang hiệu lực trong khoảng thời gian xin nghỉ để áp dụng chế độ '{rule!.Name}'."
+                : $"Chế độ '{rule!.Name}' không áp dụng cho nhóm hợp đồng '{ContractRules.ContractScopeLabelVi(mismatchedScope)}'.";
+        }
+        else if (rule is not null && !RuleMatchesGenderStrict(rule, staffNormGender))
+        {
+            quotaExceeded = true;
+            quotaWarning = staffNormGender is null
+                ? $"Vui lòng cập nhật Giới tính trong hồ sơ cá nhân để sử dụng chế độ '{rule.Name}'."
+                : $"Chế độ '{rule.Name}' chỉ áp dụng cho nhân sự giới tính {(string.Equals(rule.ApplicableGender, "male", StringComparison.OrdinalIgnoreCase) ? "Nam" : "Nữ")}.";
+        }
+        else if (childAgeErr is not null)
+        {
+            quotaExceeded = true;
+            quotaWarning = childAgeErr;
+        }
+        else if (rule?.MaxDaysPerRequest.HasValue == true && calcDays > rule.MaxDaysPerRequest.Value)
         {
             quotaExceeded = true;
             quotaWarning = $"Vượt định mức tối đa {rule.MaxDaysPerRequest.Value:0.#} ngày/lần của chế độ '{rule.Name}' ({rule.LegalReference}).";
@@ -1769,7 +2359,8 @@ public sealed class LaborPolicyService(
             quotaWarning,
             conflictingShifts,
             conflictingProcedures,
-            includesInternship);
+            includesInternship,
+            primaryContractScope);
     }
 
     public async Task<decimal?> ResolveEffectiveMaxDaysPerYearAsync(
@@ -1978,12 +2569,13 @@ public sealed class LaborPolicyService(
         var ledgers = await db.StaffAnnualLeaveLedgers.AsNoTracking()
             .Where(l => l.Year == year && staffIds.Contains(l.StaffId))
             .ToDictionaryAsync(l => l.StaffId, ct);
+        var summariesByStaff = await GetStaffQuotaSummariesBatchAsync(staffIds, year, ct);
 
         var result = new List<StaffLeaveLedgerRowDto>(staffList.Count);
         foreach (var s in staffList)
         {
             ledgers.TryGetValue(s.StaffId, out var lg);
-            var summary = await GetStaffQuotaSummaryAsync(s.StaffId, year, ct);
+            var summary = summariesByStaff[s.StaffId];
             result.Add(new StaffLeaveLedgerRowDto(
                 s.StaffId,
                 s.StaffCode,
@@ -1999,7 +2591,9 @@ public sealed class LaborPolicyService(
                 summary.UsedApprovedDays,
                 summary.PendingDays,
                 summary.RemainingDays,
-                lg?.Note));
+                lg?.Note,
+                summary.ContractScope,
+                summary.IsAnnualLeaveEligible));
         }
 
         return result;
@@ -2032,13 +2626,28 @@ public sealed class LaborPolicyService(
             throw new AppException(400, "Số ngày điều chỉnh thủ công phải trong khoảng -30 đến +60 ngày.");
         if (!IsHalfStep(request.ManualAdjustmentDays))
             throw new AppException(400, "Số ngày điều chỉnh thủ công phải là bội số của 0.5 ngày.");
-        ValidateMaxLength(request.Note?.Trim(), 300, "Lý do / Ghi chú điều chỉnh");
+        var trimmedNote = request.Note?.Trim();
+        if (request.ManualAdjustmentDays != 0m && (string.IsNullOrWhiteSpace(trimmedNote) || trimmedNote.Length < 5))
+            throw new AppException(400, "Khi điều chỉnh thủ công số ngày phép năm, vui lòng nhập Lý do / Ghi chú (tối thiểu 5 ký tự).");
+        ValidateMaxLength(trimmedNote, 300, "Lý do / Ghi chú điều chỉnh");
 
         var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(s => s.StaffId == staffId, ct)
             ?? throw new AppException(404, "Không tìm thấy hồ sơ nhân sự.");
 
         var ledger = await db.StaffAnnualLeaveLedgers
             .FirstOrDefaultAsync(l => l.StaffId == staffId && l.Year == request.Year, ct);
+
+        object? oldSnapshot = ledger is null
+            ? null
+            : new
+            {
+                ledger.HazardLevelOverride,
+                ledger.CarryOverDays,
+                ledger.ManualAdjustmentDays,
+                ledger.Note
+            };
+        var prevCarryOver = ledger?.CarryOverDays ?? 0m;
+        var prevManualAdj = ledger?.ManualAdjustmentDays ?? 0m;
 
         var now = DateTime.UtcNow;
         if (ledger is null)
@@ -2051,7 +2660,7 @@ public sealed class LaborPolicyService(
                 HazardLevelOverride = normOverride,
                 CarryOverDays = request.CarryOverDays,
                 ManualAdjustmentDays = request.ManualAdjustmentDays,
-                Note = request.Note?.Trim(),
+                Note = trimmedNote,
                 UpdatedBy = actorUserId,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -2063,20 +2672,39 @@ public sealed class LaborPolicyService(
             ledger.HazardLevelOverride = normOverride;
             ledger.CarryOverDays = request.CarryOverDays;
             ledger.ManualAdjustmentDays = request.ManualAdjustmentDays;
-            ledger.Note = request.Note?.Trim();
+            ledger.Note = trimmedNote;
             ledger.UpdatedBy = actorUserId;
             ledger.UpdatedAt = now;
         }
 
-        auditHelper.Log("save_staff_leave_ledger", "StaffAnnualLeaveLedger", ledger.LedgerId, null, new
+        auditHelper.Log("save_staff_leave_ledger", "StaffAnnualLeaveLedger", ledger.LedgerId, oldSnapshot, new
         {
             staff.StaffCode,
             request.Year,
             normOverride,
             request.CarryOverDays,
             request.ManualAdjustmentDays,
-            request.Note
+            Note = trimmedNote
         });
+
+        if (staff.UserId != Guid.Empty && (prevCarryOver != request.CarryOverDays || prevManualAdj != request.ManualAdjustmentDays))
+        {
+            db.Notifications.Add(new Notification
+            {
+                NotificationId = Guid.NewGuid(),
+                RecipientId = staff.UserId,
+                SenderService = "LaborPolicy",
+                Type = "leave_ledger_adjusted",
+                Title = $"Cập nhật quỹ phép năm {request.Year}",
+                Body = $"Nhân sự đã cập nhật quỹ phép năm {request.Year} của bạn (Phép tồn: {request.CarryOverDays:0.#} ngày, Điều chỉnh: {request.ManualAdjustmentDays:+0.#;-0.#;0} ngày). Ghi chú: {trimmedNote ?? "Không có"}.",
+                ActionUrl = $"/me/policies?tab=overview&year={request.Year}",
+                EntityType = "StaffAnnualLeaveLedger",
+                EntityId = ledger.LedgerId,
+                Channel = "in_app",
+                IsRead = false,
+                CreatedAt = now
+            });
+        }
 
         await unitOfWork.SaveChangesAsync(ct);
 
@@ -2100,7 +2728,9 @@ public sealed class LaborPolicyService(
             summary.UsedApprovedDays,
             summary.PendingDays,
             summary.RemainingDays,
-            ledger.Note);
+            ledger.Note,
+            summary.ContractScope,
+            summary.IsAnnualLeaveEligible);
     }
 
     private static string GetUnitLabelVi(string? unit) => (unit ?? "").Trim().ToLowerInvariant() switch
@@ -2148,6 +2778,10 @@ public sealed class LaborPolicyService(
         {
             parts.Add(curr.RequireAttachment ? "Bắt buộc chứng từ" : "Chứng từ tùy chọn");
         }
+        if (!string.Equals(prev.ApplicableContractScopes, curr.ApplicableContractScopes, StringComparison.OrdinalIgnoreCase))
+        {
+            parts.Add("Cập nhật phạm vi loại hợp đồng áp dụng");
+        }
         if (parts.Count == 0)
         {
             parts.Add("Cập nhật nội dung quy định");
@@ -2163,7 +2797,8 @@ public sealed class LaborPolicyService(
         Guid entityId,
         string? applicableGender,
         Guid? departmentId,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? applicableContractScopes = null)
     {
         var staffQuery = db.Staff.AsNoTracking()
             .Where(s => s.Status == "active" && s.UserId != Guid.Empty);
@@ -2174,14 +2809,42 @@ public sealed class LaborPolicyService(
         }
 
         var recipients = await staffQuery
-            .Select(s => new { s.UserId, s.Gender })
+            .Select(s => new { s.StaffId, s.UserId, s.Gender })
             .ToListAsync(ct);
 
         var normRuleGender = (applicableGender ?? "all").Trim().ToLowerInvariant();
+        var normContractScopes = string.IsNullOrWhiteSpace(applicableContractScopes)
+            ? ContractRules.ScopeAll
+            : applicableContractScopes.Trim().ToLowerInvariant();
+
+        Dictionary<Guid, string>? activeScopesByStaff = null;
+        if (normContractScopes != ContractRules.ScopeAll && recipients.Count > 0)
+        {
+            var todayVn = TimeHelper.TodayInVietnam();
+            var recStaffIds = recipients.Select(r => r.StaffId).ToList();
+            var activeContracts = await db.Contracts.AsNoTracking()
+                .Where(c => recStaffIds.Contains(c.StaffId)
+                            && c.Status == "active"
+                            && c.EffectiveFrom <= todayVn
+                            && (c.EffectiveTo == null || c.EffectiveTo >= todayVn))
+                .OrderByDescending(c => c.EffectiveFrom)
+                .Select(c => new { c.StaffId, c.EmploymentGroup, c.ContractType })
+                .ToListAsync(ct);
+
+            activeScopesByStaff = activeContracts
+                .GroupBy(c => c.StaffId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => ContractRules.ResolveLeaveContractScope(g.First().EmploymentGroup, g.First().ContractType));
+        }
+
         var targetUserIds = recipients
-            .Where(r => normRuleGender == "all"
-                        || NormalizeStaffGender(r.Gender) is null
-                        || string.Equals(NormalizeStaffGender(r.Gender), normRuleGender, StringComparison.OrdinalIgnoreCase))
+            .Where(r => (normRuleGender == "all"
+                         || (NormalizeStaffGender(r.Gender) is { } g
+                             && string.Equals(g, normRuleGender, StringComparison.OrdinalIgnoreCase)))
+                        && (activeScopesByStaff is null
+                            || (activeScopesByStaff.TryGetValue(r.StaffId, out var sc)
+                                && ContractRules.RuleMatchesContractScope(normContractScopes, sc))))
             .Select(r => r.UserId)
             .Distinct()
             .ToList();
@@ -2239,13 +2902,21 @@ public sealed class LaborPolicyService(
             .ThenByDescending(r => r.EffectiveFrom)
             .ToListAsync(ct);
 
-        bool MatchesGender(LeavePolicyRule r) =>
-            normGender is null
-            || string.Equals(r.ApplicableGender, "all", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(r.ApplicableGender, normGender, StringComparison.OrdinalIgnoreCase);
+        IReadOnlyList<string>? staffScopes = null;
+        bool staffInsured = false;
+        if (staff is not null)
+        {
+            (staffScopes, staffInsured) = await ResolveStaffContractEligibilityInRangeAsync(staff.StaffId, today, today, ct);
+        }
+
+        bool MatchesStaff(LeavePolicyRule r) =>
+            RuleMatchesGenderStrict(r, normGender)
+            && (staffScopes is null || staffScopes.All(sc => ContractRules.RuleMatchesStaffContract(r.ApplicableContractScopes, r.PayerType, sc, staffInsured)));
 
         var visibleRules = allRules
-            .Where(r => r.IsActive && r.EffectiveTo == null && MatchesGender(r))
+            .Where(r => r.IsActive && r.EffectiveFrom <= today && (r.EffectiveTo == null || r.EffectiveTo >= today) && MatchesStaff(r))
+            .GroupBy(r => r.SubCode, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(x => x.EffectiveFrom).First())
             .OrderBy(r => r.DisplayOrder)
             .ThenBy(r => r.Name)
             .Select(r => MapRuleDto(r, leaveTypeNames))
@@ -2258,7 +2929,9 @@ public sealed class LaborPolicyService(
             .ToListAsync(ct);
 
         var visibleConfigs = allConfigs
-            .Where(c => c.IsActive && c.EffectiveTo == null)
+            .Where(c => c.IsActive && c.EffectiveFrom <= today && (c.EffectiveTo == null || c.EffectiveTo >= today))
+            .GroupBy(c => c.PolicyKey, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(x => x.EffectiveFrom).First())
             .Select(MapConfigDto)
             .ToList();
 
@@ -2271,7 +2944,7 @@ public sealed class LaborPolicyService(
         // Build recent/upcoming policy changes (EffectiveFrom >= today - 30 days)
         var recentChanges = new List<PolicyChangeNoticeDto>();
 
-        foreach (var grp in allRules.Where(MatchesGender).GroupBy(r => r.SubCode, StringComparer.OrdinalIgnoreCase))
+        foreach (var grp in allRules.Where(MatchesStaff).GroupBy(r => r.SubCode, StringComparer.OrdinalIgnoreCase))
         {
             var ordered = grp.OrderByDescending(x => x.EffectiveFrom).ToList();
             var latest = ordered.FirstOrDefault(x => x.IsActive && x.EffectiveTo == null);

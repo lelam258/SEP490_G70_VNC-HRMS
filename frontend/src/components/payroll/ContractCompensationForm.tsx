@@ -35,14 +35,22 @@ export default function ContractCompensationForm({
 }: ContractCompensationFormProps) {
   // A scheduled change is the latest salary entry, so the form edits it rather than today's salary.
   const pending = contract.pendingSalaryChange ?? null;
+  const isProbation = ['hợp đồng thử việc', 'probation'].includes((contract.contractType || '').trim().toLowerCase());
+  const canConfigureInsurance = contract.employmentGroup !== 'intern' && !isProbation;
+  const canConfigureUnion = canConfigureInsurance;
+
   const base = useMemo(() => ({
     salaryType: ((pending?.salaryType ?? contract.salaryType) || 'daily') as 'daily' | 'monthly',
     dailyRate: (pending ? pending.dailyRate : contract.dailyRate) || 0,
     monthlySalary: pending ? pending.monthlySalary : contract.monthlySalary,
     standardWorkingDays: (pending ? pending.standardWorkingDays : contract.standardWorkingDays) || defaultWorkingDays,
     taxMethod: ((pending?.taxMethod ?? contract.taxMethod) || 'progressive') as 'progressive' | 'flat_10',
+    isInsuranceEligible: canConfigureInsurance
+      ? (pending ? pending.insuranceSalaryBasis != null : contract.isInsuranceEligible)
+      : false,
     insuranceSalaryBasis: (pending ? pending.insuranceSalaryBasis : contract.insuranceSalaryBasis) ?? null,
-  }), [contract, pending, defaultWorkingDays]);
+    isUnionMember: canConfigureUnion ? contract.isUnionMember : false,
+  }), [contract, pending, defaultWorkingDays, canConfigureInsurance, canConfigureUnion]);
 
   const [salaryType, setSalaryType] = useState<'daily' | 'monthly'>(base.salaryType);
   const [standardWorkingDays, setStandardWorkingDays] = useState<string>(String(base.standardWorkingDays));
@@ -52,7 +60,8 @@ export default function ContractCompensationForm({
   );
   const [taxMethod, setTaxMethod] = useState<'progressive' | 'flat_10'>(base.taxMethod);
   const [siteId, setSiteId] = useState<string>(contract.siteId || (sites[0]?.id || ''));
-  const { isInsuranceEligible, isUnionMember } = contract;
+  const [isInsuranceEligible, setIsInsuranceEligible] = useState<boolean>(base.isInsuranceEligible);
+  const [isUnionMember, setIsUnionMember] = useState<boolean>(base.isUnionMember);
   const [insuranceSalaryBasis, setInsuranceSalaryBasis] = useState<number | null>(base.insuranceSalaryBasis);
 
   const today = todayVn();
@@ -94,6 +103,15 @@ export default function ContractCompensationForm({
     setDailyRate(Math.round((val || 0) / days));
   }
 
+  function handleToggleInsurance(checked: boolean) {
+    setIsInsuranceEligible(checked);
+    if (checked && (!insuranceSalaryBasis || insuranceSalaryBasis <= 0)) {
+      const days = Number(standardWorkingDays) || defaultWorkingDays;
+      const estimated = monthlySalary || Math.round((dailyRate || 0) * days);
+      setInsuranceSalaryBasis(estimated > 0 ? estimated : 5_000_000);
+    }
+  }
+
   const isDirty = useMemo(() => {
     if (salaryType !== base.salaryType) return true;
     if (Number(standardWorkingDays) !== base.standardWorkingDays) return true;
@@ -101,11 +119,13 @@ export default function ContractCompensationForm({
     if (monthlySalary !== (base.monthlySalary ?? base.dailyRate * base.standardWorkingDays)) return true;
     if (taxMethod !== base.taxMethod) return true;
     if ((siteId || '') !== (contract.siteId || (sites[0]?.id || ''))) return true;
-    if (insuranceSalaryBasis !== base.insuranceSalaryBasis) return true;
+    if (isInsuranceEligible !== base.isInsuranceEligible) return true;
+    if (isUnionMember !== base.isUnionMember) return true;
+    if (isInsuranceEligible && insuranceSalaryBasis !== base.insuranceSalaryBasis) return true;
     if (note.trim() !== '') return true;
 
     return false;
-  }, [contract, base, salaryType, standardWorkingDays, dailyRate, monthlySalary, taxMethod, siteId, sites, insuranceSalaryBasis, note]);
+  }, [contract, base, salaryType, standardWorkingDays, dailyRate, monthlySalary, taxMethod, siteId, sites, isInsuranceEligible, isUnionMember, insuranceSalaryBasis, note]);
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -257,11 +277,61 @@ export default function ContractCompensationForm({
               </select>
             </div>
 
-            <div className="col-span-1 sm:col-span-2 text-sm text-slate-700 dark:text-slate-300">
-              <strong>{employmentGroupLabel(contract.employmentGroup)}</strong>
-              <p>{isInsuranceEligible
-                ? 'Đóng BHXH, BHYT, BHTN và phí công đoàn theo cấu hình lương.'
-                : 'Không trừ bảo hiểm và phí công đoàn.'}</p>
+            <div className="col-span-1 sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2.5 text-sm text-slate-700 dark:text-slate-300">
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-slate-900 dark:text-slate-100">{employmentGroupLabel(contract.employmentGroup)}</strong>
+                {!canConfigureInsurance && (
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-200/80 text-slate-600">
+                    Không áp dụng BHXH / CĐ
+                  </span>
+                )}
+              </div>
+
+              {canConfigureInsurance ? (
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      id="comp-insurance-eligible"
+                      type="checkbox"
+                      checked={isInsuranceEligible}
+                      onChange={e => handleToggleInsurance(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+                    />
+                    <span className="text-xs leading-relaxed">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                        Tham gia BHXH, BHYT, BHTN bắt buộc
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {contract.employmentGroup === 'part_time'
+                          ? 'Mặc định không đóng. Bật khi ký HĐLĐ không trọn thời gian từ 1 tháng trở lên thuộc diện Luật BHXH 2024 (đồng thời mở quyền nghỉ ốm đau / thai sản BHXH).'
+                          : 'Mặc định tham gia. Có thể tắt nếu đây là HĐLĐ thứ 2 của nhân sự đã đóng BHXH bắt buộc tại đơn vị khác.'}
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1 border-t border-slate-200/80 dark:border-slate-700/80">
+                    <input
+                      id="comp-union-member"
+                      type="checkbox"
+                      checked={isUnionMember}
+                      onChange={e => setIsUnionMember(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+                    />
+                    <span className="text-xs leading-relaxed">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                        Tham gia Công đoàn (khấu trừ đoàn phí)
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Cấu hình độc lập với BHXH, áp dụng khi có thu nhập phát sinh trong kỳ.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400 m-0">
+                  Hợp đồng thử việc và thực tập không thuộc diện tham gia BHXH bắt buộc và không khấu trừ đoàn phí công đoàn.
+                </p>
+              )}
             </div>
 
             {/* Insurance basis if eligible */}

@@ -43,7 +43,11 @@ public sealed class MyLeaveRequestsController(
     public async Task<IReadOnlyList<LeavePolicyRuleDto>> GetApplicablePolicyRules([FromQuery] DateOnly? asOfDate, CancellationToken ct)
     {
         var staff = await selfServiceRepo.FindStaffByUserIdAsync(GetCurrentUserId(), ct);
-        return await policyService.GetApplicableLeaveRulesAsync(asOfDate ?? TimeHelper.TodayInVietnam(), staff?.Gender, ct);
+        return await policyService.GetApplicableLeaveRulesAsync(
+            asOfDate ?? TimeHelper.TodayInVietnam(),
+            staff?.Gender,
+            ct,
+            staff?.StaffId);
     }
 
     [HttpGet("quota-summary")]
@@ -111,4 +115,16 @@ public sealed class MyLeaveRequestsController(
     [HttpPost("{id:guid}/withdraw")]
     public Task<LeaveRequestDetailDto> WithdrawLeaveRequest(Guid id, CancellationToken ct)
         => leaveService.WithdrawLeaveRequestAsync(GetCurrentUserId(), id, ct);
+
+    [HttpPost("{id:guid}/attachment")]
+    [RequestSizeLimit(15 * 1024 * 1024)]
+    public Task<LeaveRequestDetailDto> AttachDocument(Guid id, IFormFile attachment, CancellationToken ct)
+        => leaveService.AttachDocumentAsync(GetCurrentUserId(), id, attachment, ct);
+
+    public sealed record CancelApprovedLeaveInput(string? Reason);
+
+    [HttpPost("{id:guid}/cancel-approved")]
+    public Task<LeaveRequestDetailDto> CancelApprovedLeaveRequest(
+        Guid id, [FromBody] CancelApprovedLeaveInput? input, CancellationToken ct)
+        => leaveService.CancelApprovedLeaveRequestAsync(GetCurrentUserId(), id, input?.Reason, ct);
 }

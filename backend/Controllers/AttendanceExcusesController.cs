@@ -10,7 +10,7 @@ namespace Vnc.HRMS.Controllers;
 
 [ApiController]
 [Route("api/attendance/excuses")]
-[Authorize(Roles = $"{AccountRoles.Administrator},{AccountRoles.Accountant},{AccountRoles.HrManager}")]
+[Authorize(Roles = $"{AccountRoles.Administrator},{AccountRoles.Accountant},{AccountRoles.HrManager},{AccountRoles.DepartmentManager}")]
 public sealed class AttendanceExcusesController(AttendanceExcuseService service) : ControllerBase
 {
     private Guid CurrentUserId()
@@ -22,8 +22,20 @@ public sealed class AttendanceExcusesController(AttendanceExcuseService service)
     }
 
     [HttpGet]
-    public Task<AttendanceExcuseListDto> List([FromQuery] AttendanceExcuseFilter filter, CancellationToken ct)
-        => service.ListAllAsync(filter, ct);
+    public async Task<AttendanceExcuseListDto> List([FromQuery] AttendanceExcuseFilter filter, CancellationToken ct)
+    {
+        var effectiveFilter = filter;
+        if (User.IsInRole(AccountRoles.DepartmentManager)
+            && !User.IsInRole(AccountRoles.Administrator)
+            && !User.IsInRole(AccountRoles.Accountant)
+            && !User.IsInRole(AccountRoles.HrManager))
+        {
+            var deptId = await service.ResolveDepartmentManagerScopeAsync(CurrentUserId(), ct)
+                ?? throw new AppException(403, "Bạn chưa được phân công quản lý khoa/phòng đang hoạt động.");
+            effectiveFilter.DepartmentId = deptId;
+        }
+        return await service.ListAllAsync(effectiveFilter, ct);
+    }
 
     [HttpPatch("{id:guid}/review")]
     [Authorize(Roles = $"{AccountRoles.Administrator},{AccountRoles.Accountant}")]

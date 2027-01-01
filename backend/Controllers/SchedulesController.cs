@@ -137,9 +137,19 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
                                      && a.Date >= monday && a.Date <= sunday
                                  orderby a.Date, a.Shift
                                  select new { a.Id, a.Date, a.Shift, c.FacilityId, facility = f.Name }).ToArrayAsync(ct);
-        var leave = await db.LeaveRequests.AsNoTracking().Where(x => x.StaffId == staffId && x.Status == "approved"
-            && x.StartDate <= sunday && x.EndDate >= monday).Select(x => new { x.StartDate, x.EndDate }).ToArrayAsync(ct);
-        return new { staffId, monday, assignments, leave };
+        var rawLeaves = await db.LeaveRequests.AsNoTracking()
+            .Where(x => x.StaffId == staffId && (x.Status == "approved" || x.Status == "pending")
+                && x.StartDate <= sunday && x.EndDate >= monday)
+            .Select(x => new { x.StartDate, x.EndDate, x.HalfDaySession, x.LeaveType, x.Status })
+            .ToArrayAsync(ct);
+        static string NormSession(string? s) => string.IsNullOrWhiteSpace(s) ? "full" : s.Trim().ToLowerInvariant();
+        var leave = rawLeaves.Where(x => x.Status == "approved")
+            .Select(x => new { x.StartDate, x.EndDate, halfDaySession = NormSession(x.HalfDaySession), x.LeaveType })
+            .ToArray();
+        var pendingLeave = rawLeaves.Where(x => x.Status == "pending")
+            .Select(x => new { x.StartDate, x.EndDate, halfDaySession = NormSession(x.HalfDaySession), x.LeaveType })
+            .ToArray();
+        return new { staffId, monday, assignments, leave, pendingLeave };
     }
 
     // Staff profiles use Sites; schedules keep their existing ScheduleFacilities IDs.
@@ -297,7 +307,7 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
             }
             else
             {
-                if (r.ActualHours is > 0m and <= 4.5m && r.CheckIn.HasValue)
+                if (r.ActualHours is > 0m and <= 4.75m && r.CheckIn.HasValue)
                 {
                     Mark(r.StaffId, r.WorkDate, r.CheckIn.Value.Hour < 12 ? "morning" : "afternoon", confirmed);
                 }
@@ -524,13 +534,19 @@ public sealed class SchedulesController(AppDbContext db, TimeProvider? timeProvi
                            where w.Monday == monday && !a.Cancelled && s.Status == "active" && s.DepartmentId == w.DepartmentId
                                && d.Status == "active" && f.Status == "active" && s.DateJoined <= a.Date
                                && (!s.DateLeft.HasValue || s.DateLeft >= a.Date)
-                               && !db.LeaveRequests.Any(l => l.StaffId == a.StaffId && l.Status == "approved" && l.StartDate <= a.Date && l.EndDate >= a.Date)
+                               && !db.LeaveRequests.Any(l => l.StaffId == a.StaffId && l.Status == "approved" && l.StartDate <= a.Date && l.EndDate >= a.Date
+                                   && (l.HalfDaySession == "full"
+                                       || (l.HalfDaySession == "morning" && a.Shift == "morning")
+                                       || (l.HalfDaySession == "afternoon" && (a.Shift == "afternoon" || a.Shift == "evening"))))
                            select a.Id).CountAsync(ct);
         if (valid != count) {
             // Nêu rõ ca trùng nghỉ phép để HR biết cần hủy ca nào
             var onLeave = await (from a in db.ScheduleAssignments join s in db.Staff on a.StaffId equals s.StaffId
                                  where weekIds.Contains(a.WeekId) && !a.Cancelled
-                                     && db.LeaveRequests.Any(l => l.StaffId == a.StaffId && l.Status == "approved" && l.StartDate <= a.Date && l.EndDate >= a.Date)
+                                     && db.LeaveRequests.Any(l => l.StaffId == a.StaffId && l.Status == "approved" && l.StartDate <= a.Date && l.EndDate >= a.Date
+                                         && (l.HalfDaySession == "full"
+                                             || (l.HalfDaySession == "morning" && a.Shift == "morning")
+                                             || (l.HalfDaySession == "afternoon" && (a.Shift == "afternoon" || a.Shift == "evening"))))
                                  select new { s.FullName, a.Date }).Distinct().ToArrayAsync(ct);
             onLeave = onLeave.OrderBy(x => x.Date).ThenBy(x => x.FullName).ToArray();
             if (onLeave.Length > 0)

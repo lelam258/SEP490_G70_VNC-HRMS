@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authorization;
 using Vnc.HRMS.Common.Exceptions;
 using Vnc.HRMS.Controllers;
 using Vnc.HRMS.DTOs.Employees;
+using Vnc.HRMS.Models;
+using Vnc.HRMS.Services;
 using Vnc.HRMS.Services.Rules;
 
 static void Check(bool ok, string name) { if (!ok) throw new Exception(name); Console.WriteLine($"PASS {name}"); }
@@ -15,24 +17,40 @@ static void Reject(Action action, int status, string name)
 
 var today = new DateOnly(2026, 11, 4);
 
-// The contract group overrides stale insurance flags in salary history.
-foreach (var (group, type, expected) in new[]
+// Configurable BHXH & Union rules:
+// - Probation & Intern are always locked OFF even if stale history has IsInsuranceEligible = true.
+// - Official (fixed/indefinite) defaults ON and can opt OFF (e.g. second-contract doctor already insured elsewhere).
+// - Part-time defaults OFF and can opt ON (Social Insurance Law 2024 for >= 1 month part-time contracts).
+foreach (var (group, type, requestedIns, expectedIns) in new[]
 {
-    (ContractRules.Official, ContractRules.FixedTerm, true),
-    (ContractRules.Official, ContractRules.Indefinite, true),
-    (ContractRules.Official, ContractRules.Probation, false),
-    (ContractRules.PartTime, ContractRules.FixedTerm, false),
-    (ContractRules.Intern, ContractRules.FixedTerm, false)
+    (ContractRules.Official, ContractRules.FixedTerm, true, true),
+    (ContractRules.Official, ContractRules.Indefinite, true, true),
+    (ContractRules.Official, ContractRules.FixedTerm, false, false),
+    (ContractRules.Official, ContractRules.Probation, true, false),
+    (ContractRules.PartTime, ContractRules.FixedTerm, false, false),
+    (ContractRules.PartTime, ContractRules.FixedTerm, true, true),
+    (ContractRules.Intern, ContractRules.FixedTerm, true, false)
 })
 {
-    var contract = new Vnc.HRMS.Models.Employees.Contract { EmploymentGroup = group, ContractType = type, IsInsuranceEligible = !expected };
-    var history = new Vnc.HRMS.Models.Employees.ContractSalaryHistory { InsuranceSalaryBasis = 5_000_000m, IsInsuranceEligible = !expected };
+    var contract = new Vnc.HRMS.Models.Employees.Contract { EmploymentGroup = group, ContractType = type, IsInsuranceEligible = requestedIns };
+    var history = new Vnc.HRMS.Models.Employees.ContractSalaryHistory { InsuranceSalaryBasis = 5_000_000m, IsInsuranceEligible = requestedIns };
     var basis = ContractSalaryRules.InsuranceBasis(contract, history);
     var (salary, chargeUnion) = PayrollPeriodRules.ContributionInputs(basis, 10_000_000m, false, PayrollDefaults.UnionFee);
     var result = PayrollFormula.Calculate(new PayrollFormulaInput(10_000_000m, salary, chargeUnion, 0));
-    Check(result.Step2_InsuranceDeduction == (expected ? 525_000m : 0m)
-        && result.Step2_UnionFeeDeduction == (expected ? PayrollDefaults.UnionFee : 0m), $"Group {group}, {type} deductions");
+    Check(result.Step2_InsuranceDeduction == (expectedIns ? 525_000m : 0m)
+        && result.Step2_UnionFeeDeduction == (expectedIns ? PayrollDefaults.UnionFee : 0m), $"Group {group}, {type} (ins={requestedIns}) deductions");
 }
+// Decoupled BHXH and Union Fee checks
+Check(PayrollPeriodRules.ContributionInputs(5_000_000m, 10_000_000m, false, 100_000m, isUnionMember: false) == (5_000_000m, false),
+    "Insured part-time without union membership pays BHXH only (no union fee)");
+Check(PayrollPeriodRules.ContributionInputs(null, 10_000_000m, false, 100_000m, isUnionMember: true) == (0m, true),
+    "Uninsured official with union membership pays union fee only (no BHXH)");
+Check(ContractRules.RuleMatchesStaffContract(ContractRules.ScopeOfficialLongTerm, "social_insurance", ContractRules.ScopePartTime, isInsuranceEligible: true),
+    "Part-time staff with BHXH enabled is eligible for social_insurance leave rules (sick/maternity)");
+Check(!ContractRules.RuleMatchesStaffContract(ContractRules.ScopeOfficialLongTerm, "social_insurance", ContractRules.ScopePartTime, isInsuranceEligible: false),
+    "Part-time staff without BHXH is NOT eligible for social_insurance leave rules");
+Check(!ContractRules.RuleMatchesStaffContract(ContractRules.ScopeOfficialLongTerm, "employer", ContractRules.ScopePartTime, isInsuranceEligible: true),
+    "Part-time staff with BHXH enabled is still NOT eligible for employer-paid annual leave");
 Check(ContractSalaryRules.InsuranceBasis(null, null) is null, "No deductions without a contract");
 Check(PayrollPeriodRules.ContributionInputs(5_000_000m, 0m, false, 100_000m) == (0m, false), "No deductions without earnings");
 Check(PayrollPeriodRules.ContributionInputs(5_000_000m, 1_000_000m, true, 100_000m) == (0m, true), "Insurance exemption preserves union fee");
@@ -58,6 +76,27 @@ Reject(() => ContractRules.EnsureTerm(ContractRules.Indefinite, new(2025, 1, 1),
 Reject(() => ContractRules.EnsureTerm(ContractRules.FixedTerm, new(2025, 1, 1), null), 400, "Fixed-term contract requires end date");
 Reject(() => ContractRules.EnsureTerm(ContractRules.Probation, new(2025, 2, 1), new(2025, 1, 1)), 400, "End before start rejected");
 Reject(() => ContractRules.EnsureTerm(ContractRules.Indefinite, default, null), 400, "Missing start date rejected");
+ContractRules.EnsureTerm(ContractRules.Probation, new(2026, 1, 1), new DateOnly(2026, 1, 1).AddDays(ContractRules.MaxProbationDays - 1));
+Check(true, "Probation up to 180 days accepted");
+Reject(() => ContractRules.EnsureTerm(ContractRules.Probation, new(2026, 1, 1), new DateOnly(2026, 1, 1).AddDays(ContractRules.MaxProbationDays)), 400, "Probation exceeding 180 days rejected");
+
+// ---- Contract type vs employment group & default tax method ----
+ContractRules.EnsureTypeAndGroup(ContractRules.Official, ContractRules.Indefinite);
+ContractRules.EnsureTypeAndGroup(ContractRules.Official, ContractRules.FixedTerm);
+ContractRules.EnsureTypeAndGroup(ContractRules.Official, ContractRules.Probation);
+ContractRules.EnsureTypeAndGroup(ContractRules.PartTime, ContractRules.FixedTerm);
+ContractRules.EnsureTypeAndGroup(ContractRules.PartTime, ContractRules.Indefinite);
+ContractRules.EnsureTypeAndGroup(ContractRules.Intern, ContractRules.FixedTerm);
+Check(true, "Valid contract type and employment group combinations accepted");
+Reject(() => ContractRules.EnsureTypeAndGroup(ContractRules.Intern, ContractRules.Indefinite), 400, "Intern cannot have indefinite contract");
+Reject(() => ContractRules.EnsureTypeAndGroup(ContractRules.Intern, ContractRules.Probation), 400, "Intern cannot have probation contract");
+Reject(() => ContractRules.EnsureTypeAndGroup(ContractRules.PartTime, ContractRules.Probation), 400, "Part-time cannot have probation contract");
+Check(ContractRules.DefaultTaxMethod(ContractRules.Official, ContractRules.FixedTerm) == "progressive"
+    && ContractRules.DefaultTaxMethod(ContractRules.Official, ContractRules.Indefinite) == "progressive"
+    && ContractRules.DefaultTaxMethod(ContractRules.Official, ContractRules.Probation) == "flat_10"
+    && ContractRules.DefaultTaxMethod(ContractRules.PartTime, ContractRules.FixedTerm) == "flat_10"
+    && ContractRules.DefaultTaxMethod(ContractRules.Intern, ContractRules.FixedTerm) == "progressive",
+    "Default PIT method matches contract type and employment group");
 
 // ---- Salary derived from base salary (task 21) ----
 Check(ContractRules.SalaryFromBase("monthly", 4_718_700m, 26m) == (181_488.46m, 4_718_700m), "Monthly base salary derives daily rate");
@@ -81,6 +120,7 @@ Check(ContractRules.ResolveProbationPercent(ContractRules.Official, ContractRule
 Check(ContractRules.ResolveProbationPercent(ContractRules.Official, "probation", 95m) == 95m, "Higher negotiated probation percentage");
 Reject(() => ContractRules.ResolveProbationPercent(ContractRules.Official, "probation", 84m), 400, "Reject below 85%");
 Reject(() => ContractRules.ResolveProbationPercent(ContractRules.Intern, "probation", 85m), 400, "Internship cannot be probation");
+Reject(() => ContractRules.ResolveProbationPercent(ContractRules.PartTime, "probation", 85m), 400, "Part-time cannot be probation");
 Check(ContractRules.ResolveProbationPercent(ContractRules.Official, "probation", null, true) is null, "Legacy contracts are not reduced twice");
 Check(ContractRules.SalaryFromBase("monthly", 0, 26m, true) == (0m, 0m), "Zero wage allowed for interns");
 Reject(() => ContractRules.SalaryFromBase("daily", 100m, 26m, true), 400, "Reject a paid rate on unpaid internship");
@@ -284,4 +324,195 @@ foreach (var title in new[] { "Bác sĩ", "Bác sỹ đa khoa", "Bác sỹ siêu
     Check(PayrollPeriodRules.IsDoctorPosition(doctor), $"Doctor duty rate applies to {title}");
 }
 Check(PayrollPeriodRules.DutyRateForEdit(0m, 0m, 200_000m, 85m) == 170_000m, "Trial doctor evening shift at 85%");
+
+// ---- Leave contract scope classification & Sunday-as-normal-day rules ----
+Check(ContractRules.ResolveLeaveContractScope(ContractRules.Official, ContractRules.Indefinite) == ContractRules.ScopeOfficialLongTerm,
+    "Official indefinite maps to official_longterm scope");
+Check(ContractRules.ResolveLeaveContractScope(ContractRules.Official, ContractRules.FixedTerm) == ContractRules.ScopeOfficialLongTerm,
+    "Official fixed-term maps to official_longterm scope");
+Check(ContractRules.ResolveLeaveContractScope(ContractRules.Official, ContractRules.Probation) == ContractRules.ScopeProbation,
+    "Official probation maps to probation scope");
+Check(ContractRules.ResolveLeaveContractScope(ContractRules.PartTime, ContractRules.FixedTerm) == ContractRules.ScopePartTime,
+    "Part-time maps to part_time scope");
+Check(ContractRules.ResolveLeaveContractScope(ContractRules.Intern, ContractRules.FixedTerm) == ContractRules.ScopeIntern,
+    "Intern maps to intern scope");
+Check(ContractRules.ResolveLeaveContractScope(null, null) == ContractRules.ScopeNone,
+    "Missing contract maps to none scope");
+
+Check(ContractRules.IsPaidHolidayEligible(ContractRules.Official, ContractRules.Indefinite)
+    && ContractRules.IsPaidHolidayEligible(ContractRules.Official, ContractRules.Probation)
+    && !ContractRules.IsPaidHolidayEligible(ContractRules.PartTime, ContractRules.FixedTerm)
+    && !ContractRules.IsPaidHolidayEligible(ContractRules.Intern, ContractRules.FixedTerm),
+    "Auto-credited paid holidays apply only to official long-term and probation, not part-time or intern");
+
+Check(ContractRules.NormalizeLeaveContractScopes("probation, official_longterm") == "official_longterm,probation",
+    "Contract scope normalization preserves canonical order");
+Check(ContractRules.NormalizeLeaveContractScopes("official_longterm,probation,part_time,intern") == "all",
+    "Selecting all 4 contract branches collapses to all");
+Reject(() => ContractRules.NormalizeLeaveContractScopes("official_longterm,bogus"), 400,
+    "Invalid contract scope token rejected");
+Check(ContractRules.RuleMatchesContractScope("official_longterm,probation", ContractRules.ScopeProbation)
+    && !ContractRules.RuleMatchesContractScope("official_longterm,probation", ContractRules.ScopePartTime)
+    && ContractRules.RuleMatchesContractScope("all", ContractRules.ScopeNone),
+    "Contract scope matching permits configured scopes and allows all-scope rules without contract");
+
+// Sunday counts as a normal working day in LaborPolicyService.CountLeaveDaysWithPolicy (only Public Holidays excluded)
+var testSunday = new DateOnly(2026, 10, 4); // Sunday
+var testMonToSun = LaborPolicyService.CountLeaveDaysWithPolicy(new(2026, 10, 5), new(2026, 10, 11), "working_days", "full", new HashSet<DateOnly>());
+Check(testMonToSun.Days == 7m && testMonToSun.ExcludedSundays == 0,
+    "Mon–Sun working_days leave counts 7 full days (Sunday is a normal working day)");
+var loneSundayLeave = LaborPolicyService.CountLeaveDaysWithPolicy(testSunday, testSunday, "working_days", "full", new HashSet<DateOnly>());
+Check(loneSundayLeave.Days == 1m && loneSundayLeave.ExcludedSundays == 0,
+    "Lone Sunday leave counts 1 working day");
+var halfSundayLeave = LaborPolicyService.CountLeaveDaysWithPolicy(testSunday, testSunday, "working_days", "morning", new HashSet<DateOnly>());
+Check(halfSundayLeave.Days == 0.5m, "Half-day Sunday leave counts 0.5 working day");
+var holidayOnSunday = LaborPolicyService.CountLeaveDaysWithPolicy(testSunday, testSunday, "working_days", "full", new HashSet<DateOnly> { testSunday });
+Check(holidayOnSunday.Days == 0m && holidayOnSunday.ExcludedHolidays.Count == 1,
+    "Public holiday falling on Sunday is still excluded from working_days leave");
+
+// PayrollPeriodRules treats Sunday leave & Sunday public holiday as normal clinic days, and skips auto-holiday for part-time
+var sundayPaidLeave = LeaveRange("annual", 4, 4, 1m);
+sundayPaidLeave.PayerTypeSnapshot = "employer";
+var sundayMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd,
+    [Worked(new(2026, 10, 5))], [], [sundayPaidLeave], new Dictionary<string, bool>(),
+    holidayDates: new HashSet<DateOnly> { new(2026, 10, 11) }, // Sunday holiday
+    includeAutoPaidHolidays: true);
+Check(sundayMetrics.PaidLeaveDays == 2m && sundayMetrics.TotalWorkDays == 3m
+    && sundayMetrics.LeaveDaysByType!["annual"] == 1m && sundayMetrics.LeaveDaysByType["holiday"] == 1m,
+    "Official staff gets 1 paid leave on Sunday + 1 auto-credited holiday falling on Sunday");
+var partTimeHolidayMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd,
+    [Worked(new(2026, 10, 5))], [], [], new Dictionary<string, bool>(),
+    holidayDates: new HashSet<DateOnly> { new(2026, 10, 11) },
+    includeAutoPaidHolidays: false);
+Check(partTimeHolidayMetrics.PaidLeaveDays == 0m && partTimeHolidayMetrics.TotalWorkDays == 1m,
+    "Part-time staff does NOT receive auto-credited paid holiday when not working on holiday");
+
+// Child age validation for sick child leave
+Check(LaborPolicyService.ValidateChildAgeForSickLeave("sick_child_under3", new(2026, 10, 1), null) is not null,
+    "Missing child DOB fails sick_child_under3");
+Check(LaborPolicyService.ValidateChildAgeForSickLeave("sick_child_3to7", new(2026, 10, 1), null) is not null,
+    "Missing child DOB fails sick_child_3to7");
+Check(LaborPolicyService.ValidateChildAgeForSickLeave("sick_child_under3", new(2026, 10, 1), new(2024, 5, 1)) is null,
+    "Child under 3 passes sick_child_under3");
+Check(LaborPolicyService.ValidateChildAgeForSickLeave("sick_child_under3", new(2026, 10, 1), new(2023, 10, 1)) is not null,
+    "Child aged exactly 3 fails sick_child_under3");
+Check(LaborPolicyService.ValidateChildAgeForSickLeave("sick_child_3to7", new(2026, 10, 1), new(2023, 10, 1)) is null,
+    "Child aged 3 passes sick_child_3to7");
+Check(LaborPolicyService.ValidateChildAgeForSickLeave("sick_child_3to7", new(2026, 10, 1), new(2019, 10, 1)) is not null,
+    "Child aged 7 fails sick_child_3to7");
+
+// PayslipLeaves filtering by contract scope (hide irrelevant 0-day leave rows, always show days > 0)
+var sampleLeaveCatalog = new[]
+{
+    new Vnc.HRMS.Models.LeaveType { Code = "annual", Name = "Nghỉ phép năm", IsPaid = true, Status = "active" },
+    new Vnc.HRMS.Models.LeaveType { Code = "personal_paid", Name = "Nghỉ việc riêng hưởng lương", IsPaid = true, Status = "active" },
+    new Vnc.HRMS.Models.LeaveType { Code = "sick", Name = "Nghỉ ốm đau (BHXH)", IsPaid = false, Status = "active" },
+    new Vnc.HRMS.Models.LeaveType { Code = "maternity", Name = "Nghỉ thai sản", IsPaid = false, Status = "active" },
+    new Vnc.HRMS.Models.LeaveType { Code = "unpaid", Name = "Nghỉ không lương", IsPaid = false, Status = "active" },
+    new Vnc.HRMS.Models.LeaveType { Code = "other", Name = "Nghỉ khác", IsPaid = false, Status = "active" },
+};
+var emptyMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(octStart, octEnd, [], [], [], new Dictionary<string, bool>());
+var ptLeaves = PayrollPeriodRules.PayslipLeaves(emptyMetrics, sampleLeaveCatalog, ContractRules.ScopePartTime);
+Check(ptLeaves.Count == 1 && ptLeaves[0].Code == "unpaid",
+    $"Part-time zero-day payslip only shows 'unpaid' leave row (got {string.Join(",", ptLeaves.Select(x => x.Code))})");
+var ptInsuredLeaves = PayrollPeriodRules.PayslipLeaves(emptyMetrics, sampleLeaveCatalog, ContractRules.ScopePartTime, isInsuranceEligible: true);
+Check(ptInsuredLeaves.Any(x => x.Code == "sick") && ptInsuredLeaves.Any(x => x.Code == "maternity") && !ptInsuredLeaves.Any(x => x.Code == "annual"),
+    $"Insured part-time payslip shows sick/maternity/unpaid and hides annual (got {string.Join(",", ptInsuredLeaves.Select(x => x.Code))})");
+var probLeaves = PayrollPeriodRules.PayslipLeaves(emptyMetrics, sampleLeaveCatalog, ContractRules.ScopeProbation);
+Check(probLeaves.Any(x => x.Code == "personal_paid") && probLeaves.Any(x => x.Code == "unpaid")
+    && !probLeaves.Any(x => x.Code == "annual" || x.Code == "sick" || x.Code == "maternity"),
+    $"Probation zero-day payslip hides unused annual/sick/maternity (got {string.Join(",", probLeaves.Select(x => x.Code))})");
+var offLeaves = PayrollPeriodRules.PayslipLeaves(emptyMetrics, sampleLeaveCatalog, ContractRules.ScopeOfficialLongTerm);
+Check(offLeaves.Any(x => x.Code == "annual") && offLeaves.Any(x => x.Code == "maternity") && !offLeaves.Any(x => x.Code == "other"),
+    "Official long-term shows core leave rows and hides 0-day 'other'");
+
+// Mid-month transition holiday eligibility: part_time (Oct 1-15) -> official (Oct 16-31)
+var ptSegContract = new Vnc.HRMS.Models.Employees.Contract
+{
+    EmploymentGroup = ContractRules.PartTime, ContractType = "Hợp đồng bán thời gian / CTV",
+    EffectiveFrom = new(2026, 10, 1), EffectiveTo = new(2026, 10, 15), Status = "active"
+};
+var offSegContract = new Vnc.HRMS.Models.Employees.Contract
+{
+    EmploymentGroup = ContractRules.Official, ContractType = ContractRules.FixedTerm,
+    EffectiveFrom = new(2026, 10, 16), EffectiveTo = new(2027, 10, 15), Status = "active"
+};
+var transitionHolidays = new HashSet<DateOnly> { new(2026, 10, 10), new(2026, 10, 20) };
+var eligibleTransitionHolidays = PayrollPeriodRules.EligibleAutoHolidayDates(transitionHolidays, [ptSegContract, offSegContract]);
+Check(!eligibleTransitionHolidays.Contains(new(2026, 10, 10)) && eligibleTransitionHolidays.Contains(new(2026, 10, 20)),
+    "Mid-month part_time -> official transition only auto-credits holidays falling in the official segment");
+
+// Final NetPay rounding with taxExemptOtPremium
+var otRoundRes = PayrollFormula.Calculate(new PayrollFormulaInput(
+    TotalIncome: 10_000_000m, InsuranceSalary: 0m, IsUnionMember: false, DependentCount: 0,
+    TaxMethod: "progressive", RoundingUnit: 1_000m));
+var roundedWithExemptOt = PayrollFormula.RoundTakeHome(otRoundRes.Step6_TakeHomeRaw + 345_678m, 1_000m);
+Check(roundedWithExemptOt == 10_346_000m,
+    $"TakeHomeRaw + taxExemptOtPremium rounds cleanly to roundingUnit=1000 (got {roundedWithExemptOt})");
+
+// AT-01: Winter morning shift 07:10-11:45 (4.58h <= 4.75h) counts as 0.5 workday, NOT 1.0
+var winterMorningRec = new AttendanceRecord
+{
+    WorkDate = new(2026, 11, 5), ShiftType = "main", ValidationStatus = "confirmed", ActualHours = 4.58m
+};
+var winterMetrics = PayrollPeriodRules.ComputeStaffAttendanceMetrics(
+    new(2026, 11, 1), new(2026, 11, 30), [winterMorningRec], [], [], new Dictionary<string, bool>());
+Check(winterMetrics.MainWorkDays == 0.5m,
+    $"Winter morning 4.58h counts as 0.5 workday (got {winterMetrics.MainWorkDays})");
+
+// AT-01: Article 137 60-minute daily reduction eliminates up to 60m of early-leave/late-arrival before penalty
+var (artLate0, artEarly0) = AttendancePenaltyRules.ApplyArticle137Allowance(0, 60, true);
+Check(artLate0 == 0 && artEarly0 == 0, "Article 137 wipes 60m early leave to zero");
+var (artLate1, artEarly1) = AttendancePenaltyRules.ApplyArticle137Allowance(15, 55, true);
+Check(artEarly1 == 0 && artLate1 == 10, $"Article 137 deducts 55m early + 5m late -> (10, 0) (got ({artLate1},{artEarly1}))");
+
+// AT-05: Configurable PenaltyPolicy tiers
+var customPenaltyPolicy = new AttendancePenaltyRules.PenaltyPolicy(
+    GraceMinutes: 5, DoctorTier1Vnd: 100_000m, StaffTier1Vnd: 30_000m,
+    DoctorTier2DayRatio: 0.5m, StaffTier2Vnd: 75_000m, Tier3DayRatio: 1.0m,
+    Tier1MaxMinutes: 15, Tier2MaxMinutes: 30, MonthlyCapDays: 2m);
+var tier1Eval = AttendancePenaltyRules.EvaluateDailyPenalty(14, 0, false, false, false, 500_000m, customPenaltyPolicy);
+var tier2Eval = AttendancePenaltyRules.EvaluateDailyPenalty(25, 0, false, false, false, 500_000m, customPenaltyPolicy);
+Check(tier1Eval.Amount == 30_000m && tier2Eval.Amount == 75_000m,
+    $"Custom PenaltyPolicy Tier1Max=15 / Tier2Max=30 applied cleanly (got {tier1Eval.Amount}, {tier2Eval.Amount})");
+
+// LV-03: HR Manager substitute approval permitted only when allowHrSubstitute=true
+var testDept = Guid.NewGuid();
+Reject(() => LeaveApprovalRules.EnsureApprovalAuthority("hr_manager", null, testDept, allowHrSubstitute: false),
+    403, "HR Manager blocked from direct leave approval when allowHrSubstitute=false");
+LeaveApprovalRules.EnsureApprovalAuthority("hr_manager", null, testDept, allowHrSubstitute: true);
+Check(true, "HR Manager permitted substitute approval when allowHrSubstitute=true");
+
+// PR-02: MISA Export accepts attendance_penalty + BHTNLD while still rejecting unmapped OtherDeduction
+var misaSlip = new Payslip
+{
+    BasePay = 15_000_000m, GrossPay = 16_000_000m, NetPay = 14_750_000m,
+    InsuranceSalaryBase = 10_000_000m, InsuranceDeduction = 1_050_000m,
+    TaxDeduction = 0m, OtherDeduction = 200_000m,
+    PersonalDeduction = 15_500_000m, DependentDeduction = 0m, TaxableIncome = 0m
+};
+var misaDeds = new[]
+{
+    new PayslipDeduction { Payer = "employee", DeductionType = "insurance", DeductionName = "BHXH (NLĐ)", Amount = 750_000m },
+    new PayslipDeduction { Payer = "employee", DeductionType = "insurance", DeductionName = "BHTNLĐ (NLĐ)", Amount = 50_000m },
+    new PayslipDeduction { Payer = "employee", DeductionType = "insurance", DeductionName = "BHYT (NLĐ)", Amount = 150_000m },
+    new PayslipDeduction { Payer = "employee", DeductionType = "insurance", DeductionName = "BHTN (NLĐ)", Amount = 100_000m },
+    new PayslipDeduction { Payer = "employee", DeductionType = "union_fee", DeductionName = "KPCĐ", Amount = 100_000m },
+    new PayslipDeduction { Payer = "employee", DeductionType = "attendance_penalty", DeductionName = "Khấu trừ đi muộn (2 ngày)", Amount = 100_000m }
+};
+var misaRow = PayrollMisaExport.Map(misaSlip, "BS01", "Bác sĩ", misaDeds);
+Check((decimal)misaRow[9]! == 800_000m && (decimal)misaRow[14]! == 1_250_000m && (decimal)misaRow[18]! == 14_750_000m,
+    "MISA Export maps BHTNLĐ + attendance_penalty cleanly and reconciles Gross - TotalDeductions == NetPay");
+misaSlip.OtherDeduction = 250_000m;
+Reject(() => PayrollMisaExport.Map(misaSlip, "BS01", "Bác sĩ", misaDeds),
+    400, "MISA Export still rejects unmapped OtherDeduction remainder");
+
+// PR-06: OvertimeRules configurable daily cap (default 2h preserved, up to 4h supported)
+var otTestDate = new DateOnly(2026, 11, 10);
+var latePair = new Vnc.HRMS.DTOs.Attendance.AttendanceTimePair(
+    otTestDate.ToDateTime(new TimeOnly(13, 30)), otTestDate.ToDateTime(new TimeOnly(21, 0)));
+Check(OvertimeRules.Hours(otTestDate, [latePair], false) == 2m
+    && OvertimeRules.Hours(otTestDate, [latePair], false, maxDailyHours: 4m) == 4m,
+    "OvertimeRules preserves default 2h cap and supports configurable 4h daily cap");
+
 Console.WriteLine("All contract rule checks passed.");

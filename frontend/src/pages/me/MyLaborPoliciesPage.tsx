@@ -3,11 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import Alert from '../../components/ui/Alert';
 import Icon from '../../components/ui/Icon';
 import { laborPolicyApi } from '../../services/laborPolicyApi';
-import type {
-  EmployeeLaborPolicyOverviewDto,
-  LaborPolicyConfigDto,
-  LeavePolicyRuleDto,
-  PolicyChangeNoticeDto,
+import {
+  contractScopeLabelVi,
+  type EmployeeLaborPolicyOverviewDto,
+  type LaborPolicyConfigDto,
+  type LeavePolicyRuleDto,
+  type PolicyChangeNoticeDto,
 } from '../../types/laborPolicy';
 import { getTodayInVietnam } from '../../utils/leaveRules';
 
@@ -46,6 +47,7 @@ const LEAVE_TYPE_GROUPS = [
   { key: 'sick', label: 'Ốm đau (BHXH)' },
   { key: 'maternity', label: 'Thai sản (BHXH)' },
   { key: 'unpaid', label: 'Không lương' },
+  { key: 'other', label: 'Chế độ khác' },
 ];
 
 function formatDateVi(d?: string | null): string {
@@ -229,10 +231,17 @@ export default function MyLaborPoliciesPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 border border-teal-200">
-            <Icon name="shield" size={14} />
-            Tra cứu Chính sách & Quy định áp dụng (Chỉ đọc)
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 border border-teal-200">
+              <Icon name="shield" size={14} />
+              Tra cứu Chính sách & Quy định áp dụng (Chỉ đọc)
+            </span>
+            {quota?.contractScope && (
+              <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 border border-slate-200">
+                Nhóm hợp đồng: {contractScopeLabelVi(quota.contractScope)}
+              </span>
+            )}
+          </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
             Chính sách Nghỉ phép, Giờ làm thêm & Lịch nghỉ Lễ
           </h1>
@@ -500,8 +509,8 @@ export default function MyLaborPoliciesPage() {
                             >
                               <div>
                                 {rule.countingMode === 'calendar_days'
-                                  ? 'Tính ngày dương lịch'
-                                  : 'Ngày làm việc (trừ CN & Lễ)'}
+                                  ? 'Tính ngày dương lịch (kể cả Lễ, Tết)'
+                                  : 'Ngày làm việc (T2–CN, trừ Lễ, Tết)'}
                               </div>
                               <div>
                                 {rule.allowHalfDay ? '✓ Hỗ trợ nghỉ 0.5 ngày' : '• Nghỉ nguyên ngày'}
@@ -557,6 +566,13 @@ export default function MyLaborPoliciesPage() {
                       </div>
                     </div>
                   </div>
+
+                  {quota.isAnnualLeaveEligible === false && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                      <strong>Lưu ý áp dụng theo hợp đồng:</strong>{' '}
+                      {quota.ineligibleReason || 'Chỉ hợp đồng chính thức dài hạn mới áp dụng quỹ phép năm.'}
+                    </div>
+                  )}
 
                   {/* Quota Breakdown */}
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
